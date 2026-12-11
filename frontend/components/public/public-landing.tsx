@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -71,6 +71,11 @@ const steps = [
 export function PublicLanding() {
   const router = useRouter();
   const [loginOpen, setLoginOpen] = useState(false);
+  const [currentYear, setCurrentYear] = useState<number | null>(null);
+
+  useEffect(() => {
+    setCurrentYear(new Date().getFullYear());
+  }, []);
 
   return (
     <div className="min-h-dvh bg-bg text-navy-soft">
@@ -282,7 +287,7 @@ export function PublicLanding() {
       {/* Footer */}
       <footer className="border-t border-line py-8 text-center text-xs text-muted">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6">
-          <p>© {new Date().getFullYear()} LexScribe Solutions. Texas Legal Transcription & Proofreading.</p>
+          <p>© {currentYear ? `${currentYear} ` : ""}LexScribe Solutions. Texas Legal Transcription & Proofreading.</p>
           <div className="flex items-center gap-6">
             <button type="button" onClick={() => setLoginOpen(true)} className="hover:text-navy">
               Client Login
