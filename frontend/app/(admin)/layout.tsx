@@ -1,10 +1,6 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { AdminAuthGate } from "@/components/auth/admin-auth-gate";
 
-// Admin Dashboard — Owner: Dev 1 (Ndung'u). TODO(auth): real user from session.
+// Admin Dashboard — Owner: Dev 1 (Ndung'u). Demo login gate enabled until Cognito/Auth0 is wired.
 export default function AdminLayout({ children }: LayoutProps<"/">) {
-  return (
-    <DashboardShell role="admin" userName="Demo User">
-      {children}
-    </DashboardShell>
-  );
+  return <AdminAuthGate>{children}</AdminAuthGate>;
 }

@@ -41,7 +41,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
           <div key={section.title} className="mt-5">
             <p
               className={cn(
-                "px-5 pb-2 text-xs font-bold uppercase tracking-[0.08em] text-on-navy-muted",
+                "px-5 pb-2 text-[10px] font-bold uppercase tracking-[0.1em] text-on-navy-muted",
                 collapsed && "lg:hidden",
               )}
             >
@@ -64,7 +64,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
                       aria-current={active ? "page" : undefined}
                       onClick={onNavigate}
                       className={cn(
-                        "relative flex items-center gap-3 px-4 py-3 text-[15px] transition-colors",
+                        "relative flex items-center gap-2.5 px-3.5 py-2.5 text-[13px] transition-colors",
                         collapsed && "lg:justify-center lg:rounded-btn lg:px-0",
                         active
                           ? collapsed
@@ -106,7 +106,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
           title="My Profile"
           onClick={onNavigate}
           className={cn(
-            "flex items-center gap-3 rounded-btn px-3 py-2.5 text-[15px] text-on-navy/85 hover:bg-white/5 hover:text-white",
+            "flex items-center gap-2.5 rounded-btn px-3 py-2 text-[13px] text-on-navy/85 hover:bg-white/5 hover:text-white",
             collapsed && "lg:justify-center lg:px-0",
           )}
         >
@@ -117,9 +117,16 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
         <Link
           href="/"
           title="Sign Out"
-          onClick={onNavigate}
+          onClick={() => {
+            try {
+              sessionStorage.removeItem("lexscribe-admin-session");
+            } catch {
+              // ignore
+            }
+            onNavigate();
+          }}
           className={cn(
-            "flex items-center gap-3 rounded-btn px-3 py-2.5 text-[15px] font-semibold text-coral hover:bg-white/5",
+            "flex items-center gap-2.5 rounded-btn px-3 py-2 text-[13px] font-semibold text-coral hover:bg-white/5",
             collapsed && "lg:justify-center lg:px-0",
           )}
         >

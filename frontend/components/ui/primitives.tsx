@@ -18,7 +18,7 @@ export function Card({ className, ...props }: ComponentProps<"section">) {
 export function CardTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-4 flex items-center justify-between gap-4">
-      <h2 className="flex items-center gap-3 font-display text-xl font-semibold text-navy">
+      <h2 className="flex items-center gap-3 font-display text-base font-semibold text-navy sm:text-lg">
         <span className="h-6 w-1 rounded-full bg-amber" aria-hidden />
         {children}
       </h2>
@@ -44,8 +44,8 @@ export function PageHeader({
     <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
       <div>
         <p className="eyebrow">{eyebrow}</p>
-        <h1 className="font-display text-4xl font-bold text-navy sm:text-5xl">{title}</h1>
-        {description && <p className="mt-2 text-lg text-muted">{description}</p>}
+        <h1 className="font-display text-2xl font-bold text-navy sm:text-3xl">{title}</h1>
+        {description && <p className="mt-1.5 text-sm text-muted">{description}</p>}
       </div>
       {action}
     </div>
@@ -138,7 +138,7 @@ export function StatCard({
       <IconTile icon={icon} />
       <div className="min-w-0 flex-1">
         <p className="text-sm font-semibold text-navy">{label}</p>
-        <p className="font-display text-3xl font-bold text-navy">{value}</p>
+        <p className="font-display text-2xl font-bold text-navy">{value}</p>
         <p className="mt-1 flex items-center gap-1 text-xs text-muted">
           <span className={cn("flex items-center font-semibold", up ? "text-green" : "text-error")}>
             {up ? <ArrowUp className="size-3.5" /> : <ArrowDown className="size-3.5" />}
@@ -193,7 +193,7 @@ export function EmptyState({
   return (
     <div className="flex flex-col items-center gap-3 py-12 text-center">
       <IconTile icon={icon} />
-      <h3 className="text-lg font-semibold text-navy">{title}</h3>
+      <h3 className="text-sm font-semibold text-navy">{title}</h3>
       <p className="max-w-md text-muted">{description}</p>
       {action}
     </div>

@@ -112,6 +112,13 @@ export function Topbar({
         {/* TODO(auth): wire to the real sign-out action. */}
         <Link
           href="/"
+          onClick={() => {
+            try {
+              sessionStorage.removeItem("lexscribe-admin-session");
+            } catch {
+              // ignore
+            }
+          }}
           className="inline-flex shrink-0 items-center gap-2 rounded-pill bg-terracotta px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.08em] text-white shadow-sm transition-opacity hover:opacity-90"
         >
           <LogOut className="size-3.5" />
