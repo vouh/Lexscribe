@@ -3,6 +3,7 @@ import { LayoutDashboard } from "lucide-react";
 import { Card, EmptyState, PageHeader } from "@/components/ui/primitives";
 
 export const metadata: Metadata = { title: "Admin Overview" };
+export const instant = false;
 
 // Owner: Dev 1 (Ndung'u). Design reference: docs/design/admin-dashboard-overview.png
 export default function AdminOverviewPage() {
