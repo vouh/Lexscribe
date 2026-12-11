@@ -7,8 +7,8 @@ export function Logo({ compact = false }: { compact?: boolean }) {
     <div className="flex items-center gap-3">
       <Scale className="size-10 shrink-0 text-amber" strokeWidth={1.6} aria-hidden />
       <div className={cn("leading-none", compact && "lg:hidden")}>
-        <p className="font-display text-2xl font-bold text-white">LexScribe</p>
-        <p className="mt-1 text-[11px] tracking-[0.35em] text-on-navy">SOLUTIONS</p>
+        <p className="font-display text-xl font-bold text-white">LexScribe</p>
+        <p className="mt-1 text-[10px] tracking-[0.35em] text-on-navy">SOLUTIONS</p>
       </div>
     </div>
   );
