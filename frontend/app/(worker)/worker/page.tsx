@@ -48,7 +48,7 @@ export default function WorkerOverviewPage() {
           next && (
             <Link
               href={`/worker/workspace?assignment=${next.id}`}
-              className="inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 text-sm font-semibold text-navy shadow-sm hover:bg-amber-hover"
+              className="inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 text-sm font-semibold text-on-accent shadow-sm hover:bg-amber-hover"
             >
               <Play className="size-4 fill-current" />
               Resume {next.orderRef}
@@ -102,7 +102,7 @@ export default function WorkerOverviewPage() {
           <LineChart
             labels={weeklyOutput.days}
             series={[
-              { label: "This Week", color: "#1D224C", values: weeklyOutput.thisWeek },
+              { label: "This Week", color: "#5C4FC5", values: weeklyOutput.thisWeek },
               { label: "Last Week", color: "#F0A401", values: weeklyOutput.lastWeek },
             ]}
           />
