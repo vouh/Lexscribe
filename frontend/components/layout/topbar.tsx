@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Bell, Briefcase, ChevronDown, LayoutGrid, LogOut, ShieldCheck, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "./theme-toggle";
@@ -115,6 +115,7 @@ export function Topbar({
           onClick={() => {
             try {
               sessionStorage.removeItem("lexscribe-admin-session");
+            window.dispatchEvent(new Event("lexscribe-admin-session"));
             } catch {
               // ignore
             }
@@ -129,15 +130,23 @@ export function Topbar({
   );
 }
 
-/** Current time for the greeting and date. Null on the server and first render, so markup never mismatches. */
+/** Current time for the greeting and date, with a stable null server snapshot for hydration. */
+function subscribeToMinute(callback: () => void) {
+  const id = setInterval(callback, 60_000);
+  return () => clearInterval(id);
+}
+
+function getMinuteSnapshot() {
+  return Math.floor(Date.now() / 60_000);
+}
+
+function getServerMinuteSnapshot() {
+  return null;
+}
+
 function useNow() {
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    setNow(new Date());
-    const id = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-  return now;
+  const minute = useSyncExternalStore<number | null>(subscribeToMinute, getMinuteSnapshot, getServerMinuteSnapshot);
+  return minute === null ? null : new Date(minute * 60_000);
 }
 
 function greetingFor(hour: number) {

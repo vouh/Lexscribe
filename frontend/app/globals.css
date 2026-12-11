@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+:root {
+  --font-fraunces: "Fraunces", Georgia, serif;
+  --font-mulish: "Mulish", Arial, sans-serif;
+  --font-plex-mono: "IBM Plex Mono", Consolas, monospace;
+}
+
 /*
  * LexScribe design tokens — source of truth: docs/design/design-system.md
  * Exposed to Tailwind as utilities (bg-navy, text-muted, rounded-card, shadow-card …).

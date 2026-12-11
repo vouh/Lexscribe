@@ -95,9 +95,9 @@ export const navByRole: Record<Role, NavSection[]> = {
       title: "Workspace",
       items: [
         { label: "Overview", href: "/client", icon: Home },
-        { label: "New Order", href: "#new-order", icon: Upload },
-        { label: "My Orders", href: "#orders", icon: ClipboardList },
-        { label: "Invoices", href: "#invoices", icon: Receipt },
+        { label: "New Order", href: "/client/new-order", icon: Upload },
+        { label: "My Orders", href: "/client/orders", icon: ClipboardList },
+        { label: "Invoices", href: "/client/invoices", icon: Receipt },
       ],
     },
     system,

@@ -1,30 +1,46 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useSyncExternalStore, type ReactNode } from "react";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { SplitLoginCard } from "./split-login-card";
 
 const STORAGE_KEY = "lexscribe-admin-session";
+const SERVER_SNAPSHOT = "__server__";
+
+function subscribeToAdminSession(callback: () => void) {
+  window.addEventListener("storage", callback);
+  window.addEventListener("lexscribe-admin-session", callback);
+  return () => {
+    window.removeEventListener("storage", callback);
+    window.removeEventListener("lexscribe-admin-session", callback);
+  };
+}
+
+function getAdminSession() {
+  try {
+    return sessionStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function getServerAdminSession() {
+  return SERVER_SNAPSHOT;
+}
 
 /**
  * Demo login gate for /admin. Accepts any email and password for now and opens the Admin Dashboard.
  * TODO(auth): replace with Cognito/Auth0 session verification in proxy.ts.
  */
 export function AdminAuthGate({ children }: { children: ReactNode }) {
-  const [userEmail, setUserEmail] = useState<string | null>(null);
-  const [checked, setChecked] = useState(false);
+  const userEmail = useSyncExternalStore(
+    subscribeToAdminSession,
+    getAdminSession,
+    getServerAdminSession,
+  );
 
-  useEffect(() => {
-    try {
-      setUserEmail(sessionStorage.getItem(STORAGE_KEY));
-    } catch {
-      setUserEmail(null);
-    }
-    setChecked(true);
-  }, []);
-
-  if (!checked) {
+  if (userEmail === SERVER_SNAPSHOT) {
     return <div className="min-h-dvh bg-bg" />;
   }
 
@@ -42,7 +58,7 @@ export function AdminAuthGate({ children }: { children: ReactNode }) {
             } catch {
               // ignore storage errors
             }
-            setUserEmail(email);
+            window.dispatchEvent(new Event("lexscribe-admin-session"));
           }}
         />
       </div>

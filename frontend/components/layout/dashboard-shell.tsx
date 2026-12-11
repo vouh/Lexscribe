@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import type { Role } from "./nav-config";
@@ -41,14 +41,18 @@ export function DashboardShell({
           className="fixed inset-0 z-30 bg-black/40 lg:hidden"
         />
       )}
-      <Sidebar
-        role={role}
-        collapsed={collapsed}
-        mobileOpen={mobileOpen}
-        onNavigate={() => setMobileOpen(false)}
-      />
+      <Suspense fallback={<aside aria-hidden className="hidden w-64 shrink-0 bg-navy lg:flex" />}>
+        <Sidebar
+          role={role}
+          collapsed={collapsed}
+          mobileOpen={mobileOpen}
+          onNavigate={() => setMobileOpen(false)}
+        />
+      </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar role={role} userName={userName} onMenuClick={toggleNav} />
+        <Suspense fallback={<header aria-hidden className="h-[72px] shrink-0 border-b border-line bg-surface/80" />}>
+          <Topbar role={role} userName={userName} onMenuClick={toggleNav} />
+        </Suspense>
         <main className="flex-1 overflow-y-auto px-4 py-6 text-sm sm:px-8 sm:py-8">{children}</main>
       </div>
     </div>
