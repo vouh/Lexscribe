@@ -1,11 +1,14 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useState, type ReactNode } from "react";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 import type { Role } from "./nav-config";
 
 /**
- * Shared app shell for the Client, Worker and Admin dashboards
- * (navy sidebar + top bar + warm content area). Owned by Dev 1; reused by every role.
+ * Shared app shell for the Client, Worker and Admin dashboards.
+ * Side panel (navy, collapsible on desktop, drawer on mobile) + top bar + content area.
+ * Owned by Dev 1; reused by every role.
  */
 export function DashboardShell({
   role,
@@ -16,11 +19,36 @@ export function DashboardShell({
   userName: string;
   children: ReactNode;
 }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Desktop (lg and up) collapses the side panel to icons; smaller screens open it as a drawer.
+  const toggleNav = () => {
+    if (window.matchMedia("(min-width: 1024px)").matches) {
+      setCollapsed((c) => !c);
+    } else {
+      setMobileOpen((o) => !o);
+    }
+  };
+
   return (
-    <div className="flex h-dvh overflow-hidden">
-      <Sidebar role={role} />
+    <div className="flex h-dvh overflow-hidden bg-bg">
+      {mobileOpen && (
+        <button
+          type="button"
+          aria-label="Close navigation"
+          onClick={() => setMobileOpen(false)}
+          className="fixed inset-0 z-30 bg-black/40 lg:hidden"
+        />
+      )}
+      <Sidebar
+        role={role}
+        collapsed={collapsed}
+        mobileOpen={mobileOpen}
+        onNavigate={() => setMobileOpen(false)}
+      />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar role={role} userName={userName} />
+        <Topbar role={role} userName={userName} onMenuClick={toggleNav} />
         <main className="flex-1 overflow-y-auto px-4 py-6 sm:px-8 sm:py-8">{children}</main>
       </div>
     </div>

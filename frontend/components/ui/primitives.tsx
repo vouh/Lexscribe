@@ -55,7 +55,7 @@ export function PageHeader({
 /* ---------- Buttons ---------- */
 
 const buttonVariants = {
-  primary: "bg-amber text-navy hover:bg-amber-hover shadow-sm",
+  primary: "bg-amber text-on-accent hover:bg-amber-hover shadow-sm",
   secondary: "bg-surface text-navy border border-line hover:bg-cream",
   ghost: "text-terracotta hover:underline",
 } as const;

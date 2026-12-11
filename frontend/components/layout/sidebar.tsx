@@ -2,12 +2,21 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Headphones } from "lucide-react";
+import { LogOut, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { navByRole, roleMeta, type Role } from "./nav-config";
 
-export function Sidebar({ role }: { role: Role }) {
+type SidebarProps = {
+  role: Role;
+  /** Desktop only: icon-only rail. */
+  collapsed: boolean;
+  /** Mobile only: slide-in drawer. */
+  mobileOpen: boolean;
+  onNavigate: () => void;
+};
+
+export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProps) {
   const pathname = usePathname();
   const sections = navByRole[role];
 
@@ -15,35 +24,73 @@ export function Sidebar({ role }: { role: Role }) {
     href === roleMeta[role].home ? pathname === href : pathname.startsWith(href);
 
   return (
-    <aside className="hidden w-64 shrink-0 flex-col bg-navy text-on-navy lg:flex">
-      <div className="px-6 pt-6 pb-4">
-        <Logo />
+    <aside
+      className={cn(
+        "fixed inset-y-0 left-0 z-40 flex w-64 flex-col bg-sidebar text-on-navy transition-[transform,width] duration-200",
+        "lg:static lg:z-auto lg:shrink-0 lg:translate-x-0",
+        mobileOpen ? "translate-x-0" : "-translate-x-full",
+        collapsed ? "lg:w-20" : "lg:w-64",
+      )}
+    >
+      <div className={cn("px-6 pt-6 pb-4", collapsed && "lg:flex lg:justify-center lg:px-0")}>
+        <Logo compact={collapsed} />
       </div>
 
-      <nav className="flex-1 overflow-y-auto pb-6">
+      <nav className="no-scrollbar flex-1 overflow-y-auto overflow-x-hidden pb-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {sections.map((section) => (
           <div key={section.title} className="mt-5">
-            <p className="px-5 pb-2 text-xs font-bold uppercase tracking-[0.08em] text-on-navy-muted">
+            <p
+              className={cn(
+                "px-5 pb-2 text-xs font-bold uppercase tracking-[0.08em] text-on-navy-muted",
+                collapsed && "lg:hidden",
+              )}
+            >
               {section.title}
             </p>
-            <ul className="space-y-0.5">
+            <ul className="space-y-1">
               {section.items.map(({ label, href, icon: Icon }) => {
                 const active = isActive(href);
                 return (
-                  <li key={label} className="relative pr-4">
-                    {active && <span className="absolute inset-y-0 left-0 w-1 rounded-r bg-amber" />}
+                  <li
+                    key={label}
+                    className={cn(
+                      "relative",
+                      active && !collapsed ? "pl-3 pr-0" : "px-3",
+                    )}
+                  >
                     <Link
                       href={href}
+                      title={label}
                       aria-current={active ? "page" : undefined}
+                      onClick={onNavigate}
                       className={cn(
-                        "ml-2 flex items-center gap-3 rounded-btn px-3 py-2.5 text-[15px] transition-colors",
+                        "relative flex items-center gap-3 px-4 py-3 text-[15px] transition-colors",
+                        collapsed && "lg:justify-center lg:rounded-btn lg:px-0",
                         active
-                          ? "bg-white/10 font-semibold text-white"
-                          : "text-on-navy/85 hover:bg-white/5 hover:text-white",
+                          ? collapsed
+                            ? "rounded-btn bg-bg font-semibold text-navy"
+                            : "rounded-l-full bg-bg font-semibold text-navy"
+                          : "rounded-btn text-on-navy/85 hover:bg-white/5 hover:text-white",
                       )}
                     >
+                      {active && !collapsed && (
+                        <>
+                          <span
+                            aria-hidden
+                            className="pointer-events-none absolute -top-5 right-0 size-5 bg-bg"
+                          >
+                            <span className="block size-full rounded-br-full bg-sidebar" />
+                          </span>
+                          <span
+                            aria-hidden
+                            className="pointer-events-none absolute -bottom-5 right-0 size-5 bg-bg"
+                          >
+                            <span className="block size-full rounded-tr-full bg-sidebar" />
+                          </span>
+                        </>
+                      )}
                       <Icon className="size-5 shrink-0" strokeWidth={1.8} />
-                      {label}
+                      <span className={cn("truncate", collapsed && "lg:hidden")}>{label}</span>
                     </Link>
                   </li>
                 );
@@ -53,18 +100,32 @@ export function Sidebar({ role }: { role: Role }) {
         ))}
       </nav>
 
-      <div className="border-t border-white/10 p-4">
-        <a
-          href="#help"
-          className="flex items-center gap-3 rounded-card border border-white/15 px-4 py-3 hover:bg-white/5"
+      <div className="border-t border-white/10 p-3">
+        <Link
+          href="#profile"
+          title="My Profile"
+          onClick={onNavigate}
+          className={cn(
+            "flex items-center gap-3 rounded-btn px-3 py-2.5 text-[15px] text-on-navy/85 hover:bg-white/5 hover:text-white",
+            collapsed && "lg:justify-center lg:px-0",
+          )}
         >
-          <Headphones className="size-7 text-on-navy" strokeWidth={1.6} />
-          <span className="flex-1">
-            <span className="block text-sm font-semibold">Need Help?</span>
-            <span className="block text-xs text-on-navy-muted">Our team is here 24/7</span>
-          </span>
-          <ArrowRight className="size-4" />
-        </a>
+          <UserRound className="size-5 shrink-0" strokeWidth={1.8} />
+          <span className={cn(collapsed && "lg:hidden")}>My Profile</span>
+        </Link>
+        {/* TODO(auth): replace with the real sign-out action once Cognito/Auth0 is wired. */}
+        <Link
+          href="/"
+          title="Sign Out"
+          onClick={onNavigate}
+          className={cn(
+            "flex items-center gap-3 rounded-btn px-3 py-2.5 text-[15px] font-semibold text-coral hover:bg-white/5",
+            collapsed && "lg:justify-center lg:px-0",
+          )}
+        >
+          <LogOut className="size-5 shrink-0" strokeWidth={1.8} />
+          <span className={cn(collapsed && "lg:hidden")}>Sign Out</span>
+        </Link>
       </div>
     </aside>
   );

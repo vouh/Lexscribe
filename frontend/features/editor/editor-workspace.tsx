@@ -79,7 +79,7 @@ export function EditorWorkspace() {
                 <button className="inline-flex items-center gap-2 rounded-btn border border-line px-3 py-2 text-sm font-semibold text-navy hover:bg-cream">
                   <Save className="size-4" /> Saved
                 </button>
-                <button className="inline-flex items-center gap-2 rounded-btn bg-amber px-3 py-2 text-sm font-semibold text-navy hover:bg-amber-hover">
+                <button className="inline-flex items-center gap-2 rounded-btn bg-amber px-3 py-2 text-sm font-semibold text-on-accent hover:bg-amber-hover">
                   <Send className="size-4" /> Submit to QA
                 </button>
               </div>

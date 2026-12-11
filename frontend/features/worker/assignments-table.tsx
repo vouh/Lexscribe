@@ -16,7 +16,7 @@ export function AssignmentsTable({ rows }: { rows: Assignment[] }) {
   return (
     <div className="-mx-5 overflow-x-auto">
       <table className="w-full min-w-[720px] text-left text-sm">
-        <thead className="bg-[#F6F4EF] text-navy">
+        <thead className="bg-skeleton text-navy">
           <tr>
             {["Order", "Case / Format", "Role", "Audio", "Low-conf.", "Status", "Due (CT)", ""].map((h) => (
               <th key={h} scope="col" className="px-5 py-3 font-semibold first:pl-5">

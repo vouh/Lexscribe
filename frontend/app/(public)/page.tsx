@@ -22,7 +22,7 @@ export default function HomePage() {
             href={href}
             className={
               i === 0
-                ? "inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 font-semibold text-navy hover:bg-amber-hover"
+                ? "inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 font-semibold text-on-accent hover:bg-amber-hover"
                 : "inline-flex items-center gap-2 rounded-btn border border-line bg-surface px-5 py-3 font-semibold text-navy hover:bg-cream"
             }
           >
