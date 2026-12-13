@@ -10,6 +10,13 @@ from pydantic import BaseModel, Field
 
 from app.models.assessments import McqQuestion
 from app.models.enums import PaymentTierUnit
+from app.schemas.admin_users import (
+    ApproveUserIn,
+    ManagedUserCreateOut,
+    ManagedUserIn,
+    ManagedUserOut,
+    ManagedUserPatch,
+)
 from app.schemas.assessments import (
     AssessmentSetIn,
     AssessmentSetOut,
@@ -22,6 +29,7 @@ from app.schemas.assessments import (
 from app.schemas.leaderboard import LeaderboardRowOut
 from app.security.rbac import CurrentAdmin, DbSession
 from app.services import assessments, command_intel, leaderboard, payment_tiers, wallets, work_history
+from app.services import users as user_admin
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -208,3 +216,36 @@ def push_payable_to_wallets(body: PushPayableIn, admin: CurrentAdmin, db: DbSess
 @router.post("/wallets/credit-record/{record_id}")
 def credit_one_record(record_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
     return wallets.credit_payroll_record(db, admin=admin, record_id=record_id)
+
+
+# ---- Users & roles (WAP-style: admins create/approve/change; super_admin can assign admin) ----
+
+
+@router.get("/users", response_model=list[ManagedUserOut])
+def list_users(_: CurrentAdmin, db: DbSession) -> list[ManagedUserOut]:
+    return user_admin.list_users(db)
+
+
+@router.post("/users", response_model=ManagedUserCreateOut, status_code=201)
+def create_user(body: ManagedUserIn, admin: CurrentAdmin, db: DbSession) -> ManagedUserCreateOut:
+    return user_admin.create_user(db, admin, body)
+
+
+@router.patch("/users/{user_id}", response_model=ManagedUserOut)
+def update_user(user_id: uuid.UUID, body: ManagedUserPatch, admin: CurrentAdmin, db: DbSession) -> ManagedUserOut:
+    return user_admin.update_user(db, admin, user_id, body)
+
+
+@router.post("/users/{user_id}/approve", response_model=ManagedUserOut)
+def approve_user(user_id: uuid.UUID, body: ApproveUserIn, admin: CurrentAdmin, db: DbSession) -> ManagedUserOut:
+    return user_admin.approve_user(db, admin, user_id, body)
+
+
+@router.post("/users/{user_id}/reject")
+def reject_user(user_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return user_admin.reject_user(db, admin, user_id)
+
+
+@router.post("/users/{user_id}/resend-invite")
+def resend_invite(user_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return user_admin.resend_invite(db, admin, user_id)

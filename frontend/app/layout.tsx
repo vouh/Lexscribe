@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Fraunces, Mulish, IBM_Plex_Mono } from "next/font/google";
+import { ErrorModalProvider } from "@/components/ui/error-modal-provider";
 import "./globals.css";
 
 const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"] });
@@ -28,7 +29,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        <ErrorModalProvider>{children}</ErrorModalProvider>
+      </body>
     </html>
   );
 }

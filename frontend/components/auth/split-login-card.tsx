@@ -5,13 +5,27 @@ import { Eye, EyeOff, Scale, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { publicApi } from "@/lib/api/public";
 
-type Mode = "signin" | "forgot" | "sent";
+type Mode = "signin" | "register" | "forgot" | "sent" | "pending";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const USERNAME_PATTERN = /^[A-Za-z][A-Za-z0-9._-]{1,63}$/;
+
+type RegisterFields = {
+  email: string;
+  password: string;
+  full_name: string;
+  username: string;
+  role: "client" | "transcriber" | "proofreader" | "certifier";
+};
 
 type SplitLoginCardProps = {
-  /** Subtitle under the logo on the dark left panel, e.g. "STAFF LOGIN" or "CLIENT PORTAL". */
+  /** Subtitle under the logo on the dark panel, e.g. "STAFF LOGIN" or "CLIENT PORTAL". */
   panelLabel?: string;
+  /**
+   * `side` — blue brand left / white form right (admin & /login).
+   * `stacked` — white form on top, blue brand on the bottom half with the chevron inverted upward (public site modal).
+   */
+  variant?: "side" | "stacked";
   /** Show the "Continue with Google" button (used on the public site modal). */
   showGoogle?: boolean;
   /** Optional close handler when rendered inside a modal overlay. */
@@ -23,6 +37,13 @@ type SplitLoginCardProps = {
    * When omitted, the card keeps its demo behaviour and accepts any credentials.
    */
   onSignIn?: (email: string, password: string) => Promise<void>;
+  /**
+   * Self-registration handler (public Client Portal only). Staff accounts are created
+   * by an admin on Users & Roles — /login must not offer Create account.
+   */
+  onRegister?: (fields: RegisterFields) => Promise<void>;
+  /** When true with onRegister, show Create account. Default false so /login stays sign-in only. */
+  allowSelfRegister?: boolean;
   /** Sends the password reset email via Resend (POST /api/v1/public/password-recovery). */
   onForgotPassword?: (email: string) => Promise<void>;
   className?: string;
@@ -34,13 +55,18 @@ async function sendResetEmail(email: string) {
 
 export function SplitLoginCard({
   panelLabel = "STAFF LOGIN",
+  variant = "side",
   showGoogle = false,
   onClose,
   onSuccess,
   onSignIn,
+  onRegister,
+  allowSelfRegister = false,
   onForgotPassword = sendResetEmail,
   className,
 }: SplitLoginCardProps) {
+  const stacked = variant === "stacked";
+  const canSelfRegister = Boolean(allowSelfRegister && onRegister);
   const [mode, setMode] = useState<Mode>("signin");
 
   // Sign-in form
@@ -49,6 +75,12 @@ export function SplitLoginCard({
   const [showPassword, setShowPassword] = useState(false);
   const [signInError, setSignInError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+
+  // Register form (username compulsory — used in "Good morning …")
+  const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
+  const [requestedRole, setRequestedRole] = useState<RegisterFields["role"]>("client");
+  const [pendingMessage, setPendingMessage] = useState("");
 
   // Reset-password form
   const [resetEmail, setResetEmail] = useState("");
@@ -62,8 +94,14 @@ export function SplitLoginCard({
     setMode("forgot");
   };
 
+  const openRegister = () => {
+    setSignInError(null);
+    setMode("register");
+  };
+
   const backToSignIn = () => {
     setResetError(null);
+    setSignInError(null);
     setMode("signin");
   };
 
@@ -90,6 +128,45 @@ export function SplitLoginCard({
     }
   };
 
+  const handleRegister = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!canSelfRegister || !onRegister) return;
+    const address = email.trim();
+    const handle = username.trim();
+    const name = fullName.trim();
+    if (!name) {
+      setSignInError("Enter your full name.");
+      return;
+    }
+    if (!USERNAME_PATTERN.test(handle)) {
+      setSignInError("Username is required (letters/numbers; used in greetings, e.g. Kibiru).");
+      return;
+    }
+    if (!EMAIL_PATTERN.test(address) || password.length < 8) {
+      setSignInError("Enter a valid email and a password of at least 8 characters.");
+      return;
+    }
+    setSignInError(null);
+    setSigningIn(true);
+    try {
+      await onRegister({
+        email: address,
+        password,
+        full_name: name,
+        username: handle,
+        role: requestedRole,
+      });
+      setPendingMessage(
+        "Your account was created and is awaiting admin approval. You will be able to sign in once an admin approves it.",
+      );
+      setMode("pending");
+    } catch (err) {
+      setSignInError(err instanceof Error && err.message ? err.message : "We could not create your account.");
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   const handleReset = async (e: FormEvent) => {
     e.preventDefault();
     const address = resetEmail.trim();
@@ -110,36 +187,69 @@ export function SplitLoginCard({
     }
   };
 
-  const heading = mode === "signin" ? "Sign in" : mode === "forgot" ? "Reset password" : "Check your email";
+  const heading =
+    mode === "signin"
+      ? "Sign in"
+      : mode === "register"
+        ? "Create account"
+        : mode === "pending"
+          ? "Awaiting approval"
+          : mode === "forgot"
+            ? "Reset password"
+            : "Check your email";
+
+  const brand = (
+    <div
+      className={cn(
+        "relative flex flex-col items-center justify-center bg-sidebar text-center text-on-navy",
+        stacked
+          ? "z-0 -mt-5 min-h-[140px] gap-2 rounded-b-[24px] px-8 pb-8 pt-12"
+          : "z-10 justify-between rounded-t-[24px] px-8 py-10 shadow-pop md:w-[44%] md:rounded-[24px] md:py-14",
+      )}
+      style={{
+        // Side: chevron points right. Stacked: same motif inverted — peak points up into the white form.
+        clipPath: stacked
+          ? "polygon(0 22%, 50% 0, 100% 22%, 100% 100%, 0 100%)"
+          : "polygon(0 0, 94% 0, 100% 50%, 94% 100%, 0 100%)",
+      }}
+    >
+      <div className={cn("flex flex-col items-center gap-2", !stacked && "flex-1 justify-center gap-3")}>
+        <Scale className={cn("text-amber", stacked ? "size-9" : "size-12")} strokeWidth={1.6} aria-hidden />
+        <div className="leading-none">
+          <p className={cn("font-display font-bold text-white", stacked ? "text-2xl" : "text-3xl")}>LexScribe</p>
+          <p className="mt-1.5 text-[11px] tracking-[0.38em] text-on-navy/80">SOLUTIONS</p>
+        </div>
+      </div>
+      <p
+        className={cn(
+          "text-[11px] font-semibold uppercase tracking-[0.26em] text-amber/90",
+          stacked ? "mt-3" : "mt-8",
+        )}
+      >
+        {panelLabel}
+      </p>
+    </div>
+  );
 
   return (
     <div
       className={cn(
-        "relative flex w-full max-w-[780px] flex-col items-stretch md:flex-row",
+        "relative flex w-full items-stretch",
+        stacked ? "max-w-[440px] flex-col" : "max-w-[780px] flex-col md:flex-row",
         className,
       )}
     >
-      {/* Left dark brand panel — slightly taller with subtle angled right edge like the reference */}
-      <div
-        className="relative z-10 flex flex-col items-center justify-between rounded-t-[24px] bg-sidebar px-8 py-10 text-center text-on-navy shadow-pop md:w-[44%] md:rounded-[24px] md:py-14"
-        style={{
-          clipPath: "polygon(0 0, 94% 0, 100% 50%, 94% 100%, 0 100%)",
-        }}
-      >
-        <div className="flex flex-1 flex-col items-center justify-center gap-3">
-          <Scale className="size-12 text-amber" strokeWidth={1.6} aria-hidden />
-          <div className="leading-none">
-            <p className="font-display text-3xl font-bold text-white">LexScribe</p>
-            <p className="mt-1.5 text-[11px] tracking-[0.38em] text-on-navy/80">SOLUTIONS</p>
-          </div>
-        </div>
-        <p className="mt-8 text-[11px] font-semibold uppercase tracking-[0.26em] text-amber/90">
-          {panelLabel}
-        </p>
-      </div>
+      {!stacked && brand}
 
-      {/* Right white form panel */}
-      <div className="relative flex flex-1 flex-col justify-center rounded-b-[24px] bg-surface px-8 py-10 shadow-card md:-ml-6 md:my-4 md:rounded-r-[24px] md:rounded-bl-none md:pl-14 md:pr-12 md:py-12">
+      {/* White form — full rectangle on public (stacked); right panel on admin (side) */}
+      <div
+        className={cn(
+          "relative flex flex-1 flex-col justify-center bg-surface",
+          stacked
+            ? "z-10 rounded-t-[24px] px-8 pt-10 pb-10 shadow-card"
+            : "rounded-b-[24px] px-8 py-10 shadow-card md:-ml-6 md:my-4 md:rounded-r-[24px] md:rounded-bl-none md:pl-14 md:pr-12 md:py-12",
+        )}
+      >
         {onClose && (
           <button
             type="button"
@@ -255,7 +365,7 @@ export function SplitLoginCard({
               </>
             )}
 
-            <p className="text-center">
+            <p className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-center">
               <button
                 type="button"
                 onClick={openForgot}
@@ -263,8 +373,149 @@ export function SplitLoginCard({
               >
                 Forgot Password?
               </button>
+              {canSelfRegister && (
+                <button
+                  type="button"
+                  onClick={openRegister}
+                  className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted hover:text-navy"
+                >
+                  Create account
+                </button>
+              )}
             </p>
           </form>
+        )}
+
+        {mode === "register" && canSelfRegister && onRegister && (
+          <form onSubmit={handleRegister} className="mt-8 space-y-5">
+            <div>
+              <label
+                htmlFor="reg-fullname"
+                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+              >
+                Full name
+              </label>
+              <input
+                id="reg-fullname"
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                autoComplete="name"
+                placeholder="Kelvin Kibiru"
+                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="reg-username"
+                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+              >
+                Username <span className="text-terracotta">(required)</span>
+              </label>
+              <input
+                id="reg-username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                placeholder="Kibiru"
+                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
+              />
+              <p className="mt-1.5 text-[11px] text-muted">Shown in greetings, e.g. “Good morning Kibiru”.</p>
+            </div>
+            <div>
+              <label
+                htmlFor="reg-role"
+                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+              >
+                Requested role
+              </label>
+              <select
+                id="reg-role"
+                value={requestedRole}
+                onChange={(e) => setRequestedRole(e.target.value as RegisterFields["role"])}
+                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy focus:border-navy focus:outline-none"
+              >
+                <option value="client">Client</option>
+                <option value="transcriber">Transcriber</option>
+                <option value="proofreader">Proofreader</option>
+                <option value="certifier">Certifier</option>
+              </select>
+              <p className="mt-1.5 text-[11px] text-muted">An admin confirms or changes this when approving your account.</p>
+            </div>
+            <div>
+              <label
+                htmlFor="reg-email"
+                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+              >
+                Email
+              </label>
+              <input
+                id="reg-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                placeholder="you@lexscribe.com"
+                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="reg-password"
+                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+              >
+                Password
+              </label>
+              <input
+                id="reg-password"
+                type={showPassword ? "text" : "password"}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password"
+                placeholder="At least 8 characters"
+                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
+              />
+            </div>
+            {signInError && (
+              <p role="alert" className="text-sm text-error">
+                {signInError}
+              </p>
+            )}
+            <div className="pt-2 text-center">
+              <button
+                type="submit"
+                disabled={signingIn}
+                className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
+              >
+                {signingIn ? "Creating…" : "Create account"}
+              </button>
+            </div>
+            <p className="text-center">
+              <button
+                type="button"
+                onClick={backToSignIn}
+                className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted hover:text-navy"
+              >
+                Back to Sign In
+              </button>
+            </p>
+          </form>
+        )}
+
+        {mode === "pending" && (
+          <div className="mt-8 space-y-6">
+            <p className="text-sm leading-relaxed text-muted">{pendingMessage}</p>
+            <div className="pt-2 text-center">
+              <button
+                type="button"
+                onClick={backToSignIn}
+                className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90"
+              >
+                Back to Sign In
+              </button>
+            </div>
+          </div>
         )}
 
         {mode === "forgot" && (
@@ -354,6 +605,8 @@ export function SplitLoginCard({
           </div>
         )}
       </div>
+
+      {stacked && brand}
     </div>
   );
 }

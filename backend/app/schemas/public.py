@@ -8,7 +8,9 @@ class PasswordRecoveryIn(BaseModel):
 
 
 class PasswordResetIn(BaseModel):
-    token: str = Field(min_length=10)
+    # Redis one-time token (?token=) or signed invite JWT (?invite=)
+    token: str | None = Field(default=None, min_length=10)
+    invite: str | None = Field(default=None, min_length=10)
     new_password: str = Field(min_length=8)
 
 
@@ -29,12 +31,37 @@ class LoginIn(BaseModel):
     password: str = Field(min_length=1, max_length=200)
 
 
+class RegisterIn(BaseModel):
+    """Self-registration. Account stays PENDING until an admin approves and assigns the role."""
+
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=8, max_length=200)
+    full_name: str = Field(min_length=2, max_length=200)
+    username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9._-]{1,63}$")
+    # Requested role (client or worker). Admin may change it on approval.
+    role: str = Field(default="client", max_length=40)
+
+
+class RegisterOut(BaseModel):
+    ok: bool = True
+    status: str = "pending"
+    username: str
+    message: str
+
+
 class SessionOut(BaseModel):
     """Who is signed in, and where they belong. `home` is the dashboard for their role."""
 
     email: str
     full_name: str
+    username: str
     role: str
     home: str
     permissions: list[str]
     super_admin: bool
+    must_change_password: bool = False
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=8, max_length=200)

@@ -16,11 +16,15 @@ class User(IdMixin, TimestampMixin, Base):
     role: Mapped[UserRole] = mapped_column(enum_column(UserRole))
     email: Mapped[str] = mapped_column(String(320), unique=True)
     full_name: Mapped[str] = mapped_column(String(200))
+    # Compulsory handle for greetings ("Good morning Kibiru"). Not the legal full name.
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     auth_provider_id: Mapped[str] = mapped_column(String(200), unique=True, index=True)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[UserStatus] = mapped_column(enum_column(UserStatus), default=UserStatus.PENDING)
     # Local development sign-in only; production identities live in Cognito/Auth0.
     password_hash: Mapped[str | None] = mapped_column(String(255))
+    # True after admin invite / temporary password — user must set their own before using the app.
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
 
     worker_profile: Mapped["WorkerProfile | None"] = relationship(back_populates="user", uselist=False)
 

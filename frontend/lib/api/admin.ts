@@ -56,7 +56,54 @@ export type CommandIntel = {
   alarms: { severity: string; code: string; message: string }[];
 };
 
+/** Account managed by a super admin (GET/POST/PATCH /api/v1/admin/users). */
+export type ManagedUser = {
+  id: string;
+  email: string;
+  full_name: string;
+  username: string;
+  role: string;
+  status: "active" | "pending" | "suspended";
+  mfa_enabled: boolean;
+  must_change_password?: boolean;
+  created_at: string;
+};
+
+export type ManagedUserInput = {
+  email: string;
+  full_name: string;
+  username: string;
+  role: string;
+  temporary_password?: string;
+  send_invite?: boolean;
+};
+
+export type ManagedUserCreateResult = ManagedUser & { invite_url?: string | null };
+
+export type AssignableRole = "admin" | "transcriber" | "proofreader" | "certifier" | "client";
+
+export const ROLE_LABELS: Record<string, string> = {
+  super_admin: "Super Admin",
+  admin: "Admin",
+  transcriber: "Transcriber",
+  proofreader: "Proofreader",
+  certifier: "Certifier",
+  client: "Client",
+};
+
 export const adminApi = {
+  users: () => api<ManagedUser[]>("/admin/users"),
+  createUser: (body: ManagedUserInput) =>
+    api<ManagedUserCreateResult>("/admin/users", { method: "POST", ...json(body) }),
+  updateUser: (id: string, body: { role?: string; status?: string }) =>
+    api<ManagedUser>(`/admin/users/${id}`, { method: "PATCH", ...json(body) }),
+  approveUser: (id: string, role: string) =>
+    api<ManagedUser>(`/admin/users/${id}/approve`, { method: "POST", ...json({ role }) }),
+  rejectUser: (id: string) => api<{ ok: boolean; deleted: boolean }>(`/admin/users/${id}/reject`, { method: "POST" }),
+  resendInvite: (id: string) =>
+    api<{ ok: boolean; invite_url: string; sent_to: string }>(`/admin/users/${id}/resend-invite`, {
+      method: "POST",
+    }),
   assessments: () => api<AssessmentSet[]>("/admin/assessments"),
   createAssessment: (body: Partial<AssessmentSet> & { title: string; category: string }) =>
     api<AssessmentSet>("/admin/assessments", { method: "POST", ...json(body) }),

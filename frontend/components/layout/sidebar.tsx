@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LogOut, UserRound } from "lucide-react";
-import { clearSession } from "@/lib/auth";
+import { Globe, LogOut, UserRound } from "lucide-react";
+import { clearSession, SIGNED_OUT_URL } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { navByRole, profileHrefByRole, roleMeta, type Role } from "./nav-config";
@@ -114,9 +114,23 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
           <UserRound className="size-5 shrink-0" strokeWidth={1.8} />
           <span className={cn(collapsed && "lg:hidden")}>My Profile</span>
         </Link>
-        {/* TODO(auth): replace with the real sign-out action once Cognito/Auth0 is wired. */}
         <Link
           href="/"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="View Site (opens in a new tab)"
+          onClick={onNavigate}
+          className={cn(
+            "flex items-center gap-2.5 rounded-btn px-3 py-2 text-[13px] text-on-navy/85 hover:bg-white/5 hover:text-white",
+            collapsed && "lg:justify-center lg:px-0",
+          )}
+        >
+          <Globe className="size-5 shrink-0" strokeWidth={1.8} />
+          <span className={cn(collapsed && "lg:hidden")}>View Site</span>
+        </Link>
+        {/* Ends the server session (clearSession) and returns to the sign-in page. */}
+        <Link
+          href={SIGNED_OUT_URL}
           title="Sign Out"
           onClick={() => {
             clearSession(role);

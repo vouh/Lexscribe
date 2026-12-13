@@ -34,7 +34,9 @@ def snapshot(db: Session) -> dict:
     open_orders = orders_repo.count_all(db)
 
     # Admin viewer so top workers show real names
-    admin_view = User(role=UserRole.ADMIN, email="-", full_name="Admin", auth_provider_id="-")
+    admin_view = User(
+        role=UserRole.ADMIN, email="-", full_name="Admin", username="Admin", auth_provider_id="-"
+    )
     top_named = [
         {
             "rank": r.rank,

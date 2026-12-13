@@ -24,6 +24,7 @@ import {
   Wallet,
   MessageSquareText,
   Receipt,
+  UserCog,
 } from "lucide-react";
 
 export type Role = "admin" | "client" | "worker";
@@ -67,7 +68,6 @@ export const navByRole: Record<Role, NavSection[]> = {
       title: "My Account",
       items: [
         { label: "Earnings", href: "/worker/earnings", icon: Wallet },
-        { label: "Wallet & Payments", href: "/worker/wallet", icon: CreditCard },
         { label: "Leaderboard", href: "/worker/leaderboard", icon: Trophy },
         { label: "My Profile", href: "/worker/profile", icon: UserRound },
       ],
@@ -115,6 +115,7 @@ export const navByRole: Record<Role, NavSection[]> = {
     {
       title: "Management",
       items: [
+        { label: "Users & Roles", href: "/admin/users", icon: UserCog },
         { label: "Pricing & Rules", href: "#pricing", icon: Tag },
         { label: "Audit Logs", href: "#audit", icon: FileText },
         { label: "Notification Templates", href: "#notifications", icon: Bell },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -15,6 +15,8 @@ import {
   Upload,
 } from "lucide-react";
 import { SplitLoginCard } from "@/components/auth/split-login-card";
+import { signInError } from "@/components/auth/role-gate";
+import { publicApi } from "@/lib/api/public";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 
 const formats = [
@@ -70,6 +72,7 @@ const steps = [
 
 export function PublicLanding() {
   const router = useRouter();
+  const landingHome = useRef("/client");
   const [loginOpen, setLoginOpen] = useState(false);
   const [currentYear, setCurrentYear] = useState<number | null>(null);
 
@@ -310,12 +313,29 @@ export function PublicLanding() {
           }}
         >
           <SplitLoginCard
+            variant="stacked"
             panelLabel="CLIENT PORTAL"
             showGoogle
+            allowSelfRegister
             onClose={() => setLoginOpen(false)}
+            onSignIn={async (email, password) => {
+              try {
+                const session = await publicApi.login(email, password);
+                landingHome.current = session.must_change_password ? "/change-password" : session.home;
+              } catch (err) {
+                throw new Error(signInError(err));
+              }
+            }}
+            onRegister={async (fields) => {
+              try {
+                await publicApi.register(fields);
+              } catch (err) {
+                throw new Error(signInError(err));
+              }
+            }}
             onSuccess={() => {
               setLoginOpen(false);
-              router.push("/client");
+              router.push(landingHome.current);
             }}
           />
         </div>

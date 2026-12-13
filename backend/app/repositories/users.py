@@ -17,9 +17,17 @@ def by_email(db: Session, email: str) -> User | None:
     return db.scalar(select(User).where(User.email == email.strip().lower()))
 
 
+def by_username(db: Session, username: str) -> User | None:
+    return db.scalar(select(User).where(User.username == username.strip()))
+
+
 def active_workers(db: Session) -> Sequence[User]:
     return db.scalars(select(User).where(User.role.in_(WORKER_ROLES), User.status == UserStatus.ACTIVE)).all()
 
 
 def count_profiles(db: Session, status: VerificationStatus) -> int:
     return db.scalar(select(func.count()).where(WorkerProfile.verification_status == status)) or 0
+
+
+def all_users(db: Session) -> Sequence[User]:
+    return db.scalars(select(User).order_by(User.created_at.desc())).all()

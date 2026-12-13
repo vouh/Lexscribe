@@ -33,7 +33,8 @@ def current_user(claims: Annotated[TokenClaims, Depends(token_claims)], db: DbSe
 
 
 def current_worker(user: Annotated[User, Depends(current_user)]) -> User:
-    if user.role not in WORKER_ROLES:
+    # Super admins may open the worker dashboard; assignment scope still limits them to their own work.
+    if user.role not in WORKER_ROLES and user.role != UserRole.SUPER_ADMIN:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Worker access only")
     # MFA is mandatory for workers and admins (Tech Stack §1).
     if not user.mfa_enabled:

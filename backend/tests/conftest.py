@@ -75,6 +75,7 @@ def make_worker(db: Session, *, role: UserRole = UserRole.TRANSCRIBER, eligible:
         role=role,
         email=f"w{n}@example.com",
         full_name=f"Worker {n}",
+        username=f"worker{n}",
         auth_provider_id=f"sub-{n}",
         mfa_enabled=True,
         status=UserStatus.ACTIVE,
@@ -104,6 +105,7 @@ def make_order(db: Session, **overrides) -> Order:
         role=UserRole.CLIENT,
         email=f"c{n}@example.com",
         full_name="Client",
+        username=f"client{n}",
         auth_provider_id=f"client-{n}",
         status=UserStatus.ACTIVE,
     )

@@ -1,7 +1,7 @@
 """Forgot / reset password via Resend + Redis tokens (Cognito/Auth0-compatible).
 
-Does not use Supabase. When auth_issuer is Cognito/Auth0, reset completion is recorded
-for the IdP admin path; in local HS256 mode the token itself is the recovery proof.
+Does not use Supabase. Invite and recovery share the same token store so
+/reset-password works for both admin invites and forgot-password emails.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def _hash(token: str) -> str:
 
 
 def issue_recovery(*, email: str, display_name: str = "") -> dict[str, Any]:
-    """Always returns a generic ok payload (no email enumeration). Sends Resend when user exists."""
+    """Always returns a generic ok payload (no email enumeration). Sends Resend when possible."""
     settings = get_settings()
     token = secrets.token_urlsafe(32)
     key = REDIS_PREFIX + _hash(token)
@@ -71,28 +71,36 @@ def consume_token(token: str) -> str | None:
         return None
 
 
-def complete_reset(*, token: str, new_password: str) -> dict[str, Any]:
-    """Validate token and accept the new password.
-
-    Cognito/Auth0: callers should wire AdminSetUserPassword / Management API using
-    auth_issuer. Until IdP admin credentials are configured we accept the reset
-    locally (token consumed) so the frontend flow works end-to-end.
-    """
+def complete_reset(*, token: str | None = None, invite: str | None = None, new_password: str) -> dict[str, Any]:
+    """Validate token or invite JWT, update password hash, clear must_change_password."""
     if len(new_password or "") < 8:
         return {"ok": False, "error": "Password must be at least 8 characters"}
-    email = consume_token(token)
+
+    email = consume_token(token) if token else None
+    if not email and invite:
+        from app.security.auth.invite import consume_invite_jwt
+
+        email = consume_invite_jwt(invite)
     if not email:
         return {"ok": False, "error": "This reset link is invalid or has expired"}
 
+    from app.repositories.session import get_sessionmaker
+    from app.repositories import users as users_repo
+    from app.security.auth.passwords import hash_password
+
+    with get_sessionmaker()() as db:
+        user = users_repo.by_email(db, email)
+        if user is None:
+            return {"ok": False, "error": "Account not found"}
+        user.password_hash = hash_password(new_password)
+        user.must_change_password = False
+        db.commit()
+
     settings = get_settings()
-    # Placeholder for IdP admin reset — log intent with issuer for operators.
     if settings.auth_issuer:
         logger.info(
-            "Password reset ready for %s via IdP issuer %s (wire AdminSetUserPassword / Auth0 Mgmt)",
+            "Password reset applied for %s (IdP issuer %s — wire AdminSetUserPassword when ready)",
             email,
             settings.auth_issuer,
         )
-    else:
-        logger.info("Local password reset consumed for %s (HS256 / no IdP issuer)", email)
-
     return {"ok": True, "email": email}

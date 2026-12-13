@@ -5,9 +5,10 @@ import Link from "next/link";
 import { publicApi } from "@/lib/api/public";
 
 export default function ResetPasswordPage() {
-  const token = useMemo(() => {
-    if (typeof window === "undefined") return "";
-    return new URLSearchParams(window.location.search).get("token") ?? "";
+  const { token, invite } = useMemo(() => {
+    if (typeof window === "undefined") return { token: "", invite: "" };
+    const q = new URLSearchParams(window.location.search);
+    return { token: q.get("token") ?? "", invite: q.get("invite") ?? "" };
   }, []);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -25,14 +26,14 @@ export default function ResetPasswordPage() {
       setError("Passwords do not match.");
       return;
     }
-    if (!token) {
-      setError("This reset link is missing a token. Request a new email.");
+    if (!token && !invite) {
+      setError("This setup link is missing a token. Ask your admin to resend the invite.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const res = await publicApi.passwordReset(token, password);
+      const res = await publicApi.passwordReset(token, password, invite || undefined);
       if (!res.ok) {
         setError(res.detail || "Reset failed. Request a new link.");
         return;
@@ -49,12 +50,14 @@ export default function ResetPasswordPage() {
     <main className="flex min-h-screen items-center justify-center bg-bg px-4">
       <div className="w-full max-w-md rounded-card border border-line bg-surface p-8 shadow-card">
         <p className="eyebrow">LexScribe Solutions</p>
-        <h1 className="font-display text-2xl font-bold text-navy">Choose a new password</h1>
+        <h1 className="font-display text-2xl font-bold text-navy">
+          {invite ? "Finish setting up your account" : "Choose a new password"}
+        </h1>
         {done ? (
           <div className="mt-6 space-y-4 text-sm text-navy-soft">
             <p>Your password has been updated. You can sign in with the new password.</p>
-            <Link href="/" className="inline-flex font-semibold text-violet hover:underline">
-              Back to sign in
+            <Link href="/login" className="inline-flex font-semibold text-navy hover:underline">
+              Go to sign in
             </Link>
           </div>
         ) : (

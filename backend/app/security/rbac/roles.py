@@ -40,13 +40,14 @@ def home_for(role: UserRole) -> str:
     return "/client"
 
 
-def custom_claims(*, user_id: str, role: UserRole, email: str, full_name: str) -> dict:
+def custom_claims(*, user_id: str, role: UserRole, email: str, full_name: str, username: str) -> dict:
     return {
         CLAIMS_NAMESPACE: {
             "uid": user_id,
             "role": role.value,
             "email": email,
             "name": full_name,
+            "username": username,
             "permissions": PERMISSIONS[role],
             "home": home_for(role),
             "super_admin": role == UserRole.SUPER_ADMIN,

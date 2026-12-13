@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bell, Briefcase, ChevronDown, LayoutGrid, LogOut, ShieldCheck, User } from "lucide-react";
-import { clearSession } from "@/lib/auth";
+import { clearSession, SIGNED_OUT_URL } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "./theme-toggle";
 import { navByRole, roleMeta, type Role } from "./nav-config";
@@ -14,10 +14,12 @@ const roleIcons = { admin: ShieldCheck, client: User, worker: Briefcase } as con
 export function Topbar({
   role,
   userName,
+  canSwitchDashboards = false,
   onMenuClick,
 }: {
   role: Role;
   userName: string;
+  canSwitchDashboards?: boolean;
   onMenuClick: () => void;
 }) {
   const pathname = usePathname();
@@ -34,13 +36,9 @@ export function Topbar({
     month: "short",
     year: "numeric",
   });
-  const firstName = userName.split(" ")[0];
-
-  const initials = userName
-    .split(" ")
-    .map((p) => p[0])
-    .join("")
-    .slice(0, 2);
+  // Greeting uses the compulsory username (e.g. "Good morning Kibiru"). Avatar shows initials only.
+  const greetingName = userName.trim();
+  const initials = greetingName.slice(0, 2).toUpperCase() || "?";
 
   return (
     <header className="flex h-[76px] shrink-0 items-center gap-4 border-b border-line/60 bg-bg px-4 sm:px-7">
@@ -72,12 +70,12 @@ export function Topbar({
           {current?.label ?? roleMeta[role].label}
         </h2>
         <p className="truncate text-xs text-muted">
-          {greeting} {firstName}
+          {greetingName ? `${greeting} ${greetingName}` : greeting}
         </p>
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-3">
-        <DashboardSwitcher role={role} />
+        {canSwitchDashboards && <DashboardSwitcher role={role} />}
 
         {dateLabel && (
           <p className="hidden whitespace-nowrap text-[11px] font-medium uppercase tracking-[0.12em] text-muted lg:block">
@@ -98,21 +96,16 @@ export function Topbar({
           </span>
         </button>
 
-        <div className="hidden pl-1 text-right leading-tight md:block">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted">{role}</p>
-          <p className="max-w-40 truncate text-xs font-medium text-navy">{userName}</p>
-        </div>
-
         <div
           className="grid size-9 shrink-0 place-items-center rounded-pill bg-sidebar text-xs font-semibold text-on-navy"
-          title={userName}
+          title={greetingName || undefined}
         >
           {initials}
         </div>
 
         {/* TODO(auth): wire to the real sign-out action. */}
         <Link
-          href="/"
+          href={SIGNED_OUT_URL}
           onClick={() => {
             clearSession(role);
           }}
@@ -143,7 +136,7 @@ function greetingFor(hour: number) {
   return "Good evening";
 }
 
-// Kept on every dashboard (Admin, Client, Worker) — the role switcher is a shared top-bar control.
+// Super admins only: jump between the Admin, Worker and Client dashboards.
 function DashboardSwitcher({ role }: { role: Role }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);

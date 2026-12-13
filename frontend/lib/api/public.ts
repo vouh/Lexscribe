@@ -3,22 +3,53 @@
  */
 
 import { api } from "@/lib/api/client";
+import type { SessionInfo } from "@/lib/auth/session";
 
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
+
+export type RegisterInput = {
+  email: string;
+  password: string;
+  full_name: string;
+  /** Compulsory greeting handle, e.g. Kibiru → "Good morning Kibiru". */
+  username: string;
+  /** Requested role; account stays pending until an admin approves. */
+  role?: "client" | "transcriber" | "proofreader" | "certifier";
+};
+
+export type RegisterResult = {
+  ok: boolean;
+  status: string;
+  username: string;
+  message: string;
+};
 
 export const publicApi = {
   /** Development sign-in; the backend sets the httpOnly session cookie. */
   login: (email: string, password: string) =>
-    api<{ ok: boolean; full_name: string; role: string }>("/public/login", {
+    api<SessionInfo>("/public/login", {
       method: "POST",
       ...json({ email, password }),
     }),
+  /** Self-registration — pending until admin approval (no session cookie). */
+  register: (body: RegisterInput) =>
+    api<RegisterResult>("/public/register", {
+      method: "POST",
+      ...json({ role: "client", ...body }),
+    }),
   logout: () => api<{ ok: boolean }>("/public/logout", { method: "POST" }),
+  /** The signed-in account; rejects with a 401 ApiError when there is no session. */
+  session: () => api<SessionInfo>("/public/session"),
   passwordRecovery: (email: string) =>
     api<{ ok: boolean }>("/public/password-recovery", { method: "POST", ...json({ email }) }),
-  passwordReset: (token: string, new_password: string) =>
+  passwordReset: (token: string, new_password: string, invite?: string) =>
     api<{ ok: boolean; detail?: string }>("/public/password-reset", {
       method: "POST",
-      ...json({ token, new_password }),
+      ...json(invite ? { invite, new_password } : { token, new_password }),
+    }),
+  changePassword: (current_password: string, new_password: string) =>
+    api<{ ok: boolean }>("/public/change-password", {
+      method: "POST",
+      ...json({ current_password, new_password }),
     }),
 };

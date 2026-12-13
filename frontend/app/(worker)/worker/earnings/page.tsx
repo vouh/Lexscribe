@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui/primitives";
 import { EarningsView } from "@/app/(worker)/worker/_components/earnings-view";
+import { WalletView } from "@/app/(worker)/worker/_components/wallet-view";
 
 export const metadata: Metadata = { title: "Earnings" };
 
@@ -8,8 +9,19 @@ export const metadata: Metadata = { title: "Earnings" };
 export default function Page() {
   return (
     <>
-      <PageHeader eyebrow="Worker Dashboard" title="Earnings" description="Your pay per job, calculated from locked quote inputs." />
-      <EarningsView />
+      <PageHeader
+        eyebrow="Worker Dashboard"
+        title="Earnings"
+        description="Track your pay, wallet balance, and payment transactions in one place."
+      />
+      <div className="space-y-10">
+        <section aria-label="Earnings summary">
+          <EarningsView />
+        </section>
+        <section aria-label="Wallet and payment history">
+          <WalletView />
+        </section>
+      </div>
     </>
   );
 }

@@ -1,0 +1,49 @@
+"""Admin user management: create accounts, invite links, approve pending, change roles."""
+
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field
+
+USERNAME_PATTERN = r"^[A-Za-z][A-Za-z0-9._-]{1,63}$"
+
+
+class ManagedUserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    email: str
+    full_name: str
+    username: str
+    role: str
+    status: str
+    mfa_enabled: bool
+    must_change_password: bool = False
+    created_at: datetime
+
+
+class ManagedUserCreateOut(ManagedUserOut):
+    """Returned after create — includes a shareable invite URL when send_invite was used."""
+
+    invite_url: str | None = None
+
+
+class ManagedUserIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    full_name: str = Field(min_length=2, max_length=200)
+    username: str = Field(min_length=2, max_length=64, pattern=USERNAME_PATTERN)
+    role: str = Field(max_length=40)
+    # When send_invite is true, omit this — a placeholder is generated and the invitee sets their own.
+    temporary_password: str | None = None
+    send_invite: bool = True
+
+
+class ManagedUserPatch(BaseModel):
+    role: str | None = Field(default=None, max_length=40)
+    status: str | None = Field(default=None, max_length=20)
+
+
+class ApproveUserIn(BaseModel):
+    """Approve a pending signup as this LexScribe role."""
+
+    role: str = Field(max_length=40)
