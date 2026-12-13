@@ -3,9 +3,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import {
+  displayNameFromEmail,
+  getSessionEmail,
+  setSessionEmail,
+} from "@/lib/auth";
 import { SplitLoginCard } from "./split-login-card";
-
-const STORAGE_KEY = "lexscribe-admin-session";
 
 /**
  * Demo login gate for /admin. Accepts any email and password for now and opens the Admin Dashboard.
@@ -16,11 +19,7 @@ export function AdminAuthGate({ children }: { children: ReactNode }) {
   const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    try {
-      setUserEmail(sessionStorage.getItem(STORAGE_KEY));
-    } catch {
-      setUserEmail(null);
-    }
+    setUserEmail(getSessionEmail("admin"));
     setChecked(true);
   }, []);
 
@@ -37,11 +36,7 @@ export function AdminAuthGate({ children }: { children: ReactNode }) {
         <SplitLoginCard
           panelLabel="STAFF LOGIN"
           onSuccess={(email) => {
-            try {
-              sessionStorage.setItem(STORAGE_KEY, email);
-            } catch {
-              // ignore storage errors
-            }
+            setSessionEmail("admin", email);
             setUserEmail(email);
           }}
         />
@@ -49,10 +44,8 @@ export function AdminAuthGate({ children }: { children: ReactNode }) {
     );
   }
 
-  const displayName = userEmail.split("@")[0] || "Admin User";
-
   return (
-    <DashboardShell role="admin" userName={displayName}>
+    <DashboardShell role="admin" userName={displayNameFromEmail(userEmail, "Admin User")}>
       {children}
     </DashboardShell>
   );

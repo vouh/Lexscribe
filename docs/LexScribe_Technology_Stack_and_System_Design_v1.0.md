@@ -168,6 +168,35 @@ role-scoped APIs · RBAC · one order state · one audit trail
 
 Figure 1 -- Four dashboards, one centralised backend, run as a web process and a worker process.
 
+### 2.1 Four Thin Route Files & Event-Driven Handoffs
+
+Each frontend surface has its own thin route file under `backend/app/api/v1/` (`public.py`, `client.py`, `worker.py`, `admin.py`). Route files **never** call each other directly — all shared business logic, state transitions, and cross-dashboard communication flow through the **Central System (Core)**:
+
+```text
+  [public.py]   [client.py]   [worker.py]   [admin.py]     <-- Thin doors (1 per surface)
+       |             |             |             |
+       +-------------+------+------+-------------+
+                            v
+        +-----------------------------------------+
+        |         CENTRAL SYSTEM (Core)           |
+        |  - Order State Machine  - Event Bus     |
+        |  - Auth & Role-Scoped RBAC              |
+        |  - Shared Business Logic (Pricing,      |
+        |    Rules, Redaction, Payroll, Audit)    |
+        +-------------------+---------------------+
+                            |
+             +--------------+--------------+
+             v                             v
+       PostgreSQL                   Celery + Redis
+  (Single shared database)     (Event-driven async jobs)
+```
+
+How one dashboard triggers work for another via events:
+
+1. **Client pays 50% deposit (`client.py`):** Central `OrderService` updates the order in PostgreSQL (`INTAKE -> PAID_DEPOSIT`) and emits `order.deposit_paid` -> queues ClamAV scan + AI draft (if consented) and exposes the order in the **Admin** and **Worker** queues.
+2. **Worker submits transcript & tags (`worker.py`):** Central `TranscriptService` updates state (`IN_PROGRESS -> QA_REVIEW`) and emits `transcript.submitted` -> harvests inline sensitive-data tags and routes the job to the **Admin Redaction Approval** queue.
+3. **Admin approves redaction (`admin.py`):** Central `RedactionService` records the approval lock and emits `redaction.approved` -> Celery renders the final DOCX/PDF deliverables and advances state to `READY_FOR_DELIVERY` so the **Client** immediately sees the balance due and download links.
+
 ## 3 Project Structure
 
 The repository has three top-level parts: one Next.js frontend (all four dashboards), one FastAPI backend (the centralised backend), and

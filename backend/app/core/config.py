@@ -14,12 +14,36 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     cors_origins: list[str] = ["http://localhost:3000"]
 
+    # Identity provider (Cognito/Auth0). With a JWKS URL, RS256 tokens are verified against it;
+    # without one, HS256 tokens signed with jwt_secret are accepted (local development only).
+    auth_jwks_url: str = ""
+    auth_issuer: str = ""
+    auth_audience: str = ""
+    jwt_secret: str = ""
+    session_cookie_name: str = "ls_session"
+
     # Cloudflare R2 (S3-compatible)
     r2_endpoint_url: str = ""
     r2_bucket: str = "lexscribe-private"
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    presigned_url_ttl_seconds: int = 900
 
     # AI segments below this confidence are flagged for human review
     ai_confidence_threshold: float = 0.85
+    # Selected production model after the five-candidate benchmark (docs §1.1). Empty = none selected yet.
+    ai_default_model: str = ""
+    assemblyai_api_key: str = ""
+
+    # Worker gates (ops plan §08): pre-shift assessment validity window
+    preshift_assessment_valid_hours: int = 12
+    qa_rubric_version: str = "v1"
+
+    # Public site + Resend transactional email (SDD §18)
+    app_base_url: str = "http://localhost:3000"
+    resend_api_key: str = ""
+    resend_from_email: str = "LexScribe <noreply@lexscribe.solutions>"
+    otp_pepper: str = ""
 
 
 @lru_cache

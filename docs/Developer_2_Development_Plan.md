@@ -13,11 +13,13 @@ Developer 2 owns the **Central Platform Core (FastAPI)**, PostgreSQL schema and 
 - `backend/` — FastAPI Central Platform Core (`app/core/`, `app/security/`, `app/api/v1/`, `app/services/`, `app/rules/`, `app/documents/`, `app/redaction/`, `app/validation/`, `app/payroll/`, `app/payments/`, `app/ai/`, `app/workers/`, `app/models/`, `app/schemas/`, `app/repositories/`, `app/audit/`, `alembic/`, `tests/`)
 - `infrastructure/` — Dockerfiles, Nginx, Cloudflare R2, VPS deployment & backup/restore
 - `docker-compose.yml`
-- `frontend/app/(worker)/` — Worker Dashboard pages (queue, workspace, QA feedback, glossary, earnings, profile)
+- `frontend/app/(worker)/` — Worker Dashboard pages (queue, workspace, QA feedback, glossary, earnings, profile, assessments, leaderboard, work history)
 - `frontend/features/editor/` — Tiptap/ProseMirror editor, synchronized audio/video player, inline sensitive-data tag UI
+- **Dev 2 admin additions (approved):** `frontend/app/(admin)/admin/assessments/`, `.../command/`, `.../leaderboard/`, `.../work-history/`, `.../wallets/`, `.../payment-tiers/` — assessment + finance modules ported from Workforce Allocation Platform. Leave unrelated Dev 1 admin/client/public work alone.
 
 ### Boundaries & Governance
-- **Do not** build or modify pages inside `frontend/app/(public)/`, `frontend/app/(client)/`, or `frontend/app/(admin)/` without a reviewed PR with Dev 1 (Ndung'u).
+- **Do not** build or modify pages inside `frontend/app/(public)/` or `frontend/app/(client)/` without a reviewed PR with Dev 1 (Ndung'u).
+- Admin pages outside the assessment/command/leaderboard/work-history set remain Dev 1–owned.
 - **Database migrations:** Only Dev 2 generates Alembic revisions (`alembic revision --autogenerate`).
 - **Contract-first handshake:** Any PR modifying `backend/app/schemas/` or `frontend/lib/` requires cross-review from both Dev 1 and Dev 2.
 - **Branch naming:** Use `be/...` (backend/infra) or `wk/...` (worker dashboard/editor) prefixes, targeting `main`.
@@ -40,14 +42,25 @@ Developer 2 owns the **Central Platform Core (FastAPI)**, PostgreSQL schema and 
   - Worker job queue and assignment acceptance
   - Synchronized HTML5 audio/video player with keyboard shortcuts (play/pause, rewind, speed)
   - Tiptap/ProseMirror editor with speaker-turn blocks, timestamps, confidence highlighting, legal snippets, and inline sensitive-data tags wired to autosave and tag-harvester APIs
-  - Matter glossary sidebar, proofreader QA review panels, earnings tracker, and profile/CSR screens
+  - Matter glossary sidebar, proofreader QA review panels, earnings tracker, and profile/CSR screens (GS Deck–style profile on LexScribe tokens)
+  - Assessments (onboarding / 15-minute pre-shift MCQ), leaderboard, transcription work history
 - **Backend (`backend/app/api/v1/worker.py`, `backend/app/ai/`, `backend/app/workers/`):**
   - AI ingestion pipeline (Celery) running the selected transcription model
   - Structured segments with confidence scoring and correction history
   - Assignment router with eligibility/Texas CSR checks, glossary service, and editor autosave APIs
+  - MCQ assessments wired to `last_assessment_passed_at` / onboarding gates; leaderboard (assessment 40% + QA index 60%)
+
+### 2.3b Auth email (Resend, Cognito/Auth0-compatible)
+- `POST /api/v1/public/password-recovery` and `/password-reset` via Redis tokens + Resend (no Supabase)
+- OTP challenge/verify for login MFA patterns; frontend `/reset-password` and SplitLoginCard forgot flow
+
+### 2.3c Worker finance (WAP port — no RDP)
+- Profile payout fields: country, phone, residence, pay_tier, payout_currency, mobile money
+- Payment tiers + rate table (`/admin/payment-tiers`)
+- Wallets + ledger (`/worker/wallet`, `/admin/wallets`); push payable `payroll_records` → wallet credits
 
 ### 2.4 Admin Backend & Engines
-- **Admin (`backend/app/api/v1/admin.py`):** Assignment routing engine, worker/Texas CSR verification endpoints, redaction approval locks (recording approver and rule-set version), rule-spec versioning service, management-only payroll engine (locked inputs + adjustment history), QA aggregation, and audit query/export.
+- **Admin (`backend/app/api/v1/admin.py`):** Assessment builder + score ledger, leaderboard, command intel snapshot, work history; plus planned assignment routing, worker/Texas CSR verification, redaction approval, payroll engine, QA aggregation, and audit query/export.
 
 ### 2.5 Rule Engine, Document Pipeline, Redaction & AI Layer
 - **Rule Engine & Document Output (`backend/app/rules/`, `backend/app/documents/`, `backend/app/validation/`):** Versioned JSON rule specs (`texas_ufm.json`, `federal.json`, `plain_verbatim.json`), DOCX generation (`python-docx` + `docxtpl`), PDF generation (`PyMuPDF` + `pypdf`), and automated 25-line/margin linting.
@@ -90,16 +103,27 @@ cd frontend
 npm install
 npm run dev
 
-# Backend (http://localhost:8000/docs)
+# Backend against local PostgreSQL 18 (http://localhost:8000/docs)
 cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
+# Copy .env.example → .env and set DATABASE_URL (lexscribe_user / lexscribe).
+# Windows: pure-Python psycopg + libpq on PATH (or use the script below).
+$env:PSYCOPG_IMPL = "python"
+$env:PATH = "C:\Program Files\PostgreSQL\18\bin;$env:PATH"
+alembic upgrade head
 uvicorn app.main:app --reload
+
+# Preferred one-liner (sets PSYCOPG_IMPL + PATH, optional -Migrate):
+.\scripts\dev.ps1
+.\scripts\dev.ps1 -Migrate
 
 # Run backend tests
 pytest
 ```
+
+Migrations in order: `0001` worker schema → `0002` assessments → `0003` pay tiers/wallets → `0004` wallets.worker_id unique-index align.
 
 For the full containerized stack (PostgreSQL, Redis, FastAPI, Celery worker, Next.js, Nginx):
 

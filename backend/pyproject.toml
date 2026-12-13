@@ -21,9 +21,12 @@ dependencies = [
   "stripe>=11.0",
   "resend>=2.5",
   "sentry-sdk[fastapi]>=2.19",
+  "pyjwt>=2.10",
 ]
 
 [project.optional-dependencies]
+# Transcription providers (the five-model benchmark, docs section 1.1). Self-hosted models run on the GPU worker pool.
+ai = ["assemblyai>=0.40"]
 dev = ["pytest>=8.3", "httpx>=0.28", "ruff>=0.8"]
 
 [tool.setuptools.packages.find]

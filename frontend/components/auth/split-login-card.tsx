@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { Eye, EyeOff, Scale, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { publicApi } from "@/lib/api/public";
 
 type Mode = "signin" | "forgot" | "sent";
 
@@ -18,21 +19,26 @@ type SplitLoginCardProps = {
   /** Called with the entered email when the user signs in (accepts any credentials for now). */
   onSuccess: (email: string) => void;
   /**
-   * Sends the password reset email. Defaults to a demo delay until the backend endpoint exists.
-   * TODO(auth): POST to the backend forgot-password endpoint (Cognito/Auth0 or Resend via Dev 2).
+   * Real sign-in: checks the credentials and resolves on success, or throws with a message to show.
+   * When omitted, the card keeps its demo behaviour and accepts any credentials.
    */
+  onSignIn?: (email: string, password: string) => Promise<void>;
+  /** Sends the password reset email via Resend (POST /api/v1/public/password-recovery). */
   onForgotPassword?: (email: string) => Promise<void>;
   className?: string;
 };
 
-const demoSendResetEmail = () => new Promise<void>((resolve) => setTimeout(resolve, 800));
+async function sendResetEmail(email: string) {
+  await publicApi.passwordRecovery(email);
+}
 
 export function SplitLoginCard({
   panelLabel = "STAFF LOGIN",
   showGoogle = false,
   onClose,
   onSuccess,
-  onForgotPassword = demoSendResetEmail,
+  onSignIn,
+  onForgotPassword = sendResetEmail,
   className,
 }: SplitLoginCardProps) {
   const [mode, setMode] = useState<Mode>("signin");
@@ -41,6 +47,8 @@ export function SplitLoginCard({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [signInError, setSignInError] = useState<string | null>(null);
+  const [signingIn, setSigningIn] = useState(false);
 
   // Reset-password form
   const [resetEmail, setResetEmail] = useState("");
@@ -59,10 +67,27 @@ export function SplitLoginCard({
     setMode("signin");
   };
 
-  const handleSignIn = (e: FormEvent) => {
+  const handleSignIn = async (e: FormEvent) => {
     e.preventDefault();
-    const resolved = email.trim() || "admin@lexscribe.com";
-    onSuccess(resolved);
+    if (!onSignIn) {
+      onSuccess(email.trim() || "admin@lexscribe.com");
+      return;
+    }
+    const address = email.trim();
+    if (!EMAIL_PATTERN.test(address) || !password) {
+      setSignInError("Enter your email address and password.");
+      return;
+    }
+    setSignInError(null);
+    setSigningIn(true);
+    try {
+      await onSignIn(address, password);
+      onSuccess(address);
+    } catch (err) {
+      setSignInError(err instanceof Error && err.message ? err.message : "We could not sign you in. Please try again.");
+    } finally {
+      setSigningIn(false);
+    }
   };
 
   const handleReset = async (e: FormEvent) => {
@@ -142,6 +167,7 @@ export function SplitLoginCard({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
                 placeholder="you@lexscribe.com"
                 className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
               />
@@ -160,7 +186,8 @@ export function SplitLoginCard({
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter any password"
+                  autoComplete="current-password"
+                  placeholder={onSignIn ? "Your password" : "Enter any password"}
                   className="w-full border-b border-line bg-transparent pb-2 pr-8 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
                 />
                 <button
@@ -174,12 +201,19 @@ export function SplitLoginCard({
               </div>
             </div>
 
+            {signInError && (
+              <p role="alert" className="text-sm text-error">
+                {signInError}
+              </p>
+            )}
+
             <div className="pt-2 text-center">
               <button
                 type="submit"
-                className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90"
+                disabled={signingIn}
+                className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
               >
-                Sign In
+                {signingIn ? "Signing in…" : "Sign In"}
               </button>
             </div>
 

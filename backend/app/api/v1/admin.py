@@ -1,3 +1,210 @@
+"""Admin API — assessments, scores, leaderboard, command intel, work history (Dev 2 engines)."""
+
+from __future__ import annotations
+
+import uuid
+from decimal import Decimal
+
 from fastapi import APIRouter
+from pydantic import BaseModel, Field
+
+from app.models.assessments import McqQuestion
+from app.models.enums import PaymentTierUnit
+from app.schemas.assessments import (
+    AssessmentSetIn,
+    AssessmentSetOut,
+    GradeLedgerRow,
+    McqQuestionAdminOut,
+    McqQuestionIn,
+    McqResultOut,
+    ScorePatchIn,
+)
+from app.schemas.leaderboard import LeaderboardRowOut
+from app.security.rbac import CurrentAdmin, DbSession
+from app.services import assessments, command_intel, leaderboard, payment_tiers, wallets, work_history
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+# ---- Assessments builder ----
+
+
+@router.get("/assessments", response_model=list[AssessmentSetOut])
+def list_assessments(_: CurrentAdmin, db: DbSession) -> list[AssessmentSetOut]:
+    return assessments.list_sets(db)
+
+
+@router.post("/assessments", response_model=AssessmentSetOut, status_code=201)
+def create_assessment(body: AssessmentSetIn, admin: CurrentAdmin, db: DbSession) -> AssessmentSetOut:
+    return assessments.create_set(db, admin, body)
+
+
+@router.get("/assessments/scores", response_model=list[GradeLedgerRow])
+def assessment_scores(_: CurrentAdmin, db: DbSession) -> list[GradeLedgerRow]:
+    return assessments.grade_ledger(db)
+
+
+@router.patch("/assessments/results/{result_id}/score", response_model=McqResultOut)
+def patch_assessment_score(
+    result_id: uuid.UUID, body: ScorePatchIn, _: CurrentAdmin, db: DbSession
+) -> McqResultOut:
+    return assessments.patch_score(db, result_id, body.score_pct)
+
+
+@router.patch("/assessments/{set_id}", response_model=AssessmentSetOut)
+def update_assessment(set_id: uuid.UUID, body: AssessmentSetIn, _: CurrentAdmin, db: DbSession) -> AssessmentSetOut:
+    return assessments.update_set(db, set_id, body)
+
+
+@router.get("/assessments/{set_id}/questions", response_model=list[McqQuestionAdminOut])
+def list_questions(set_id: uuid.UUID, _: CurrentAdmin, db: DbSession) -> list[McqQuestionAdminOut]:
+    return [_q_out(q) for q in assessments.list_questions(db, set_id)]
+
+
+@router.post("/assessments/{set_id}/questions", response_model=McqQuestionAdminOut, status_code=201)
+def add_question(set_id: uuid.UUID, body: McqQuestionIn, _: CurrentAdmin, db: DbSession) -> McqQuestionAdminOut:
+    return _q_out(assessments.add_question(db, set_id, body))
+
+
+def _q_out(q: McqQuestion) -> McqQuestionAdminOut:
+    return McqQuestionAdminOut(
+        id=q.id,
+        prompt=q.prompt,
+        options=q.options or [],
+        correct_option_key=q.correct_option_key,
+        sort_order=q.sort_order,
+        marks=float(q.marks),
+    )
+
+
+# ---- Leaderboard ----
+
+
+@router.get("/leaderboard", response_model=list[LeaderboardRowOut])
+def admin_leaderboard(admin: CurrentAdmin, db: DbSession) -> list[LeaderboardRowOut]:
+    return [
+        LeaderboardRowOut.model_validate(r)
+        for r in leaderboard.build(db, viewer=admin)
+    ]
+
+
+# ---- Command intel (CEO-style, transcription KPIs only) ----
+
+
+@router.get("/command-intel")
+def get_command_intel(_: CurrentAdmin, db: DbSession) -> dict:
+    return command_intel.snapshot(db)
+
+
+# ---- Work history ----
+
+
+@router.get("/work-history")
+def admin_work_history(_: CurrentAdmin, db: DbSession, limit: int = 100, offset: int = 0) -> list[dict]:
+    return work_history.list_for_admin(db, limit=limit, offset=offset)
+
+
+# ---- Payment tiers ----
+
+
+class TierCreateIn(BaseModel):
+    name: str
+    currency: str = "USD"
+    rate: Decimal
+    unit: PaymentTierUnit = PaymentTierUnit.PER_TASK
+    description: str | None = None
+
+
+class TierUpdateIn(BaseModel):
+    name: str | None = None
+    currency: str | None = None
+    rate: Decimal | None = None
+    unit: PaymentTierUnit | None = None
+    is_active: bool | None = None
+    description: str | None = None
+
+
+class TierAssignIn(BaseModel):
+    worker_ids: list[uuid.UUID]
+
+
+@router.get("/payment-tiers")
+def list_payment_tiers(_: CurrentAdmin, db: DbSession, active_only: bool = False) -> list[dict]:
+    return payment_tiers.list_tiers(db, active_only=active_only)
+
+
+@router.post("/payment-tiers", status_code=201)
+def create_payment_tier(body: TierCreateIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return payment_tiers.create_tier(
+        db,
+        admin=admin,
+        name=body.name,
+        currency=body.currency,
+        rate=body.rate,
+        unit=body.unit,
+        description=body.description,
+    )
+
+
+@router.patch("/payment-tiers/{tier_id}")
+def update_payment_tier(tier_id: uuid.UUID, body: TierUpdateIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return payment_tiers.update_tier(db, tier_id, admin=admin, **body.model_dump(exclude_unset=True))
+
+
+@router.post("/payment-tiers/{tier_id}/assign")
+def assign_payment_tier(tier_id: uuid.UUID, body: TierAssignIn, _: CurrentAdmin, db: DbSession) -> dict:
+    return payment_tiers.assign_workers(db, tier_id, body.worker_ids)
+
+
+@router.post("/payment-tiers/unassign")
+def unassign_payment_tier(body: TierAssignIn, _: CurrentAdmin, db: DbSession) -> dict:
+    return payment_tiers.unassign_workers(db, body.worker_ids)
+
+
+# ---- Wallets / finance ----
+
+
+class WalletAdjustIn(BaseModel):
+    worker_id: uuid.UUID
+    amount: Decimal
+    note: str | None = None
+
+
+class WalletPayoutIn(BaseModel):
+    worker_id: uuid.UUID
+    amount: Decimal = Field(gt=0)
+    note: str | None = None
+
+
+class PushPayableIn(BaseModel):
+    worker_ids: list[uuid.UUID] | None = None
+
+
+@router.get("/wallets")
+def list_wallets(_: CurrentAdmin, db: DbSession) -> list[dict]:
+    return wallets.list_all(db)
+
+
+@router.get("/wallets/{worker_id}/transactions")
+def worker_wallet_txs(worker_id: uuid.UUID, _: CurrentAdmin, db: DbSession) -> list[dict]:
+    return wallets.list_transactions(db, worker_id)
+
+
+@router.post("/wallets/adjustments")
+def wallet_adjustment(body: WalletAdjustIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return wallets.adjust(db, admin=admin, worker_id=body.worker_id, amount=body.amount, note=body.note)
+
+
+@router.post("/wallets/payouts")
+def wallet_payout(body: WalletPayoutIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return wallets.record_payout(db, admin=admin, worker_id=body.worker_id, amount=body.amount, note=body.note)
+
+
+@router.post("/wallets/push-payable")
+def push_payable_to_wallets(body: PushPayableIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return wallets.push_payable(db, admin=admin, worker_ids=body.worker_ids)
+
+
+@router.post("/wallets/credit-record/{record_id}")
+def credit_one_record(record_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return wallets.credit_payroll_record(db, admin=admin, record_id=record_id)

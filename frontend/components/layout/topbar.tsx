@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bell, Briefcase, ChevronDown, LayoutGrid, LogOut, ShieldCheck, User } from "lucide-react";
+import { clearSession } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "./theme-toggle";
 import { navByRole, roleMeta, type Role } from "./nav-config";
@@ -113,11 +114,7 @@ export function Topbar({
         <Link
           href="/"
           onClick={() => {
-            try {
-              sessionStorage.removeItem("lexscribe-admin-session");
-            } catch {
-              // ignore
-            }
+            clearSession(role);
           }}
           className="inline-flex shrink-0 items-center gap-2 rounded-pill bg-terracotta px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.08em] text-white shadow-sm transition-opacity hover:opacity-90"
         >

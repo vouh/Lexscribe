@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut, UserRound } from "lucide-react";
+import { clearSession } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
-import { navByRole, roleMeta, type Role } from "./nav-config";
+import { navByRole, profileHrefByRole, roleMeta, type Role } from "./nav-config";
 
 type SidebarProps = {
   role: Role;
@@ -102,7 +103,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
 
       <div className="border-t border-white/10 p-3">
         <Link
-          href="#profile"
+          href={profileHrefByRole[role]}
           title="My Profile"
           onClick={onNavigate}
           className={cn(
@@ -118,11 +119,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
           href="/"
           title="Sign Out"
           onClick={() => {
-            try {
-              sessionStorage.removeItem("lexscribe-admin-session");
-            } catch {
-              // ignore
-            }
+            clearSession(role);
             onNavigate();
           }}
           className={cn(

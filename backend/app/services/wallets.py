@@ -1,0 +1,209 @@
+"""Worker wallets — credit from payable payroll_records (WAP push adapted)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.errors import DomainError, NotFound
+from app.models import PayrollRecord, User, Wallet, WalletTransaction, WorkerProfile
+from app.models.enums import WORKER_ROLES, PayrollStatus, UserStatus, WalletTxType
+
+
+def get_or_create_wallet(db: Session, worker_id: uuid.UUID, currency: str = "USD") -> Wallet:
+    w = db.scalar(select(Wallet).where(Wallet.worker_id == worker_id))
+    if w:
+        return w
+    profile = db.get(WorkerProfile, worker_id)
+    cur = (profile.payout_currency if profile and profile.payout_currency else currency).upper()
+    w = Wallet(worker_id=worker_id, balance=Decimal("0.00"), currency=cur)
+    db.add(w)
+    db.flush()
+    return w
+
+
+def wallet_out(w: Wallet) -> dict:
+    return {
+        "id": str(w.id),
+        "worker_id": str(w.worker_id),
+        "balance": float(w.balance),
+        "currency": w.currency,
+        "updated_at": w.updated_at.isoformat() if w.updated_at else None,
+    }
+
+
+def list_transactions(db: Session, worker_id: uuid.UUID, *, limit: int = 200) -> list[dict]:
+    rows = db.scalars(
+        select(WalletTransaction)
+        .where(WalletTransaction.worker_id == worker_id)
+        .order_by(WalletTransaction.created_at.desc())
+        .limit(limit)
+    ).all()
+    out = []
+    for t in rows:
+        ref = None
+        if t.payroll_record_id:
+            pr = db.get(PayrollRecord, t.payroll_record_id)
+            if pr and pr.order:
+                ref = pr.order.reference
+        out.append(
+            {
+                "id": str(t.id),
+                "tx_type": t.tx_type.value,
+                "amount": float(t.amount),
+                "currency": t.currency,
+                "note": t.note,
+                "payroll_record_id": str(t.payroll_record_id) if t.payroll_record_id else None,
+                "order_reference": ref,
+                "created_at": t.created_at.isoformat() if t.created_at else None,
+            }
+        )
+    return out
+
+
+def me(db: Session, worker: User) -> dict:
+    profile = db.get(WorkerProfile, worker.id)
+    currency = (profile.payout_currency if profile else None) or "USD"
+    w = get_or_create_wallet(db, worker.id, currency)
+    db.commit()
+    return {**wallet_out(w), "transactions": list_transactions(db, worker.id)}
+
+
+def list_all(db: Session) -> list[dict]:
+    workers = db.scalars(
+        select(User).where(User.role.in_(WORKER_ROLES), User.status == UserStatus.ACTIVE)
+    ).all()
+    out = []
+    for u in workers:
+        profile = db.get(WorkerProfile, u.id)
+        cur = (profile.payout_currency if profile else None) or "USD"
+        w = get_or_create_wallet(db, u.id, cur)
+        out.append(
+            {
+                **wallet_out(w),
+                "worker_name": u.full_name,
+                "worker_email": u.email,
+                "pay_tier": profile.pay_tier if profile else "unassigned",
+            }
+        )
+    db.commit()
+    return out
+
+
+def adjust(
+    db: Session,
+    *,
+    admin: User,
+    worker_id: uuid.UUID,
+    amount: Decimal,
+    note: str | None = None,
+    tx_type: WalletTxType = WalletTxType.ADJUSTMENT,
+) -> dict:
+    if amount == 0:
+        raise DomainError("Amount must be non-zero")
+    w = get_or_create_wallet(db, worker_id)
+    w.balance = Decimal(w.balance) + amount
+    w.updated_at = datetime.now(UTC)
+    tx = WalletTransaction(
+        wallet_id=w.id,
+        worker_id=worker_id,
+        tx_type=tx_type,
+        amount=amount,
+        currency=w.currency,
+        note=note,
+        created_by=admin.id,
+    )
+    db.add(tx)
+    db.commit()
+    db.refresh(w)
+    return wallet_out(w)
+
+
+def credit_payroll_record(db: Session, *, admin: User | None, record_id: uuid.UUID) -> dict:
+    """Push one payable payroll_record into the worker wallet (idempotent)."""
+    r = db.scalar(
+        select(PayrollRecord).where(PayrollRecord.id == record_id).options(selectinload(PayrollRecord.order))
+    )
+    if not r:
+        raise NotFound("Payroll record not found")
+    if r.status not in (PayrollStatus.PAYABLE, PayrollStatus.HELD):
+        raise DomainError(f"Record status {r.status} is not payable")
+
+    # Net to credit = calculated - retained still held, or full if payable without hold
+    amount = Decimal(str(r.calculated_amount))
+    if r.status == PayrollStatus.HELD and r.retained_amount:
+        amount = amount - Decimal(str(r.retained_amount))
+    if amount <= 0:
+        raise DomainError("Nothing to credit")
+
+    existing = db.scalar(
+        select(WalletTransaction).where(
+            WalletTransaction.worker_id == r.worker_id,
+            WalletTransaction.payroll_record_id == r.id,
+            WalletTransaction.tx_type == WalletTxType.PAYROLL_CREDIT,
+        )
+    )
+    if existing:
+        return {"ok": True, "already_credited": True, "transaction_id": str(existing.id)}
+
+    w = get_or_create_wallet(db, r.worker_id)
+    w.balance = Decimal(w.balance) + amount
+    w.updated_at = datetime.now(UTC)
+    order_ref = r.order.reference if r.order else str(r.order_id)
+    tx = WalletTransaction(
+        wallet_id=w.id,
+        worker_id=r.worker_id,
+        tx_type=WalletTxType.PAYROLL_CREDIT,
+        amount=amount,
+        currency=w.currency,
+        payroll_record_id=r.id,
+        note=f"Payroll credit for order {order_ref}",
+        created_by=admin.id if admin else None,
+    )
+    db.add(tx)
+    # Mark paid when full amount (including released retention) is credited
+    if r.status == PayrollStatus.PAYABLE and not (r.retained_amount and float(r.retained_amount) > 0):
+        r.status = PayrollStatus.PAID
+        r.paid_at = datetime.now(UTC)
+    elif r.status == PayrollStatus.PAYABLE:
+        # Partial: payable portion pushed; leave status payable until retention released separately
+        pass
+    db.commit()
+    return {"ok": True, "already_credited": False, "amount": float(amount), "wallet": wallet_out(w)}
+
+
+def push_payable(db: Session, *, admin: User, worker_ids: list[uuid.UUID] | None = None) -> dict:
+    """Credit all payable payroll_records (optionally filtered by worker)."""
+    q = select(PayrollRecord).where(PayrollRecord.status == PayrollStatus.PAYABLE)
+    if worker_ids:
+        q = q.where(PayrollRecord.worker_id.in_(worker_ids))
+    records = db.scalars(q).all()
+    credited = 0
+    skipped = 0
+    errors: list[str] = []
+    for r in records:
+        try:
+            result = credit_payroll_record(db, admin=admin, record_id=r.id)
+            if result.get("already_credited"):
+                skipped += 1
+            else:
+                credited += 1
+        except DomainError as e:
+            errors.append(f"{r.id}: {e.message}")
+    return {"credited": credited, "skipped": skipped, "errors": errors}
+
+
+def record_payout(
+    db: Session, *, admin: User, worker_id: uuid.UUID, amount: Decimal, note: str | None = None
+) -> dict:
+    """Debit wallet when cash/mobile-money payout is sent."""
+    if amount <= 0:
+        raise DomainError("Payout amount must be positive")
+    w = get_or_create_wallet(db, worker_id)
+    if Decimal(w.balance) < amount:
+        raise DomainError("Insufficient wallet balance")
+    return adjust(db, admin=admin, worker_id=worker_id, amount=-amount, note=note or "Payout", tx_type=WalletTxType.PAYOUT)
