@@ -166,6 +166,8 @@ function AssignmentAction({
           View
         </Link>
       );
+    case "waiting_approval":
+      return <span className="text-sm font-medium text-warning-ink">Waiting for approval</span>;
     default:
       return <span className="text-muted">—</span>;
   }

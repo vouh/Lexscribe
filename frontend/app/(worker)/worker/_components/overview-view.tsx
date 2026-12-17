@@ -11,7 +11,6 @@ import {
   Inbox,
   Keyboard,
   MessageSquareText,
-  PenLine,
   Play,
   ShieldCheck,
   Trophy,
@@ -28,10 +27,9 @@ import type { Assignment, AssignmentStatus, Overview } from "@/lib/api/worker-ty
 import { useResource } from "@/lib/api/use-resource";
 
 const quickActions = [
-  { label: "Open Editor", href: "/worker/workspace", icon: PenLine },
-  { label: "Job Queue", href: "/worker/queue", icon: Inbox },
+  { label: "Tasks", href: "/worker/tasks", icon: Inbox },
   { label: "Assessments", href: "/worker/assessments", icon: ClipboardCheck },
-  { label: "QA Feedback", href: "/worker/qa-feedback", icon: MessageSquareText },
+  { label: "My Reviews", href: "/worker/reviews", icon: MessageSquareText },
   { label: "Leaderboard", href: "/worker/leaderboard", icon: Trophy },
   { label: "Player Shortcuts", href: "/worker/workspace#shortcuts", icon: Keyboard },
 ];
@@ -58,7 +56,7 @@ export function OverviewView() {
     <PageHeader
       eyebrow="Worker Dashboard"
       title="Overview"
-      description="Your assignments, AI drafts to verify and QA results in one place."
+      description="Your assignments, AI drafts to verify and review results in one place."
       action={action}
     />
   );
@@ -129,7 +127,7 @@ export function OverviewView() {
         <Card>
           <CardTitle
             action={
-              <Link href="/worker/queue" className="flex items-center gap-1 text-sm font-semibold text-violet hover:underline">
+              <Link href="/worker/tasks" className="flex items-center gap-1 text-sm font-semibold text-violet hover:underline">
                 View all <ArrowRight className="size-4" />
               </Link>
             }
@@ -157,11 +155,11 @@ export function OverviewView() {
           </Card>
 
           <Card>
-            <CardTitle>Latest QA Feedback</CardTitle>
+            <CardTitle>Latest Reviews</CardTitle>
             {data.latest_reviews.length === 0 ? (
               <EmptyState
                 icon={MessageSquareText}
-                title="No QA reviews yet"
+                title="No reviews yet"
                 description="Scores appear here after a proofreader reviews your work."
               />
             ) : (

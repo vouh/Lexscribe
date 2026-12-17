@@ -90,6 +90,7 @@ class AssignmentRole(StrEnum):
 
 class AssignmentStatus(StrEnum):
     OFFERED = "offered"
+    WAITING_APPROVAL = "waiting_approval"
     IN_PROGRESS = "in_progress"
     SUBMITTED_QA = "submitted_qa"
     RETURNED = "returned"

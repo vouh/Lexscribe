@@ -2,12 +2,14 @@
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, IdMixin, TimestampMixin, enum_column
 from .enums import AssignmentRole, AssignmentStatus, QaOutcome
+from .identity import User
 from .orders import Order
 
 
@@ -15,7 +17,7 @@ class Assignment(IdMixin, TimestampMixin, Base):
     __tablename__ = "assignments"
 
     order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), index=True)
-    worker_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
+    worker_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id"), index=True, nullable=True)
     role: Mapped[AssignmentRole] = mapped_column(enum_column(AssignmentRole))
     status: Mapped[AssignmentStatus] = mapped_column(
         enum_column(AssignmentStatus), default=AssignmentStatus.OFFERED
@@ -27,8 +29,11 @@ class Assignment(IdMixin, TimestampMixin, Base):
     # G2 · worker declaration that the full recording was played and checked.
     verification_declared: Mapped[bool] = mapped_column(Boolean, default=False)
     decline_reason: Mapped[str | None] = mapped_column(Text)
+    estimated_pay: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
+    pay_currency: Mapped[str] = mapped_column(String(3), default="USD")
 
     order: Mapped[Order] = relationship()
+    worker: Mapped[User | None] = relationship()
 
 
 class QaReview(IdMixin, TimestampMixin, Base):

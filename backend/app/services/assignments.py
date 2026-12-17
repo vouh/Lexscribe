@@ -28,6 +28,7 @@ from app.services import eligibility
 # What a worker sees in their queue. Declined offers drop out.
 VISIBLE_STATUSES = (
     AssignmentStatus.OFFERED,
+    AssignmentStatus.WAITING_APPROVAL,
     AssignmentStatus.IN_PROGRESS,
     AssignmentStatus.RETURNED,
     AssignmentStatus.SUBMITTED_QA,
@@ -53,6 +54,9 @@ def to_out(db: Session, rows: Sequence[Assignment]) -> list[AssignmentOut]:
             # Offers show counts only; segment content is never exposed before acceptance.
             low_confidence_segments=low.get(a.order_id, 0),
             contains_sensitive=a.order_id in sensitive,
+            estimated_pay=float(a.estimated_pay or 0),
+            pay_currency=a.pay_currency,
+            available_to_claim=a.worker_id is None and a.status == AssignmentStatus.OFFERED,
         )
         for a in rows
     ]
@@ -65,7 +69,15 @@ def list_for_worker(
 
 
 def get_scoped(db: Session, worker: User, assignment_id: uuid.UUID) -> Assignment:
-    """Load an assignment only if it belongs to this worker. Others get 404, never 403 (no existence leak)."""
+    """Load an assignment only if it belongs to this worker. Others get 404, never 403 (no existence leak).
+
+    Super admins may open any assignment (worker dashboard oversight / local testing).
+    """
+    if str(getattr(worker.role, "value", worker.role)) == "super_admin":
+        a = assignments_repo.get_task(db, assignment_id)
+        if a is None or a.status == AssignmentStatus.DECLINED:
+            raise NotFound("Assignment not found")
+        return a
     a = assignments_repo.get_for_worker(db, worker.id, assignment_id)
     if a is None or a.status == AssignmentStatus.DECLINED:
         raise NotFound("Assignment not found")
@@ -74,8 +86,8 @@ def get_scoped(db: Session, worker: User, assignment_id: uuid.UUID) -> Assignmen
 
 def require_content_access(a: Assignment) -> None:
     """Transcript content and media are only visible once the worker has accepted the job."""
-    if a.status == AssignmentStatus.OFFERED:
-        raise DomainError("Accept the assignment to open its transcript", code="NOT_ACCEPTED")
+    if a.status in (AssignmentStatus.OFFERED, AssignmentStatus.WAITING_APPROVAL):
+        raise DomainError("Start the assigned task or wait for admin approval before opening its transcript", code="NOT_APPROVED")
 
 
 def require_editable(a: Assignment) -> None:

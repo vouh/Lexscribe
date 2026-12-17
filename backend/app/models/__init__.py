@@ -8,6 +8,7 @@ from .finance import PaymentTier, RateTableEntry, Wallet, WalletTransaction
 from .identity import User, WorkerProfile
 from .orders import MediaFile, Order
 from .payroll import PayrollRecord
+from .resources import ResourceNote
 from .sensitive import SensitiveIndex, SensitiveTag
 from .transcription import GlossaryTerm, SegmentCorrection, Speaker, TranscriptionJob, TranscriptSegment
 
@@ -26,6 +27,7 @@ __all__ = [
     "PayrollRecord",
     "QaReview",
     "RateTableEntry",
+    "ResourceNote",
     "SegmentCorrection",
     "SensitiveIndex",
     "SensitiveTag",

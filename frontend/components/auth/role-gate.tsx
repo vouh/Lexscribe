@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { Suspense, useEffect, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Skeleton } from "@/components/ui/primitives";
@@ -19,6 +19,14 @@ import { canAccessArea, type AppRole } from "@/lib/auth/session";
  * every request, so nothing protected loads without a valid session.
  */
 export function RoleGate({ area, children }: { area: AppRole; children: ReactNode }) {
+  return (
+    <Suspense fallback={<div className="p-6" aria-busy="true"><Skeleton className="h-10 w-64" /><Skeleton className="mt-4 h-40 w-full" /></div>}>
+      <RoleGateContent area={area}>{children}</RoleGateContent>
+    </Suspense>
+  );
+}
+
+function RoleGateContent({ area, children }: { area: AppRole; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { data, error } = useResource(() => publicApi.session());

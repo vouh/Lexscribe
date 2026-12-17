@@ -32,6 +32,7 @@ export const tierLabel: Record<DeliveryTier, string> = {
 
 export const statusMeta: Record<AssignmentStatus, { label: string; tone: BadgeTone; color: string }> = {
   offered: { label: "New Offer", tone: "neutral", color: "#F0A401" },
+  waiting_approval: { label: "Waiting Approval", tone: "warning", color: "#F0A401" },
   in_progress: { label: "In Progress", tone: "success", color: "#3E9B6E" },
   submitted_qa: { label: "In QA", tone: "info", color: "#5C4FC5" },
   returned: { label: "Returned", tone: "error", color: "#C0392B" },
@@ -40,9 +41,9 @@ export const statusMeta: Record<AssignmentStatus, { label: string; tone: BadgeTo
 };
 
 export const outcomeMeta: Record<QaOutcome, { label: string; tone: BadgeTone }> = {
-  pass: { label: "Passed", tone: "success" },
-  rework_required: { label: "Rework", tone: "warning" },
-  blocked: { label: "Blocked", tone: "error" },
+  pass: { label: "Approved", tone: "success" },
+  rework_required: { label: "Sent back to fix", tone: "warning" },
+  blocked: { label: "Serious error: sent back", tone: "error" },
 };
 
 export const payrollMeta: Record<PayrollStatus, { label: string; tone: BadgeTone }> = {
@@ -60,15 +61,15 @@ export const verificationMeta: Record<VerificationStatus, { label: string; tone:
 };
 
 export const errorCategoryLabel: Record<string, string> = {
-  omission: "Omission",
-  invented_text: "Invented text",
-  mishearing: "Mishearing",
-  speaker_id: "Speaker ID",
-  terminology: "Terminology",
-  timestamp: "Timestamp",
-  formatting: "Formatting",
+  omission: "Missing words",
+  invented_text: "Words that weren't said",
+  mishearing: "Misheard words",
+  speaker_id: "Wrong speaker",
+  terminology: "Names & legal terms",
+  timestamp: "Timestamps",
+  formatting: "Page layout",
   punctuation: "Punctuation",
-  redaction: "Redaction",
+  redaction: "Sensitive-data tags",
 };
 
 /** Due dates shown in US Central; stored in UTC. */

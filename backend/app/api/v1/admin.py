@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from app.models.assessments import McqQuestion
-from app.models.enums import PaymentTierUnit
+from app.models.enums import AssignmentRole, PaymentTierUnit
 from app.schemas.admin_users import (
     ApproveUserIn,
     ManagedUserCreateOut,
@@ -27,11 +28,79 @@ from app.schemas.assessments import (
     ScorePatchIn,
 )
 from app.schemas.leaderboard import LeaderboardRowOut
+from app.schemas.worker import OrderSummary
 from app.security.rbac import CurrentAdmin, DbSession
-from app.services import assessments, command_intel, leaderboard, payment_tiers, wallets, work_history
+from app.services import assessments, command_intel, leaderboard, payment_tiers, tasks, wallets, work_history
 from app.services import users as user_admin
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+# ---- Task publishing and claim review ----
+
+
+class TaskCreateIn(BaseModel):
+    order_id: uuid.UUID
+    role: AssignmentRole = AssignmentRole.TRANSCRIBER
+    due_at: datetime
+    worker_id: uuid.UUID | None = None
+    estimated_pay: Decimal = Field(ge=0)
+    pay_currency: str = Field(default="USD", min_length=3, max_length=3)
+
+
+def _task_out(task) -> dict:
+    return {
+        "id": str(task.id),
+        "role": task.role.value,
+        "status": task.status.value,
+        "due_at": task.due_at,
+        "order": OrderSummary.model_validate(task.order).model_dump(mode="json"),
+        "worker_id": str(task.worker_id) if task.worker_id else None,
+        "worker_name": task.worker.full_name if task.worker else None,
+        "worker_email": task.worker.email if task.worker else None,
+        "estimated_pay": float(task.estimated_pay or 0),
+        "pay_currency": task.pay_currency,
+    }
+
+
+@router.get("/tasks/orders")
+def task_orders(_: CurrentAdmin, db: DbSession) -> list[dict]:
+    return [OrderSummary.model_validate(order).model_dump(mode="json") for order in tasks.list_orders(db)]
+
+
+@router.get("/tasks")
+def admin_tasks(_: CurrentAdmin, db: DbSession) -> list[dict]:
+    return [_task_out(task) for task in tasks.list_tasks(db)]
+
+
+@router.get("/tasks/claims")
+def task_claims(_: CurrentAdmin, db: DbSession) -> list[dict]:
+    return [_task_out(task) for task in tasks.list_tasks(db, claims_only=True)]
+
+
+@router.post("/tasks", status_code=201)
+def create_task(body: TaskCreateIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    task = tasks.create_task(
+        db,
+        admin=admin,
+        order_id=body.order_id,
+        role=body.role,
+        due_at=body.due_at,
+        worker_id=body.worker_id,
+        estimated_pay=body.estimated_pay,
+        pay_currency=body.pay_currency,
+    )
+    return _task_out(task)
+
+
+@router.post("/tasks/{task_id}/approve-claim")
+def approve_task_claim(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return _task_out(tasks.approve_claim(db, admin, task_id))
+
+
+@router.post("/tasks/{task_id}/reject-claim")
+def reject_task_claim(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return _task_out(tasks.reject_claim(db, admin, task_id))
 
 
 # ---- Assessments builder ----
@@ -249,3 +318,36 @@ def reject_user(user_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
 @router.post("/users/{user_id}/resend-invite")
 def resend_invite(user_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
     return user_admin.resend_invite(db, admin, user_id)
+
+
+# ---- Resources (notes for workers; simple CRUD — no extra admin product surface) ----
+
+
+@router.get("/resources")
+def list_resources(_: CurrentAdmin, db: DbSession) -> list:
+    from app.services import resources
+
+    return resources.list_all(db)
+
+
+@router.post("/resources", status_code=201)
+def create_resource(body: dict, admin: CurrentAdmin, db: DbSession):
+    from app.schemas.resources import ResourceNoteIn
+    from app.services import resources
+
+    return resources.create(db, admin, ResourceNoteIn.model_validate(body))
+
+
+@router.patch("/resources/{note_id}")
+def update_resource(note_id: uuid.UUID, body: dict, admin: CurrentAdmin, db: DbSession):
+    from app.schemas.resources import ResourceNotePatch
+    from app.services import resources
+
+    return resources.update(db, admin, note_id, ResourceNotePatch.model_validate(body))
+
+
+@router.delete("/resources/{note_id}")
+def delete_resource(note_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    from app.services import resources
+
+    return resources.delete(db, admin, note_id)

@@ -3,7 +3,7 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import Assignment
@@ -19,6 +19,49 @@ def for_worker(db: Session, worker_id: uuid.UUID, statuses: Sequence[AssignmentS
             .order_by(Assignment.due_at)
         )
     )
+
+
+_TASK_STATUSES = (
+    AssignmentStatus.OFFERED,
+    AssignmentStatus.WAITING_APPROVAL,
+    AssignmentStatus.IN_PROGRESS,
+    AssignmentStatus.RETURNED,
+    AssignmentStatus.SUBMITTED_QA,
+    AssignmentStatus.COMPLETED,
+)
+
+
+def tasks_for_worker(db: Session, worker_id: uuid.UUID) -> list[Assignment]:
+    return list(
+        db.scalars(
+            select(Assignment)
+            .options(joinedload(Assignment.order))
+            .where(
+                or_(Assignment.worker_id == worker_id, Assignment.worker_id.is_(None)),
+                Assignment.status.in_(_TASK_STATUSES),
+            )
+            .order_by(Assignment.due_at)
+        )
+    )
+
+
+def all_tasks(db: Session) -> list[Assignment]:
+    """Every open/active task — used when a super admin browses the worker Tasks view."""
+    return list(
+        db.scalars(
+            select(Assignment)
+            .options(joinedload(Assignment.order))
+            .where(Assignment.status.in_(_TASK_STATUSES))
+            .order_by(Assignment.due_at)
+        )
+    )
+
+
+def get_task(db: Session, task_id: uuid.UUID, *, lock: bool = False) -> Assignment | None:
+    stmt = select(Assignment).options(joinedload(Assignment.order)).where(Assignment.id == task_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    return db.scalar(stmt)
 
 
 def get_for_worker(db: Session, worker_id: uuid.UUID, assignment_id: uuid.UUID) -> Assignment | None:

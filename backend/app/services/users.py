@@ -15,7 +15,13 @@ from app.core.errors import Conflict, DomainError, Forbidden, NotFound
 from app.models import User, WorkerProfile
 from app.models.enums import ADMIN_ROLES, WORKER_ROLES, UserRole, UserStatus
 from app.repositories import users as users_repo
-from app.schemas.admin_users import ApproveUserIn, ManagedUserCreateOut, ManagedUserIn, ManagedUserOut, ManagedUserPatch
+from app.schemas.admin_users import (
+    ApproveUserIn,
+    ManagedUserCreateOut,
+    ManagedUserIn,
+    ManagedUserOut,
+    ManagedUserPatch,
+)
 from app.security.auth.invite import deliver_account_invite, generate_placeholder_password, mint_invite_url
 from app.security.auth.passwords import hash_password
 

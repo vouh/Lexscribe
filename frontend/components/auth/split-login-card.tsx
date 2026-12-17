@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Eye, EyeOff, Scale, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ApiError } from "@/lib/api/client";
 import { publicApi } from "@/lib/api/public";
 
 type Mode = "signin" | "register" | "forgot" | "sent" | "pending";
@@ -16,14 +17,37 @@ type RegisterFields = {
   full_name: string;
   username: string;
   role: "client" | "transcriber" | "proofreader" | "certifier";
+  email_proof: string;
 };
+
+/** Sign-up runs in four steps: verify the email first, then details, then password. */
+type RegisterStep = 1 | 2 | 3 | 4;
+const REGISTER_STEPS = ["Email", "Verify", "Details", "Password"] as const;
+const CODE_PATTERN = /^\d{6}$/;
+
+/** Readable message from an API failure ({detail} body) or a thrown Error. */
+function failureMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    try {
+      const body = JSON.parse(err.message) as { detail?: unknown };
+      if (typeof body.detail === "string") return body.detail;
+      if (Array.isArray(body.detail))
+        return "Check the highlighted details and try again.";
+    } catch {
+      /* not JSON */
+    }
+  }
+  if (err instanceof TypeError)
+    return "Can't reach the LexScribe server. Check your connection and try again.";
+  return err instanceof Error && err.message ? err.message : fallback;
+}
 
 type SplitLoginCardProps = {
   /** Subtitle under the logo on the dark panel, e.g. "STAFF LOGIN" or "CLIENT PORTAL". */
   panelLabel?: string;
   /**
-   * `side` — blue brand left / white form right (admin & /login).
-   * `stacked` — white form on top, blue brand on the bottom half with the chevron inverted upward (public site modal).
+   * `side` — blue brand left / white form right (staff /admin → /login, including forgot).
+   * `stacked` — single white card with navy chevron footer (public site login/forgot modal only).
    */
   variant?: "side" | "stacked";
   /** Show the "Continue with Google" button (used on the public site modal). */
@@ -79,8 +103,13 @@ export function SplitLoginCard({
   // Register form (username compulsory — used in "Good morning …")
   const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
-  const [requestedRole, setRequestedRole] = useState<RegisterFields["role"]>("client");
+  const [requestedRole, setRequestedRole] =
+    useState<RegisterFields["role"]>("client");
   const [pendingMessage, setPendingMessage] = useState("");
+  const [regStep, setRegStep] = useState<RegisterStep>(1);
+  const [code, setCode] = useState("");
+  const [emailProof, setEmailProof] = useState("");
+  const [codeNotice, setCodeNotice] = useState<string | null>(null);
 
   // Reset-password form
   const [resetEmail, setResetEmail] = useState("");
@@ -96,6 +125,10 @@ export function SplitLoginCard({
 
   const openRegister = () => {
     setSignInError(null);
+    setRegStep(1);
+    setCode("");
+    setEmailProof("");
+    setCodeNotice(null);
     setMode("register");
   };
 
@@ -122,49 +155,93 @@ export function SplitLoginCard({
       await onSignIn(address, password);
       onSuccess(address);
     } catch (err) {
-      setSignInError(err instanceof Error && err.message ? err.message : "We could not sign you in. Please try again.");
+      setSignInError(
+        err instanceof Error && err.message
+          ? err.message
+          : "We could not sign you in. Please try again.",
+      );
     } finally {
       setSigningIn(false);
     }
   };
 
-  const handleRegister = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!canSelfRegister || !onRegister) return;
-    const address = email.trim();
-    const handle = username.trim();
-    const name = fullName.trim();
-    if (!name) {
-      setSignInError("Enter your full name.");
-      return;
-    }
-    if (!USERNAME_PATTERN.test(handle)) {
-      setSignInError("Username is required (letters/numbers; used in greetings, e.g. Kibiru).");
-      return;
-    }
-    if (!EMAIL_PATTERN.test(address) || password.length < 8) {
-      setSignInError("Enter a valid email and a password of at least 8 characters.");
-      return;
-    }
+  const runStep = async (work: () => Promise<void>, fallback: string) => {
     setSignInError(null);
     setSigningIn(true);
     try {
-      await onRegister({
-        email: address,
-        password,
-        full_name: name,
-        username: handle,
-        role: requestedRole,
-      });
-      setPendingMessage(
-        "Your account was created and is awaiting admin approval. You will be able to sign in once an admin approves it.",
-      );
-      setMode("pending");
+      await work();
     } catch (err) {
-      setSignInError(err instanceof Error && err.message ? err.message : "We could not create your account.");
+      setSignInError(failureMessage(err, fallback));
     } finally {
       setSigningIn(false);
     }
+  };
+
+  // Step 1 → 2: email a 6-digit code to the address.
+  const sendCode = (resend = false) =>
+    runStep(async () => {
+      const address = email.trim();
+      if (!EMAIL_PATTERN.test(address))
+        throw new Error("Enter a valid email address.");
+      const res = await publicApi.registerStart(address);
+      setCode("");
+      setCodeNotice(
+        resend
+          ? `A new code is on its way. ${res.resends_remaining} resend(s) left.`
+          : `We sent a 6-digit code to ${address}. It expires in 10 minutes.`,
+      );
+      setRegStep(2);
+    }, "We could not send the code. Please try again.");
+
+  // Step 2 → 3: confirm the code; keep the proof for the final call.
+  const verifyCode = () =>
+    runStep(async () => {
+      if (!CODE_PATTERN.test(code.trim()))
+        throw new Error("Enter the 6-digit code from the email.");
+      const res = await publicApi.registerVerify(email.trim(), code.trim());
+      setEmailProof(res.email_proof);
+      setRegStep(3);
+    }, "That code didn't work. Please try again.");
+
+  // Step 3 → 4: details are checked locally; the backend re-validates on submit.
+  const confirmDetails = () => {
+    if (!fullName.trim()) return setSignInError("Enter your full name.");
+    if (!USERNAME_PATTERN.test(username.trim())) {
+      return setSignInError(
+        "Username must start with a letter (letters, numbers, . _ - only).",
+      );
+    }
+    setSignInError(null);
+    setRegStep(4);
+  };
+
+  // Step 4: create the account (pending admin approval).
+  const createAccount = () =>
+    runStep(async () => {
+      if (!onRegister) return;
+      if (password.length < 8)
+        throw new Error("Use at least 8 characters for your password.");
+      await onRegister({
+        email: email.trim(),
+        password,
+        full_name: fullName.trim(),
+        username: username.trim(),
+        role: requestedRole,
+        email_proof: emailProof,
+      });
+      setPendingMessage(
+        "Your email is verified and your account is awaiting admin approval. You can sign in once an admin approves it.",
+      );
+      setMode("pending");
+    }, "We could not create your account.");
+
+  const handleRegister = (e: FormEvent) => {
+    e.preventDefault();
+    if (!canSelfRegister) return;
+    if (regStep === 1) void sendCode();
+    else if (regStep === 2) void verifyCode();
+    else if (regStep === 3) confirmDetails();
+    else void createAccount();
   };
 
   const handleReset = async (e: FormEvent) => {
@@ -198,6 +275,30 @@ export function SplitLoginCard({
             ? "Reset password"
             : "Check your email";
 
+  // Stacked card: each view's footer (actions + links) sits on the navy chevron, so its text is light.
+  const onNavy = stacked;
+
+  /**
+   * Stacked: real navy block (not an overlay on white) so the card bottom is navy end-to-end.
+   * Clip-path draws the upward chevron; cutaway shows the white panel behind.
+   */
+  const footer = (children: ReactNode) =>
+    stacked ? (
+      <div
+        className="-mt-6 space-y-4 bg-sidebar px-6 pt-12 pb-7 text-on-navy"
+        style={{
+          clipPath: "polygon(0 32px, 50% 0, 100% 32px, 100% 100%, 0 100%)",
+        }}
+      >
+        {children}
+      </div>
+    ) : (
+      <div className="space-y-5">{children}</div>
+    );
+  const footerLink = onNavy
+    ? "text-on-navy/85 hover:text-white"
+    : "text-muted hover:text-navy";
+
   const brand = (
     <div
       className={cn(
@@ -213,11 +314,29 @@ export function SplitLoginCard({
           : "polygon(0 0, 94% 0, 100% 50%, 94% 100%, 0 100%)",
       }}
     >
-      <div className={cn("flex flex-col items-center gap-2", !stacked && "flex-1 justify-center gap-3")}>
-        <Scale className={cn("text-amber", stacked ? "size-9" : "size-12")} strokeWidth={1.6} aria-hidden />
+      <div
+        className={cn(
+          "flex flex-col items-center gap-2",
+          !stacked && "flex-1 justify-center gap-3",
+        )}
+      >
+        <Scale
+          className={cn("text-amber", stacked ? "size-9" : "size-12")}
+          strokeWidth={1.6}
+          aria-hidden
+        />
         <div className="leading-none">
-          <p className={cn("font-display font-bold text-white", stacked ? "text-2xl" : "text-3xl")}>LexScribe</p>
-          <p className="mt-1.5 text-[11px] tracking-[0.38em] text-on-navy/80">SOLUTIONS</p>
+          <p
+            className={cn(
+              "font-display font-bold text-white",
+              stacked ? "text-2xl" : "text-3xl",
+            )}
+          >
+            LexScribe
+          </p>
+          <p className="mt-1.5 text-[11px] tracking-[0.38em] text-on-navy/80">
+            SOLUTIONS
+          </p>
         </div>
       </div>
       <p
@@ -235,19 +354,21 @@ export function SplitLoginCard({
     <div
       className={cn(
         "relative flex w-full items-stretch",
-        stacked ? "max-w-[440px] flex-col" : "max-w-[780px] flex-col md:flex-row",
+        stacked
+          ? "max-w-[440px] flex-col overflow-hidden rounded-[24px] bg-sidebar shadow-pop"
+          : "max-w-[780px] flex-col md:flex-row",
         className,
       )}
     >
       {!stacked && brand}
 
-      {/* White form — full rectangle on public (stacked); right panel on admin (side) */}
+      {/* Form panel — stacked: white top + navy footer siblings; side: solid admin panel */}
       <div
         className={cn(
-          "relative flex flex-1 flex-col justify-center bg-surface",
+          "relative flex flex-1 flex-col justify-center",
           stacked
-            ? "z-10 rounded-t-[24px] px-8 pt-10 pb-10 shadow-card"
-            : "rounded-b-[24px] px-8 py-10 shadow-card md:-ml-6 md:my-4 md:rounded-r-[24px] md:rounded-bl-none md:pl-14 md:pr-12 md:py-12",
+            ? "bg-transparent"
+            : "rounded-b-[24px] bg-surface px-8 py-10 shadow-card md:-ml-6 md:my-4 md:rounded-r-[24px] md:rounded-bl-none md:pl-14 md:pr-12 md:py-12",
         )}
       >
         {onClose && (
@@ -255,358 +376,623 @@ export function SplitLoginCard({
             type="button"
             onClick={onClose}
             aria-label="Close sign in"
-            className="absolute top-4 right-4 grid size-8 place-items-center rounded-pill text-muted hover:bg-cream hover:text-navy"
+            className="absolute top-4 right-4 z-10 grid size-8 place-items-center rounded-pill text-muted hover:bg-cream hover:text-navy"
           >
             <X className="size-4" />
           </button>
         )}
 
-        <h1 className="font-display text-3xl font-normal text-navy">{heading}</h1>
-
         {mode === "signin" && (
-          <form onSubmit={handleSignIn} className="mt-8 space-y-6">
-            <div>
-              <label
-                htmlFor="login-email"
-                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+          <form
+            onSubmit={handleSignIn}
+            className={cn(stacked ? "contents" : "mt-8")}
+          >
+            <div
+              className={cn(
+                stacked
+                  ? "space-y-5 bg-surface px-6 pt-8 pb-10"
+                  : "space-y-7",
+              )}
+            >
+              <h1
+                className={cn(
+                  "font-display font-normal text-navy",
+                  stacked ? "text-2xl" : "text-3xl",
+                )}
               >
-                Email
-              </label>
-              <input
-                id="login-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoComplete="email"
-                placeholder="you@lexscribe.com"
-                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="login-password"
-                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
-              >
-                Password
-              </label>
-              <div className="relative mt-2 flex items-center">
-                <input
-                  id="login-password"
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  placeholder={onSignIn ? "Your password" : "Enter any password"}
-                  className="w-full border-b border-line bg-transparent pb-2 pr-8 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((s) => !s)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-0 bottom-2 text-muted hover:text-navy"
+                {heading}
+              </h1>
+              <div>
+                <label
+                  htmlFor="login-email"
+                  className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
                 >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  Email
+                </label>
+                <input
+                  id="login-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                  placeholder="you@lexscribe.com"
+                  className="mt-2.5 w-full border-b border-line bg-transparent pb-2.5 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="login-password"
+                  className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+                >
+                  Password
+                </label>
+                <div className="relative mt-2.5 flex items-center">
+                  <input
+                    id="login-password"
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="current-password"
+                    placeholder={
+                      onSignIn ? "Your password" : "Enter any password"
+                    }
+                    className="w-full border-b border-line bg-transparent pb-2.5 pr-8 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((s) => !s)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-0 bottom-2.5 text-muted hover:text-navy"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="size-4" />
+                    ) : (
+                      <Eye className="size-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {signInError && (
+                <p role="alert" className="text-sm text-error">
+                  {signInError}
+                </p>
+              )}
+
+              <div className="pt-2 text-center">
+                <button
+                  type="submit"
+                  disabled={signingIn}
+                  className="inline-flex min-w-[150px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
+                >
+                  {signingIn ? "Signing in…" : "Sign In"}
                 </button>
               </div>
             </div>
 
-            {signInError && (
-              <p role="alert" className="text-sm text-error">
-                {signInError}
-              </p>
-            )}
-
-            <div className="pt-2 text-center">
-              <button
-                type="submit"
-                disabled={signingIn}
-                className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
-              >
-                {signingIn ? "Signing in…" : "Sign In"}
-              </button>
-            </div>
-
-            {showGoogle && (
+            <div className={cn(!stacked && "mt-6")}>
+            {footer(
               <>
-                <div className="relative flex items-center py-1">
-                  <div className="flex-1 border-t border-line" />
-                  <span className="px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-muted">
-                    or
-                  </span>
-                  <div className="flex-1 border-t border-line" />
-                </div>
+                {showGoogle && (
+                  <>
+                    <p
+                      className={cn(
+                        "py-1 text-center text-[10px] font-semibold uppercase tracking-[0.14em]",
+                        onNavy ? "text-on-navy/80" : "text-muted",
+                      )}
+                    >
+                      or
+                    </p>
 
-                <button
-                  type="button"
-                  onClick={() => onSuccess("google-user@lexscribe.com")}
-                  className="flex w-full items-center justify-center gap-3 rounded-pill border border-line bg-surface px-5 py-2.5 text-xs font-semibold text-navy shadow-sm transition-colors hover:bg-cream"
-                >
-                  <svg className="size-4" viewBox="0 0 24 24" aria-hidden>
-                    <path
-                      fill="#4285F4"
-                      d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87Z"
-                    />
-                    <path
-                      fill="#34A853"
-                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24Z"
-                    />
-                    <path
-                      fill="#FBBC05"
-                      d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.8.14-1.57.38-2.29V6.62H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.99-3.09Z"
-                    />
-                    <path
-                      fill="#EA4335"
-                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96Z"
-                    />
-                  </svg>
-                  Sign in with Google
-                </button>
-              </>
+                    <button
+                      type="button"
+                      onClick={() => onSuccess("google-user@lexscribe.com")}
+                      className="flex w-full items-center justify-center gap-3 rounded-pill border border-line bg-surface px-5 py-2.5 text-xs font-semibold text-navy shadow-sm transition-colors hover:bg-cream"
+                    >
+                      <svg className="size-4" viewBox="0 0 24 24" aria-hidden>
+                        <path
+                          fill="#4285F4"
+                          d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87Z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24Z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.8.14-1.57.38-2.29V6.62H1.29A12 12 0 0 0 0 12c0 1.94.46 3.77 1.29 5.38l3.99-3.09Z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96Z"
+                        />
+                      </svg>
+                      Sign in with Google
+                    </button>
+                  </>
+                )}
+
+                <p className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 pt-1 text-center">
+                  <button
+                    type="button"
+                    onClick={openForgot}
+                    className={cn(
+                      "text-[10px] font-semibold uppercase tracking-[0.16em]",
+                      footerLink,
+                    )}
+                  >
+                    Forgot Password?
+                  </button>
+                  {canSelfRegister && (
+                    <button
+                      type="button"
+                      onClick={openRegister}
+                      className={cn(
+                        "text-[10px] font-semibold uppercase tracking-[0.16em]",
+                        footerLink,
+                      )}
+                    >
+                      Create account
+                    </button>
+                  )}
+                </p>
+              </>,
             )}
-
-            <p className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-center">
-              <button
-                type="button"
-                onClick={openForgot}
-                className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted hover:text-navy"
-              >
-                Forgot Password?
-              </button>
-              {canSelfRegister && (
-                <button
-                  type="button"
-                  onClick={openRegister}
-                  className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted hover:text-navy"
-                >
-                  Create account
-                </button>
-              )}
-            </p>
+            </div>
           </form>
         )}
 
         {mode === "register" && canSelfRegister && onRegister && (
-          <form onSubmit={handleRegister} className="mt-8 space-y-5">
-            <div>
-              <label
-                htmlFor="reg-fullname"
-                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+          <form
+            onSubmit={handleRegister}
+            className={cn(stacked ? "contents" : "mt-6 space-y-5")}
+            noValidate
+          >
+            <div
+              className={cn(
+                stacked ? "space-y-4 bg-surface px-6 pt-8 pb-10" : "contents",
+              )}
+            >
+              <h1
+                className={cn(
+                  "font-display font-normal text-navy",
+                  stacked ? "text-2xl" : "text-3xl",
+                )}
               >
-                Full name
-              </label>
-              <input
-                id="reg-fullname"
-                type="text"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                autoComplete="name"
-                placeholder="Kelvin Kibiru"
-                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="reg-username"
-                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
-              >
-                Username <span className="text-terracotta">(required)</span>
-              </label>
-              <input
-                id="reg-username"
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                autoComplete="username"
-                placeholder="Kibiru"
-                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
-              />
-              <p className="mt-1.5 text-[11px] text-muted">Shown in greetings, e.g. “Good morning Kibiru”.</p>
-            </div>
-            <div>
-              <label
-                htmlFor="reg-role"
-                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
-              >
-                Requested role
-              </label>
-              <select
-                id="reg-role"
-                value={requestedRole}
-                onChange={(e) => setRequestedRole(e.target.value as RegisterFields["role"])}
-                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy focus:border-navy focus:outline-none"
-              >
-                <option value="client">Client</option>
-                <option value="transcriber">Transcriber</option>
-                <option value="proofreader">Proofreader</option>
-                <option value="certifier">Certifier</option>
-              </select>
-              <p className="mt-1.5 text-[11px] text-muted">An admin confirms or changes this when approving your account.</p>
-            </div>
-            <div>
-              <label
-                htmlFor="reg-email"
-                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
-              >
-                Email
-              </label>
-              <input
-                id="reg-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoComplete="email"
-                placeholder="you@lexscribe.com"
-                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="reg-password"
-                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
-              >
-                Password
-              </label>
-              <input
-                id="reg-password"
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="new-password"
-                placeholder="At least 8 characters"
-                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
-              />
-            </div>
+                {heading}
+              </h1>
+            <ol
+              className="flex items-center gap-2"
+              aria-label="Sign-up progress"
+            >
+              {REGISTER_STEPS.map((name, i) => (
+                <li
+                  key={name}
+                  aria-current={regStep === i + 1 ? "step" : undefined}
+                  className={cn(
+                    "h-1.5 flex-1 rounded-pill transition-colors",
+                    i + 1 <= regStep ? "bg-terracotta" : "bg-line",
+                  )}
+                >
+                  <span className="sr-only">{name}</span>
+                </li>
+              ))}
+            </ol>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
+              Step {regStep} of 4 · {REGISTER_STEPS[regStep - 1]}
+            </p>
+
+            {regStep === 1 && (
+              <div>
+                <label
+                  htmlFor="reg-email"
+                  className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+                >
+                  Email
+                </label>
+                <input
+                  id="reg-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                  autoFocus
+                  placeholder="you@lexscribe.com"
+                  className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
+                />
+                <p className="mt-1.5 text-[11px] text-muted">
+                  We&apos;ll email you a code to confirm it&apos;s yours.
+                </p>
+              </div>
+            )}
+
+            {regStep === 2 && (
+              <div>
+                {codeNotice && (
+                  <p className="mb-4 text-sm text-navy-soft">{codeNotice}</p>
+                )}
+                <label
+                  htmlFor="reg-code"
+                  className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+                >
+                  Verification code
+                </label>
+                <input
+                  id="reg-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  autoFocus
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  placeholder="6-digit code"
+                  className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none font-mono tracking-[0.4em]"
+                />
+                <p className="mt-2 flex flex-wrap gap-x-4 text-[11px]">
+                  <button
+                    type="button"
+                    disabled={signingIn}
+                    onClick={() => void sendCode(true)}
+                    className="font-semibold text-violet hover:underline disabled:opacity-50"
+                  >
+                    Resend code
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSignInError(null);
+                      setRegStep(1);
+                    }}
+                    className="font-semibold text-muted hover:text-navy"
+                  >
+                    Change email
+                  </button>
+                </p>
+              </div>
+            )}
+
+            {regStep === 3 && (
+              <>
+                <p className="text-sm text-navy-soft">
+                  <span className="font-semibold text-success-ink">
+                    ✓ Verified
+                  </span>{" "}
+                  {email.trim()}
+                </p>
+                <div>
+                  <label
+                    htmlFor="reg-fullname"
+                    className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+                  >
+                    Full name
+                  </label>
+                  <input
+                    id="reg-fullname"
+                    type="text"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    autoComplete="name"
+                    autoFocus
+                    placeholder="Kelvin Kibiru"
+                    className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="reg-username"
+                    className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+                  >
+                    Username
+                  </label>
+                  <input
+                    id="reg-username"
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    autoComplete="username"
+                    placeholder="Kibiru"
+                    className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
+                  />
+                  <p className="mt-1.5 text-[11px] text-muted">
+                    Shown in greetings, e.g. “Good morning Kibiru”.
+                  </p>
+                </div>
+                <div>
+                  <label
+                    htmlFor="reg-role"
+                    className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+                  >
+                    Requested role
+                  </label>
+                  <select
+                    id="reg-role"
+                    value={requestedRole}
+                    onChange={(e) =>
+                      setRequestedRole(e.target.value as RegisterFields["role"])
+                    }
+                    className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy focus:border-navy focus:outline-none"
+                  >
+                    <option value="client">Client</option>
+                    <option value="transcriber">Transcriber</option>
+                    <option value="proofreader">Proofreader</option>
+                    <option value="certifier">Certifier</option>
+                  </select>
+                  <p className="mt-1.5 text-[11px] text-muted">
+                    An admin confirms or changes this when approving your
+                    account.
+                  </p>
+                </div>
+              </>
+            )}
+
+            {regStep === 4 && (
+              <div>
+                <label
+                  htmlFor="reg-password"
+                  className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+                >
+                  Password
+                </label>
+                <div className="relative mt-2 flex items-center">
+                  <input
+                    id="reg-password"
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    autoComplete="new-password"
+                    autoFocus
+                    placeholder="At least 8 characters"
+                    className="w-full border-b border-line bg-transparent pb-2 pr-8 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={
+                      showPassword ? "Hide password" : "Show password"
+                    }
+                    className="absolute right-0 bottom-2 text-muted hover:text-navy"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="size-4" />
+                    ) : (
+                      <Eye className="size-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+
             {signInError && (
               <p role="alert" className="text-sm text-error">
                 {signInError}
               </p>
             )}
-            <div className="pt-2 text-center">
-              <button
-                type="submit"
-                disabled={signingIn}
-                className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
-              >
-                {signingIn ? "Creating…" : "Create account"}
-              </button>
             </div>
-            <p className="text-center">
-              <button
-                type="button"
-                onClick={backToSignIn}
-                className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted hover:text-navy"
-              >
-                Back to Sign In
-              </button>
-            </p>
+
+            {footer(
+              <>
+                <div className="text-center">
+                  <button
+                    type="submit"
+                    disabled={signingIn}
+                    className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
+                  >
+                    {signingIn
+                      ? "Please wait…"
+                      : regStep === 1
+                        ? "Send code"
+                        : regStep === 2
+                          ? "Verify"
+                          : regStep === 3
+                            ? "Continue"
+                            : "Create account"}
+                  </button>
+                </div>
+                <p className="flex justify-center gap-4 text-center">
+                  {regStep > 2 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSignInError(null);
+                        setRegStep((regStep - 1) as RegisterStep);
+                      }}
+                      className={cn(
+                        "text-[10px] font-semibold uppercase tracking-[0.16em]",
+                        footerLink,
+                      )}
+                    >
+                      Back
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={backToSignIn}
+                    className={cn(
+                      "text-[10px] font-semibold uppercase tracking-[0.16em]",
+                      footerLink,
+                    )}
+                  >
+                    Back to Sign In
+                  </button>
+                </p>
+              </>,
+            )}
           </form>
         )}
 
         {mode === "pending" && (
-          <div className="mt-8 space-y-6">
-            <p className="text-sm leading-relaxed text-muted">{pendingMessage}</p>
-            <div className="pt-2 text-center">
-              <button
-                type="button"
-                onClick={backToSignIn}
-                className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90"
+          <div className={cn(stacked ? "contents" : "mt-8 space-y-6")}>
+            <div
+              className={cn(
+                stacked ? "space-y-4 bg-surface px-6 pt-8 pb-10" : "contents",
+              )}
+            >
+              <h1
+                className={cn(
+                  "font-display font-normal text-navy",
+                  stacked ? "text-2xl" : "text-3xl",
+                )}
               >
-                Back to Sign In
-              </button>
+                {heading}
+              </h1>
+              <p className="text-sm leading-relaxed text-muted">
+                {pendingMessage}
+              </p>
             </div>
+            {footer(
+              <div className="text-center">
+                <button
+                  type="button"
+                  onClick={backToSignIn}
+                  className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90"
+                >
+                  Back to Sign In
+                </button>
+              </div>,
+            )}
           </div>
         )}
 
         {mode === "forgot" && (
-          <form onSubmit={handleReset} noValidate className="mt-8 space-y-6">
-            <p className="text-sm leading-relaxed text-muted">
-              Enter the email address on your account and we will send you a link to create a new password.
-            </p>
-
-            <div>
-              <label
-                htmlFor="reset-email"
-                className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
-              >
-                Email
-              </label>
-              <input
-                id="reset-email"
-                type="email"
-                autoComplete="email"
-                value={resetEmail}
-                onChange={(e) => {
-                  setResetEmail(e.target.value);
-                  if (resetError) setResetError(null);
-                }}
-                placeholder="you@lexscribe.com"
-                aria-invalid={resetError ? true : undefined}
-                aria-describedby={resetError ? "reset-error" : undefined}
-                className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
-              />
-              {resetError && (
-                <p id="reset-error" role="alert" className="mt-2 text-xs text-error">
-                  {resetError}
-                </p>
+          <form
+            onSubmit={handleReset}
+            noValidate
+            className={cn(stacked ? "contents" : "mt-8 space-y-6")}
+          >
+            <div
+              className={cn(
+                stacked ? "space-y-4 bg-surface px-6 pt-8 pb-10" : "contents",
               )}
+            >
+              <h1
+                className={cn(
+                  "font-display font-normal text-navy",
+                  stacked ? "text-2xl" : "text-3xl",
+                )}
+              >
+                {heading}
+              </h1>
+              <p className="text-sm leading-relaxed text-muted">
+                Enter the email address on your account and we will send you a
+                link to create a new password.
+              </p>
+
+              <div>
+                <label
+                  htmlFor="reset-email"
+                  className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+                >
+                  Email
+                </label>
+                <input
+                  id="reset-email"
+                  type="email"
+                  autoComplete="email"
+                  value={resetEmail}
+                  onChange={(e) => {
+                    setResetEmail(e.target.value);
+                    if (resetError) setResetError(null);
+                  }}
+                  placeholder="you@lexscribe.com"
+                  aria-invalid={resetError ? true : undefined}
+                  aria-describedby={resetError ? "reset-error" : undefined}
+                  className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
+                />
+                {resetError && (
+                  <p
+                    id="reset-error"
+                    role="alert"
+                    className="mt-2 text-xs text-error"
+                  >
+                    {resetError}
+                  </p>
+                )}
+              </div>
             </div>
 
-            <div className="pt-2 text-center">
-              <button
-                type="submit"
-                disabled={sending}
-                className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
-              >
-                {sending ? "Sending…" : "Send Reset Link"}
-              </button>
-            </div>
+            {footer(
+              <>
+                <div className="text-center">
+                  <button
+                    type="submit"
+                    disabled={sending}
+                    className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
+                  >
+                    {sending ? "Sending…" : "Send Reset Link"}
+                  </button>
+                </div>
 
-            <p className="text-center">
-              <button
-                type="button"
-                onClick={backToSignIn}
-                className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted hover:text-navy"
-              >
-                Back to Sign In
-              </button>
-            </p>
+                <p className="text-center">
+                  <button
+                    type="button"
+                    onClick={backToSignIn}
+                    className={cn(
+                      "text-[10px] font-semibold uppercase tracking-[0.16em]",
+                      footerLink,
+                    )}
+                  >
+                    Back to Sign In
+                  </button>
+                </p>
+              </>,
+            )}
           </form>
         )}
 
         {mode === "sent" && (
-          <div className="mt-8 space-y-6">
-            <p className="text-sm leading-relaxed text-muted">
-              If an account exists for{" "}
-              <span className="font-semibold text-navy">{sentTo}</span>, a password reset link is on its way. The
-              link expires after 60 minutes.
-            </p>
-            <p className="text-xs text-muted">Didn&apos;t get it? Check your spam folder or try again.</p>
-
-            <div className="flex flex-col items-center gap-4 pt-2">
-              <button
-                type="button"
-                onClick={backToSignIn}
-                className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90"
+          <div className={cn(stacked ? "contents" : "mt-8 space-y-6")}>
+            <div
+              className={cn(
+                stacked ? "space-y-4 bg-surface px-6 pt-8 pb-10" : "contents",
+              )}
+            >
+              <h1
+                className={cn(
+                  "font-display font-normal text-navy",
+                  stacked ? "text-2xl" : "text-3xl",
+                )}
               >
-                Back to Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetEmail(sentTo);
-                  setMode("forgot");
-                }}
-                className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted hover:text-navy"
-              >
-                Use a different email
-              </button>
+                {heading}
+              </h1>
+              <p className="text-sm leading-relaxed text-muted">
+                If an account exists for{" "}
+                <span className="font-semibold text-navy">{sentTo}</span>, a
+                password reset link is on its way. The link expires after 60
+                minutes.
+              </p>
+              <p className="text-xs text-muted">
+                Didn&apos;t get it? Check your spam folder or try again.
+              </p>
             </div>
+
+            {footer(
+              <div className="flex flex-col items-center gap-4">
+                <button
+                  type="button"
+                  onClick={backToSignIn}
+                  className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90"
+                >
+                  Back to Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetEmail(sentTo);
+                    setMode("forgot");
+                  }}
+                  className={cn(
+                    "text-[10px] font-semibold uppercase tracking-[0.16em]",
+                    footerLink,
+                  )}
+                >
+                  Use a different email
+                </button>
+              </div>,
+            )}
           </div>
         )}
       </div>
-
-      {stacked && brand}
     </div>
   );
 }

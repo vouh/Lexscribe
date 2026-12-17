@@ -40,6 +40,26 @@ class RegisterIn(BaseModel):
     username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9._-]{1,63}$")
     # Requested role (client or worker). Admin may change it on approval.
     role: str = Field(default="client", max_length=40)
+    # Issued by POST /public/register/verify once the emailed code is confirmed.
+    email_proof: str = Field(min_length=10)
+
+
+class RegisterStartIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class RegisterStartOut(BaseModel):
+    ok: bool
+    resends_remaining: int
+
+
+class RegisterVerifyIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class RegisterVerifyOut(BaseModel):
+    email_proof: str
 
 
 class RegisterOut(BaseModel):

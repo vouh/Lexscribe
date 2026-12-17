@@ -16,6 +16,7 @@ from app.core.errors import Conflict, DomainError, Forbidden
 from app.models import User
 from app.models.enums import UserRole, UserStatus
 from app.repositories import users as users_repo
+from app.security.auth.email_proof import require as email_proof_check
 from app.security.auth.passwords import hash_password, verify_password
 from app.security.rbac.roles import custom_claims
 
@@ -86,10 +87,15 @@ def register(
     full_name: str,
     username: str,
     role: str = "client",
+    email_proof: str | None = None,
 ) -> User:
-    """Self-registration (WAP-style): PENDING until an admin approves. No session cookie."""
+    """Self-registration (WAP-style): PENDING until an admin approves. No session cookie.
+
+    The email must have passed OTP verification first (`email_proof` from POST /public/register/verify).
+    """
     _require_enabled()
     email_n = email.strip().lower()
+    email_proof_check(email_proof, email_n)
     username_n = username.strip()
     if not _USERNAME_RE.match(username_n):
         raise DomainError(

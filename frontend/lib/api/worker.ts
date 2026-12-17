@@ -32,6 +32,9 @@ const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
 
 export const workerApi = {
   overview: () => api<Overview>("/worker/overview"),
+  tasks: () => api<Assignment[]>("/worker/tasks"),
+  task: (id: string) => api<Assignment>(`/worker/tasks/${id}`),
+  claimTask: (id: string) => api<Assignment>(`/worker/tasks/${id}/claim`, { method: "POST" }),
   assignments: () => api<Assignment[]>("/worker/assignments"),
   accept: (id: string) => api<Assignment>(`/worker/assignments/${id}/accept`, { method: "POST" }),
   decline: (id: string, reason: string) =>
@@ -78,6 +81,19 @@ export const workerApi = {
 
   wallet: () => api<Wallet>("/worker/wallet"),
   walletTransactions: (limit = 200) => api<WalletTx[]>(`/worker/wallet/transactions?limit=${limit}`),
+
+  resources: () =>
+    api<
+      {
+        id: string;
+        title: string;
+        body: string;
+        category: string;
+        link_url: string | null;
+        sort_order: number;
+        is_published: boolean;
+      }[]
+    >("/worker/resources"),
 };
 
 /** Readable message from a failed call. The backend returns {detail, code, reasons?}. */

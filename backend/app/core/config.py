@@ -6,7 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # Big shared local file first, then small machine overlay (.env.local wins on clashes).
+    model_config = SettingsConfigDict(env_file=(".env", ".env.local"), extra="ignore")
 
     app_name: str = "LexScribe Central Platform Core"
     environment: str = "development"
@@ -28,6 +29,8 @@ class Settings(BaseSettings):
     r2_access_key_id: str = ""
     r2_secret_access_key: str = ""
     presigned_url_ttl_seconds: int = 900
+    # Backend public origin for local media URLs when R2 is not configured (seed demos).
+    api_public_url: str = "http://127.0.0.1:8000"
 
     # AI segments below this confidence are flagged for human review
     ai_confidence_threshold: float = 0.85

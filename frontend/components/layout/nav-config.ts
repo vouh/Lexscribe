@@ -1,25 +1,22 @@
 import {
   BarChart3,
-  BookOpen,
   ClipboardCheck,
   ClipboardList,
   CreditCard,
   FileText,
   Bell,
   CircleCheck,
-  HelpCircle,
+  Library,
   History,
   Home,
   Inbox,
   type LucideIcon,
   LayoutDashboard,
-  PenLine,
   Settings,
   ShieldCheck,
   Tag,
   Trophy,
   Upload,
-  UserRound,
   Users,
   Wallet,
   MessageSquareText,
@@ -38,12 +35,12 @@ export const roleMeta: Record<Role, { label: string; home: string; eyebrow: stri
   worker: { label: "Worker Dashboard", home: "/worker", eyebrow: "Worker Dashboard" },
 };
 
-/** Shared System section for roles that do not yet have dedicated settings/help routes. */
+/** Shared System section for roles that do not yet have dedicated settings/resources routes. */
 const systemPlaceholder: NavSection = {
   title: "System",
   items: [
     { label: "Settings", href: "#settings", icon: Settings },
-    { label: "Help & Support", href: "#help", icon: HelpCircle },
+    { label: "Resources", href: "#resources", icon: Library },
   ],
 };
 
@@ -56,10 +53,8 @@ export const navByRole: Record<Role, NavSection[]> = {
       title: "Workspace",
       items: [
         { label: "Overview", href: "/worker", icon: Home },
-        { label: "Job Queue", href: "/worker/queue", icon: Inbox },
-        { label: "Transcript Editor", href: "/worker/workspace", icon: PenLine },
-        { label: "QA Feedback", href: "/worker/qa-feedback", icon: MessageSquareText },
-        { label: "Matter Glossary", href: "/worker/glossary", icon: BookOpen },
+        { label: "Tasks", href: "/worker/tasks", icon: Inbox },
+        { label: "My Reviews", href: "/worker/reviews", icon: MessageSquareText },
         { label: "Assessments", href: "/worker/assessments", icon: ClipboardCheck },
         { label: "Work History", href: "/worker/work-history", icon: History },
       ],
@@ -69,24 +64,24 @@ export const navByRole: Record<Role, NavSection[]> = {
       items: [
         { label: "Earnings", href: "/worker/earnings", icon: Wallet },
         { label: "Leaderboard", href: "/worker/leaderboard", icon: Trophy },
-        { label: "My Profile", href: "/worker/profile", icon: UserRound },
       ],
     },
     {
       title: "System",
       items: [
         { label: "Settings", href: "/worker/settings", icon: Settings },
-        { label: "Help & Support", href: "/worker/help", icon: HelpCircle },
+        { label: "Resources", href: "/worker/resources", icon: Library },
       ],
     },
   ],
-  // Admin UI: Dev 1 owns shell; Dev 2 (Kibiru) added assessment / command intel pages.
+  // Admin shell: Dev 1 owns placeholders (#…). Dev 2 only links pages that already exist.
   admin: [
     {
       title: "Workspace",
       items: [
         { label: "Overview", href: "/admin", icon: Home },
         { label: "Command Center", href: "/admin/command", icon: LayoutDashboard },
+        { label: "Tasks", href: "/admin/tasks", icon: ClipboardList },
         { label: "Orders", href: "#orders", icon: ClipboardList },
         { label: "Assignments", href: "#assignments", icon: CircleCheck },
         { label: "Workers & CSR", href: "#workers", icon: Users },
@@ -116,12 +111,16 @@ export const navByRole: Record<Role, NavSection[]> = {
       title: "Management",
       items: [
         { label: "Users & Roles", href: "/admin/users", icon: UserCog },
+        { label: "Resources", href: "/admin/resources", icon: Library },
         { label: "Pricing & Rules", href: "#pricing", icon: Tag },
         { label: "Audit Logs", href: "#audit", icon: FileText },
         { label: "Notification Templates", href: "#notifications", icon: Bell },
       ],
     },
-    systemPlaceholder,
+    {
+      title: "System",
+      items: [{ label: "Settings", href: "#settings", icon: Settings }],
+    },
   ],
   // Owner: Dev 1 (Ndung'u) — frontend/app/(client)/
   client: [

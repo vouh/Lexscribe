@@ -1,4 +1,4 @@
-"""Per-matter glossary. Workers read the terms of orders they are assigned to; it also feeds editor autocomplete."""
+"""Per-matter glossary. Shown on task details and in the editor; tied to the order/assignment."""
 
 import uuid
 
@@ -7,10 +7,10 @@ from sqlalchemy.orm import Session
 from app.models import User
 from app.repositories import transcripts as transcripts_repo
 from app.schemas.worker import GlossaryTermOut
-from app.services import assignments
+from app.services import tasks
 
 
 def terms_for_assignment(db: Session, worker: User, assignment_id: uuid.UUID) -> list[GlossaryTermOut]:
-    a = assignments.get_scoped(db, worker, assignment_id)
-    assignments.require_content_access(a)
+    # Same visibility as task details (own / open claimable / super-admin oversight).
+    a = tasks.get_worker_task(db, worker, assignment_id)
     return [GlossaryTermOut.model_validate(t) for t in transcripts_repo.glossary_for_order(db, a.order_id)]

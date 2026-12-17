@@ -42,6 +42,7 @@ from app.services import (
     overview,
     profile,
     reviews,
+    tasks,
     transcripts,
     work_history,
 )
@@ -55,6 +56,30 @@ def get_overview(worker: CurrentWorker, db: DbSession) -> OverviewOut:
 
 
 # ---- Queue ----
+
+
+@router.get("/tasks", response_model=list[AssignmentOut])
+def list_tasks(worker: CurrentWorker, db: DbSession) -> list[AssignmentOut]:
+    from app.repositories import assignments as assignments_repo
+
+    # Super admins see the full task board; workers only see open + their own.
+    # Compare by value so reload / StrEnum identity quirks never hide the board.
+    rows = (
+        assignments_repo.all_tasks(db)
+        if str(getattr(worker.role, "value", worker.role)) == "super_admin"
+        else assignments_repo.tasks_for_worker(db, worker.id)
+    )
+    return assignments.to_out(db, rows)
+
+
+@router.get("/tasks/{task_id}", response_model=AssignmentOut)
+def get_task(task_id: uuid.UUID, worker: CurrentWorker, db: DbSession) -> AssignmentOut:
+    return assignments.to_out(db, [tasks.get_worker_task(db, worker, task_id)])[0]
+
+
+@router.post("/tasks/{task_id}/claim", response_model=AssignmentOut)
+def claim_task(task_id: uuid.UUID, worker: CurrentWorker, db: DbSession) -> AssignmentOut:
+    return assignments.to_out(db, [tasks.claim_task(db, worker, task_id)])[0]
 
 
 @router.get("/assignments", response_model=list[AssignmentOut])
@@ -219,3 +244,13 @@ def get_wallet_transactions(worker: CurrentWorker, db: DbSession, limit: int = 2
     wallets.get_or_create_wallet(db, worker.id)
     db.commit()
     return wallets.list_transactions(db, worker.id, limit=limit)
+
+
+# ---- Resources (notes / guides authored by admins) ----
+
+
+@router.get("/resources")
+def list_resources(_: CurrentWorker, db: DbSession) -> list:
+    from app.services import resources
+
+    return resources.list_published(db)

@@ -84,8 +84,8 @@ def complete_reset(*, token: str | None = None, invite: str | None = None, new_p
     if not email:
         return {"ok": False, "error": "This reset link is invalid or has expired"}
 
-    from app.repositories.session import get_sessionmaker
     from app.repositories import users as users_repo
+    from app.repositories.session import get_sessionmaker
     from app.security.auth.passwords import hash_password
 
     with get_sessionmaker()() as db:

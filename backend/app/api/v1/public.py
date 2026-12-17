@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Response
 
 from app.core.config import get_settings
+from app.core.errors import Conflict, DomainError
 from app.models import User
 from app.models.enums import UserRole
 from app.repositories import users as users_repo
@@ -15,9 +16,13 @@ from app.schemas.public import (
     PasswordResetIn,
     RegisterIn,
     RegisterOut,
+    RegisterStartIn,
+    RegisterStartOut,
+    RegisterVerifyIn,
+    RegisterVerifyOut,
     SessionOut,
 )
-from app.security.auth import local, otp
+from app.security.auth import email_proof, local, otp
 from app.security.auth import recovery as password_recovery
 from app.security.auth.passwords import hash_password, verify_password
 from app.security.rbac import CurrentUser, DbSession
@@ -60,6 +65,27 @@ def login(body: LoginIn, response: Response, db: DbSession) -> SessionOut:
     return _session(user)
 
 
+@router.post("/register/start", response_model=RegisterStartOut)
+def register_start(body: RegisterStartIn, db: DbSession) -> RegisterStartOut:
+    """Sign-up step 1: email a 6-digit code to the address being registered."""
+    email = body.email.strip().lower()
+    if users_repo.by_email(db, email):
+        raise Conflict("An account with that email already exists. Sign in instead.", code="EMAIL_TAKEN")
+    result = otp.issue_otp(email=email, scope="register", purpose="Verify your email")
+    if not result.get("ok"):
+        raise DomainError(result.get("error", "Could not send the code"), code="OTP_SEND_FAILED")
+    return RegisterStartOut(ok=True, resends_remaining=result.get("resends_remaining", 0))
+
+
+@router.post("/register/verify", response_model=RegisterVerifyOut)
+def register_verify(body: RegisterVerifyIn) -> RegisterVerifyOut:
+    """Sign-up step 2: confirm the code; returns a short-lived proof the final register call must carry."""
+    email = body.email.strip().lower()
+    if not otp.verify_otp(email=email, scope="register", code=body.code):
+        raise DomainError("That code is wrong or has expired", code="OTP_INVALID")
+    return RegisterVerifyOut(email_proof=email_proof.issue(email))
+
+
 @router.post("/register", response_model=RegisterOut, status_code=201)
 def register(body: RegisterIn, db: DbSession) -> RegisterOut:
     """Self-registration (WAP-style): PENDING until an admin approves. No session cookie."""
@@ -70,6 +96,7 @@ def register(body: RegisterIn, db: DbSession) -> RegisterOut:
         full_name=body.full_name,
         username=body.username,
         role=body.role,
+        email_proof=body.email_proof,
     )
     return RegisterOut(
         ok=True,

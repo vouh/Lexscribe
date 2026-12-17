@@ -7,7 +7,7 @@ export type TranscriptType = "texas_ufm" | "federal" | "plain_verbatim";
 export type CaseType = "civil" | "criminal_appeal" | "juvenile" | "parental_rights" | "non_court";
 export type DeliveryTier = "standard" | "expedited" | "rush" | "same_day";
 export type AssignmentRole = "transcriber" | "proofreader" | "certifier";
-export type AssignmentStatus = "offered" | "in_progress" | "submitted_qa" | "returned" | "completed" | "declined";
+export type AssignmentStatus = "offered" | "waiting_approval" | "in_progress" | "submitted_qa" | "returned" | "completed" | "declined";
 export type ClearanceLevel = "standard" | "confidential" | "restricted";
 export type VerificationStatus = "pending" | "verified" | "rejected";
 export type SegmentReviewStatus = "pending" | "verified" | "corrected";
@@ -39,6 +39,9 @@ export type Assignment = {
   audio_seconds: number;
   low_confidence_segments: number;
   contains_sensitive: boolean;
+  estimated_pay: number;
+  pay_currency: string;
+  available_to_claim: boolean;
 };
 
 export type Speaker = { id: string; label: string; display_name: string | null };

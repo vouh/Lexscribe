@@ -3,7 +3,7 @@
  */
 
 import { api } from "@/lib/api/client";
-import type { LeaderboardRow, WorkHistoryRow } from "@/lib/api/worker-types";
+import type { AssignmentRole, AssignmentStatus, LeaderboardRow, OrderSummary, WorkHistoryRow } from "@/lib/api/worker-types";
 
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
 
@@ -80,6 +80,19 @@ export type ManagedUserInput = {
 
 export type ManagedUserCreateResult = ManagedUser & { invite_url?: string | null };
 
+export type AdminTask = {
+  id: string;
+  role: AssignmentRole;
+  status: AssignmentStatus;
+  due_at: string;
+  order: OrderSummary;
+  worker_id: string | null;
+  worker_name: string | null;
+  worker_email: string | null;
+  estimated_pay: number;
+  pay_currency: string;
+};
+
 export type AssignableRole = "admin" | "transcriber" | "proofreader" | "certifier" | "client";
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -128,6 +141,19 @@ export const adminApi = {
   workHistory: (limit = 100, offset = 0) =>
     api<WorkHistoryRow[]>(`/admin/work-history?limit=${limit}&offset=${offset}`),
 
+  taskOrders: () => api<OrderSummary[]>("/admin/tasks/orders"),
+  tasks: () => api<AdminTask[]>("/admin/tasks"),
+  createTask: (body: {
+    order_id: string;
+    role: AssignmentRole;
+    due_at: string;
+    worker_id: string | null;
+    estimated_pay: number;
+    pay_currency: string;
+  }) => api<AdminTask>("/admin/tasks", { method: "POST", ...json(body) }),
+  approveTaskClaim: (id: string) => api<AdminTask>(`/admin/tasks/${id}/approve-claim`, { method: "POST" }),
+  rejectTaskClaim: (id: string) => api<AdminTask>(`/admin/tasks/${id}/reject-claim`, { method: "POST" }),
+
   paymentTiers: (activeOnly = false) =>
     api<PaymentTier[]>(`/admin/payment-tiers?active_only=${activeOnly}`),
   createPaymentTier: (body: {
@@ -152,6 +178,30 @@ export const adminApi = {
     api("/admin/wallets/payouts", { method: "POST", ...json(body) }),
   pushPayable: (worker_ids?: string[]) =>
     api("/admin/wallets/push-payable", { method: "POST", ...json({ worker_ids: worker_ids ?? null }) }),
+
+  resources: () => api<ResourceNote[]>("/admin/resources"),
+  createResource: (body: {
+    title: string;
+    body: string;
+    category?: string;
+    link_url?: string | null;
+    sort_order?: number;
+    is_published?: boolean;
+  }) => api<ResourceNote>("/admin/resources", { method: "POST", ...json(body) }),
+  updateResource: (id: string, body: Record<string, unknown>) =>
+    api<ResourceNote>(`/admin/resources/${id}`, { method: "PATCH", ...json(body) }),
+  deleteResource: (id: string) => api<{ ok: boolean }>(`/admin/resources/${id}`, { method: "DELETE" }),
+};
+
+export type ResourceNote = {
+  id: string;
+  title: string;
+  body: string;
+  category: string;
+  link_url: string | null;
+  sort_order: number;
+  is_published: boolean;
+  created_at: string;
 };
 
 export type PaymentTier = {

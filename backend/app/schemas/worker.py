@@ -52,6 +52,9 @@ class AssignmentOut(_Out):
     audio_seconds: int
     low_confidence_segments: int
     contains_sensitive: bool
+    estimated_pay: float
+    pay_currency: str
+    available_to_claim: bool
 
 
 class DeclineIn(BaseModel):

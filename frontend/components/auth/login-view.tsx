@@ -43,7 +43,8 @@ export function LoginView() {
         <ThemeToggle />
       </div>
       <SplitLoginCard
-        panelLabel="SIGN IN"
+        variant="side"
+        panelLabel="STAFF LOGIN"
         onSignIn={async (email, password) => {
           try {
             target.current = destination(await publicApi.login(email, password), next);

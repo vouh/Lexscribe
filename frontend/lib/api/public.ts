@@ -15,6 +15,8 @@ export type RegisterInput = {
   username: string;
   /** Requested role; account stays pending until an admin approves. */
   role?: "client" | "transcriber" | "proofreader" | "certifier";
+  /** From registerVerify: proves the email passed code verification (valid 30 minutes). */
+  email_proof: string;
 };
 
 export type RegisterResult = {
@@ -31,7 +33,16 @@ export const publicApi = {
       method: "POST",
       ...json({ email, password }),
     }),
-  /** Self-registration — pending until admin approval (no session cookie). */
+  /** Sign-up step 1: email a 6-digit verification code. */
+  registerStart: (email: string) =>
+    api<{ ok: boolean; resends_remaining: number }>("/public/register/start", {
+      method: "POST",
+      ...json({ email }),
+    }),
+  /** Sign-up step 2: confirm the code; returns the proof the final register call needs. */
+  registerVerify: (email: string, code: string) =>
+    api<{ email_proof: string }>("/public/register/verify", { method: "POST", ...json({ email, code }) }),
+  /** Final sign-up step — pending until admin approval (no session cookie). */
   register: (body: RegisterInput) =>
     api<RegisterResult>("/public/register", {
       method: "POST",

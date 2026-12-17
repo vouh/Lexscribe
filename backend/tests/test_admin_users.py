@@ -2,6 +2,7 @@ from sqlalchemy import select
 
 from app.models import AuditLog, User, WorkerProfile
 from app.models.enums import UserRole
+from app.security.auth import email_proof
 
 from .conftest import make_worker, token_for
 
@@ -76,6 +77,7 @@ def test_pending_register_then_approve(client, db):
             "full_name": "Pending User",
             "username": "pendingu",
             "role": "transcriber",
+            "email_proof": email_proof.issue("pending@example.org"),
         },
     )
     assert r.status_code == 201 and r.json()["status"] == "pending"

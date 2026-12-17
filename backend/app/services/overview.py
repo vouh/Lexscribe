@@ -11,7 +11,7 @@ from app.schemas.worker import DailyOutput, OverviewOut
 from app.services import assignments, earnings, eligibility, reviews
 
 ACTIVE = (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED)
-OPEN = (AssignmentStatus.OFFERED, *ACTIVE, AssignmentStatus.SUBMITTED_QA)
+OPEN = (AssignmentStatus.OFFERED, AssignmentStatus.WAITING_APPROVAL, *ACTIVE, AssignmentStatus.SUBMITTED_QA)
 
 
 def _aware(dt: datetime) -> datetime:
