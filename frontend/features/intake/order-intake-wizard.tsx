@@ -1,10 +1,30 @@
 "use client";
 
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, ArrowRight, Check, FileAudio2, FileText, LockKeyhole, Plus, ShieldCheck, Trash2, UploadCloud } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, ArrowRight, Check, FileAudio2, FileText, LockKeyhole, Plus, RefreshCw, ShieldCheck, Trash2, UploadCloud } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { acceptQuote, ApiError, requestQuoteEstimate, type QuoteEstimateResponse } from "@/lib/api/client";
-import { useRouter } from "next/navigation";
+import {
+  completeMediaUpload,
+  createClientOrder,
+  getClientOrderDetail,
+  requestMediaUploadUrl,
+  ApiError,
+  requestQuoteEstimate,
+  type QuoteEstimateResponse,
+} from "@/lib/api/client";
+import { uploadFileToSignedUrl } from "@/features/intake/direct-upload";
+
+type FileTransfer = {
+  key: string;
+  file: File;
+  state: "queued" | "requesting" | "uploading" | "confirming" | "uploaded" | "failed";
+  progress: number;
+  mediaId?: string;
+  uploadStatus?: string;
+  scanStatus?: string;
+  error?: string;
+};
 
 type IntakeData = {
   contactName: string;
@@ -45,11 +65,11 @@ const initialData: IntakeData = {
 };
 
 const steps = ["Matter", "Transcript", "Recording", "Delivery", "Review"];
+const maxMediaUploadBytes = Number(process.env.NEXT_PUBLIC_MAX_MEDIA_UPLOAD_BYTES ?? 0);
 const inputClass = "mt-1.5 h-11 w-full rounded-btn border border-line bg-white px-3.5 text-sm text-navy outline-none transition focus:border-violet focus:ring-2 focus:ring-violet/20";
 const labelClass = "block text-sm font-semibold text-navy-soft";
 
 export function OrderIntakeWizard() {
-  const router = useRouter();
   const [step, setStep] = useState(0);
   const [data, setData] = useState<IntakeData>(initialData);
   const [files, setFiles] = useState<File[]>([]);
@@ -57,10 +77,101 @@ export function OrderIntakeWizard() {
   const [quote, setQuote] = useState<QuoteEstimateResponse | null>(null);
   const [quoteBusy, setQuoteBusy] = useState(false);
   const [acceptBusy, setAcceptBusy] = useState(false);
+  const [createdOrderId, setCreatedOrderId] = useState<string | null>(null);
+  const [fileTransfers, setFileTransfers] = useState<FileTransfer[]>([]);
+  const [refreshBusy, setRefreshBusy] = useState(false);
+  const [uploadNotice, setUploadNotice] = useState("");
+  const [fileSelectionError, setFileSelectionError] = useState("");
 
   const juvenile = data.caseType === "juvenile" || data.caseType === "parental_termination";
   const update = <K extends keyof IntakeData,>(key: K, value: IntakeData[K]) => setData((current) => ({ ...current, [key]: value }));
   const fileSummary = useMemo(() => files.reduce((sum, file) => sum + file.size, 0), [files]);
+
+  function updateTransfer(key: string, changes: Partial<FileTransfer>) {
+    setFileTransfers((current) => current.map((item) => item.key === key ? { ...item, ...changes } : item));
+  }
+
+  function addRecordingFiles(selected: File[]) {
+    setFileSelectionError("");
+    const accepted: File[] = [];
+    const rejected: string[] = [];
+    const existing = new Set(files.map(fileIdentity));
+    for (const file of selected) {
+      const extension = file.name.toLowerCase().match(/\.[^.]+$/)?.[0] ?? "";
+      const knownExtension = [".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".mp4", ".mov", ".m4v", ".webm", ".mpeg", ".mpg", ".avi", ".wmv"].includes(extension);
+      if (!(file.type.startsWith("audio/") || file.type.startsWith("video/") || (!file.type && knownExtension))) {
+        rejected.push(`${file.name}: choose an audio or video file.`);
+        continue;
+      }
+      if (file.size <= 0) {
+        rejected.push(`${file.name}: the file is empty.`);
+        continue;
+      }
+      if (maxMediaUploadBytes > 0 && file.size > maxMediaUploadBytes) {
+        rejected.push(`${file.name}: exceeds the configured ${formatBytes(maxMediaUploadBytes)} file limit.`);
+        continue;
+      }
+      const identity = fileIdentity(file);
+      if (existing.has(identity)) {
+        rejected.push(`${file.name}: already selected.`);
+        continue;
+      }
+      existing.add(identity);
+      accepted.push(file);
+    }
+    if (accepted.length) setFiles((current) => [...current, ...accepted]);
+    if (rejected.length) setFileSelectionError(rejected.join(" "));
+  }
+
+  async function uploadOneFile(orderId: string, transfer: FileTransfer) {
+    updateTransfer(transfer.key, { state: "requesting", progress: 0, error: undefined });
+    try {
+      const ticket = await requestMediaUploadUrl(orderId, {
+        client_file_id: transfer.key,
+        file_name: transfer.file.name,
+        content_type: transfer.file.type || "application/octet-stream",
+        size_bytes: transfer.file.size,
+      });
+      updateTransfer(transfer.key, { state: "uploading", mediaId: ticket.media_id });
+      await uploadFileToSignedUrl(transfer.file, ticket, (progress) => updateTransfer(transfer.key, { progress }));
+      updateTransfer(transfer.key, { state: "confirming", progress: 100 });
+      const completed = await completeMediaUpload(orderId, ticket.media_id);
+      updateTransfer(transfer.key, {
+        state: "uploaded",
+        mediaId: completed.media_id,
+        uploadStatus: completed.upload_status,
+        scanStatus: completed.scan_status,
+      });
+    } catch (cause) {
+      updateTransfer(transfer.key, { state: "failed", error: uploadErrorMessage(cause) });
+    }
+  }
+
+  async function refreshMediaStatuses() {
+    if (!createdOrderId) return;
+    setRefreshBusy(true); setUploadNotice("");
+    try {
+      const order = await getClientOrderDetail(createdOrderId);
+      setFileTransfers((current) => current.map((item) => {
+        const media = order.media_files.find((entry) => entry.media_id === item.mediaId);
+        return media ? { ...item, uploadStatus: media.upload_status, scanStatus: media.scan_status } : item;
+      }));
+      setUploadNotice("Media status refreshed from the order service.");
+    } catch (cause) {
+      setUploadNotice(cause instanceof ApiError && cause.status === 404
+        ? "Order status is not available yet. The uploaded files remain unconfirmed here."
+        : "We could not refresh scan status. Try again when the order service is reachable.");
+    } finally {
+      setRefreshBusy(false);
+    }
+  }
+
+  async function retryFile(transfer: FileTransfer) {
+    if (!createdOrderId || acceptBusy) return;
+    setAcceptBusy(true);
+    await uploadOneFile(createdOrderId, transfer);
+    setAcceptBusy(false);
+  }
 
   function validateCurrentStep() {
     if (step === 0 && (!data.contactName.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim()) || !data.matterName.trim() || !data.caseType)) return "Enter a name, valid contact email, matter reference, and case type to continue.";
@@ -100,9 +211,9 @@ export function OrderIntakeWizard() {
       setQuote(result);
     } catch (cause) {
       if (cause instanceof ApiError && cause.status === 404) {
-        setError("The quote service is not available yet. Your intake remains here; please try again after the client quote endpoint is deployed.");
+        setError("The quote service is not available yet. Your intake remains here; please try again after the public quote endpoint is deployed.");
       } else if (cause instanceof ApiError && cause.status === 401) {
-        setError("Please sign in to request a quote. Client sign-in is not connected yet.");
+        setError("The public quote service rejected this request. The endpoint may require deployment or configuration.");
       } else {
         setError("We could not reach the quote service. Your intake is still on this page. Check the connection and try again.");
       }
@@ -116,16 +227,30 @@ export function OrderIntakeWizard() {
     setError("");
     setAcceptBusy(true);
     try {
-      const result = await acceptQuote(quote.quote_id);
-      if (result.payment_url) {
-        const destination = new URL(result.payment_url, window.location.origin);
-        if (destination.protocol !== "https:" && destination.origin !== window.location.origin) throw new Error("The checkout link is not secure.");
-        window.location.assign(destination.href);
-      } else router.push(`/client/orders/${encodeURIComponent(result.order_id)}`);
+      const result = await createClientOrder(quote.quote_id, {
+        contact: { name: data.contactName, email: data.email, billing_email: data.billingEmail || undefined, firm: data.firm || undefined },
+        matter: { name: data.matterName, cause_number: data.causeNumber || undefined, court: data.court || undefined, county: data.county || undefined, case_type: data.caseType },
+        transcript: { type: data.transcriptType, certified: data.certified === "certified", verbatim_style: data.verbatim, proceeding: data.proceeding, will_be_filed: data.willBeFiled ? data.willBeFiled === "yes" : undefined },
+        recording: { audio_minutes: Number(data.audioMinutes), speaker_count: Number(data.speakerCount), audio_quality: data.audioQuality, heavy_accents: data.accents === "yes", language: data.language, timestamping: data.timestamping },
+        delivery: { turnaround: data.turnaround, deadline: data.deadline ? new Date(data.deadline).toISOString() : undefined, format: data.deliveryFormat },
+        sensitive_data: { redaction_request: data.redaction || "none", redaction_decision: data.redactionDecision || undefined },
+        ai_consent: data.aiConsent as "authorized" | "declined",
+        nda_required: data.nda,
+        notes: data.notes || undefined,
+      });
+      setCreatedOrderId(result.order_id);
+      const transfers: FileTransfer[] = files.map((file) => ({
+        key: crypto.randomUUID(),
+        file,
+        state: "queued",
+        progress: 0,
+      }));
+      setFileTransfers(transfers);
+      for (const transfer of transfers) await uploadOneFile(result.order_id, transfer);
     } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 404) setError("Quote acceptance is not available yet. No order or payment was created.");
+      if (cause instanceof ApiError && cause.status === 404) setError("Order creation is not available yet. The service has not confirmed an order.");
       else if (cause instanceof ApiError && cause.status === 401) setError("Please sign in before accepting a quote. Client sign-in is not connected yet.");
-      else setError("We could not accept this quote. Its price and expiry will be checked by the service when connected.");
+      else setError("We could not create the order. The service must confirm it before continuing.");
     } finally {
       setAcceptBusy(false);
     }
@@ -166,7 +291,7 @@ export function OrderIntakeWizard() {
           {juvenile && <div className="mt-5 flex gap-3 rounded-xl border border-warning/30 bg-warning-tint p-4 text-sm leading-6 text-navy-soft"><ShieldCheck className="mt-0.5 size-5 shrink-0 text-warning-ink" /><p><strong className="text-navy">Juvenile privacy workflow:</strong> use initials or an alias from the first keystroke. Do not include the minor’s full name in the matter reference or notes.</p></div>}
         </StepSection>}
 
-        {step === 2 && <StepSection title="Tell us about the recording" description="Share the recording details. File transfer will use the secure upload service when the backend integration is available.">
+        {step === 2 && <StepSection title="Tell us about the recording" description="Share the recording details. Files upload directly to secure storage after the order is created.">
           <div className="grid gap-5 sm:grid-cols-2">
             <Field label="Total audio length (minutes)" required><input type="number" min="1" className={inputClass} value={data.audioMinutes} onChange={(e) => update("audioMinutes", e.target.value)} /></Field>
             <Field label="Number of speakers" required><input type="number" min="1" className={inputClass} value={data.speakerCount} onChange={(e) => update("speakerCount", e.target.value)} /></Field>
@@ -176,7 +301,8 @@ export function OrderIntakeWizard() {
             <Field label="Known speakers, names, or roles"><input className={inputClass} placeholder="Optional" value={data.notes} onChange={(e) => update("notes", e.target.value)} /></Field>
           </div>
           <div className="mt-6 rounded-xl border border-dashed border-line bg-bg/60 p-5 sm:p-6">
-            <div className="flex items-start gap-4"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-cream text-navy"><UploadCloud className="size-5" /></span><div className="min-w-0 flex-1"><h3 className="font-bold text-navy">Recording files</h3><p className="mt-1 text-sm leading-6 text-muted">Select audio or video files to include with your intake. Files remain in this browser session; this demo does not upload them.</p><label className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-btn border border-line bg-white px-4 py-2.5 text-sm font-bold text-navy hover:bg-cream"><Plus className="size-4" /> Choose files<input className="sr-only" type="file" multiple accept="audio/*,video/*" onChange={(e) => setFiles((current) => [...current, ...Array.from(e.target.files ?? [])])} /></label></div></div>
+            <div className="flex items-start gap-4"><span className="grid size-11 shrink-0 place-items-center rounded-xl bg-cream text-navy"><UploadCloud className="size-5" /></span><div className="min-w-0 flex-1"><h3 className="font-bold text-navy">Recording files</h3><p className="mt-1 text-sm leading-6 text-muted">Choose audio or video files. Empty files, unsupported types, and duplicates are rejected before upload. Each accepted file uploads directly to secure storage after order creation.</p>{!createdOrderId && <label className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-btn border border-line bg-white px-4 py-2.5 text-sm font-bold text-navy hover:bg-cream"><Plus className="size-4" /> Choose files<input className="sr-only" type="file" multiple accept="audio/*,video/*" onChange={(e) => { addRecordingFiles(Array.from(e.target.files ?? [])); e.currentTarget.value = ""; }} /></label>}</div></div>
+            {fileSelectionError && <p role="alert" className="mt-3 rounded-lg border border-warning/30 bg-warning-tint px-3 py-2 text-xs leading-5 text-warning-ink">{fileSelectionError}</p>}
             {files.length > 0 && <ul className="mt-4 divide-y divide-line rounded-lg border border-line bg-white">{files.map((file, index) => <li key={`${file.name}-${index}`} className="flex items-center gap-3 px-3 py-2.5 text-sm"><FileAudio2 className="size-4 shrink-0 text-violet" /><span className="min-w-0 flex-1 truncate text-navy">{file.name}</span><span className="shrink-0 text-xs text-muted">{formatBytes(file.size)}</span><button type="button" aria-label={`Remove ${file.name}`} onClick={() => setFiles((current) => current.filter((_, i) => i !== index))} className="rounded p-1 text-muted hover:bg-error-tint hover:text-error"><Trash2 className="size-4" /></button></li>)}</ul>}
             {files.length > 0 && <p className="mt-2 text-xs text-muted">{files.length} file{files.length === 1 ? "" : "s"} selected · {formatBytes(fileSummary)} total</p>}
           </div>
@@ -208,9 +334,10 @@ export function OrderIntakeWizard() {
         </StepSection>}
 
         {error && <p role="alert" className="mt-6 rounded-lg bg-error-tint px-4 py-3 text-sm font-semibold text-error">{error}</p>}
+        {createdOrderId && <section className="mt-6 rounded-lg border border-info/30 bg-info-tint/60 p-4" aria-label="Recording upload progress"><p className="text-sm leading-6 text-navy-soft"><strong className="text-navy">Order created: {createdOrderId}.</strong> File transfer and scan results below come from the storage and order services. A completed upload does not mean the scan passed.</p><Link href={`/client/orders/${encodeURIComponent(createdOrderId)}`} className="mt-2 inline-flex items-center gap-1 text-sm font-bold text-violet hover:underline">View order, status, and payment <ArrowRight className="size-4" /></Link><div className="mt-4 flex flex-wrap items-center justify-between gap-3"><h3 className="text-sm font-bold text-navy">Secure uploads</h3><button type="button" onClick={refreshMediaStatuses} disabled={refreshBusy || !fileTransfers.some((item) => item.mediaId)} className="inline-flex items-center gap-2 rounded-btn border border-line bg-white px-3 py-2 text-xs font-bold text-navy disabled:opacity-50"><RefreshCw className={cn("size-3.5", refreshBusy && "animate-spin")} />{refreshBusy ? "Refreshing…" : "Refresh scan status"}</button></div><ul className="mt-3 space-y-3">{fileTransfers.map((item) => <li key={item.key} className="rounded-lg border border-line bg-white p-3"><div className="flex flex-wrap items-start gap-3"><FileAudio2 className="mt-0.5 size-4 shrink-0 text-violet" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-navy">{item.file.name}</p><p className="mt-1 text-xs text-muted">{formatBytes(item.file.size)} · {transferStatusLabel(item)}</p>{item.state === "uploading" && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-label={`Uploading ${item.file.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={item.progress}><div className="h-full rounded-full bg-violet transition-[width]" style={{ width: `${item.progress}%` }} /></div>}{item.error && <p role="alert" className="mt-2 text-xs text-error">{item.error}</p>}{item.state === "failed" && <button type="button" onClick={() => retryFile(item)} disabled={acceptBusy} className="mt-2 text-xs font-bold text-violet hover:underline disabled:opacity-50">{acceptBusy ? "Retrying…" : "Retry upload"}</button>}</div><span className={cn("rounded-pill border px-2.5 py-1 text-xs font-semibold", item.state === "uploaded" ? "border-green/30 text-green" : item.state === "failed" ? "border-error/30 text-error" : "border-line text-muted")}>{item.state === "uploaded" ? "Uploaded" : item.state === "failed" ? "Needs retry" : item.state === "uploading" ? `${item.progress}%` : item.state === "confirming" ? "Confirming" : item.state === "requesting" ? "Preparing" : "Queued"}</span></div>{item.scanStatus && <p className="mt-2 pl-7 text-xs text-muted">Scan status from service: <strong className="text-navy-soft">{formatMediaState(item.scanStatus)}</strong></p>}</li>)}</ul>{uploadNotice && <p role="status" className="mt-3 text-xs text-muted">{uploadNotice}</p>}{fileTransfers.length > 0 && fileTransfers.every((item) => item.state === "uploaded") && <p className="mt-3 border-t border-line pt-3 text-xs leading-5 text-muted">All file uploads were acknowledged. Wait for the scan result and payment instructions from the order service before work proceeds.</p>}</section>}
         <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
-          <button type="button" onClick={() => { setError(""); setStep((current) => Math.max(0, current - 1)); }} disabled={step === 0} className="inline-flex items-center gap-2 rounded-btn px-4 py-2.5 text-sm font-bold text-navy disabled:cursor-not-allowed disabled:opacity-40"><ArrowLeft className="size-4" /> Back</button>
-          {step < steps.length - 1 ? <button type="button" onClick={next} className="inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 text-sm font-bold text-navy hover:bg-amber-hover">Continue <ArrowRight className="size-4" /></button> : quote ? <div className="flex flex-wrap gap-3"><button type="button" onClick={() => { setQuote(null); setError(""); }} className="inline-flex items-center gap-2 rounded-btn border border-line px-5 py-3 text-sm font-bold text-navy hover:bg-cream">Edit intake</button><button type="button" onClick={acceptCurrentQuote} disabled={acceptBusy} className="inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 text-sm font-bold text-navy hover:bg-amber-hover disabled:cursor-wait disabled:opacity-60">{acceptBusy ? "Creating order…" : <>Accept quote <ArrowRight className="size-4" /></>}</button></div> : <button type="submit" disabled={quoteBusy} className="inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 text-sm font-bold text-navy hover:bg-amber-hover disabled:cursor-wait disabled:opacity-60">{quoteBusy ? "Requesting quote…" : <><Check className="size-4" /> Request quote</>}</button>}
+          <button type="button" onClick={() => { setError(""); setStep((current) => Math.max(0, current - 1)); }} disabled={step === 0 || acceptBusy || Boolean(createdOrderId)} className="inline-flex items-center gap-2 rounded-btn px-4 py-2.5 text-sm font-bold text-navy disabled:cursor-not-allowed disabled:opacity-40"><ArrowLeft className="size-4" /> Back</button>
+          {step < steps.length - 1 ? <button type="button" onClick={next} disabled={acceptBusy || Boolean(createdOrderId)} className="inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 text-sm font-bold text-navy hover:bg-amber-hover disabled:opacity-50">Continue <ArrowRight className="size-4" /></button> : quote ? <div className="flex flex-wrap gap-3"><button type="button" onClick={() => { setQuote(null); setError(""); }} disabled={acceptBusy || Boolean(createdOrderId)} className="inline-flex items-center gap-2 rounded-btn border border-line px-5 py-3 text-sm font-bold text-navy hover:bg-cream disabled:opacity-50">Edit intake</button><button type="button" onClick={acceptCurrentQuote} disabled={acceptBusy || Boolean(createdOrderId)} className="inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 text-sm font-bold text-navy hover:bg-amber-hover disabled:cursor-wait disabled:opacity-60">{acceptBusy ? createdOrderId ? "Uploading files…" : "Creating order…" : createdOrderId ? "Order created" : <>Accept quote <ArrowRight className="size-4" /></>}</button></div> : <button type="submit" disabled={quoteBusy} className="inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 text-sm font-bold text-navy hover:bg-amber-hover disabled:cursor-wait disabled:opacity-60">{quoteBusy ? "Requesting quote…" : <><Check className="size-4" /> Request quote</>}</button>}
         </div>
       </form>
       <p className="mt-4 text-center text-xs leading-5 text-muted">Do not include highly sensitive personal information in notes or filenames until secure upload is connected.</p>
@@ -253,6 +380,36 @@ function Field({ label, required, children }: { label: string; required?: boolea
 function formatBytes(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fileIdentity(file: File) {
+  return `${file.name.toLowerCase()}|${file.size}|${file.lastModified}`;
+}
+
+function transferStatusLabel(item: FileTransfer) {
+  if (item.state === "queued") return "Waiting to upload";
+  if (item.state === "requesting") return "Requesting a secure upload link";
+  if (item.state === "uploading") return `Uploading · ${item.progress}%`;
+  if (item.state === "confirming") return "Confirming file with the order service";
+  if (item.state === "failed") return "Upload not confirmed";
+  return `Upload acknowledged · scan ${item.scanStatus ? formatMediaState(item.scanStatus) : "status pending"}`;
+}
+
+function formatMediaState(state: string) {
+  return state.replaceAll("_", " ");
+}
+
+function uploadErrorMessage(cause: unknown) {
+  if (cause instanceof ApiError) {
+    if (cause.status === 401) return "Sign in is required before uploading. Your file was not confirmed.";
+    if (cause.status === 403) return "You do not have access to upload to this order.";
+    if (cause.status === 404) return "Secure upload is not available yet. Your file remains in this browser.";
+    if (cause.status === 413) return "This file exceeds the service upload limit. Choose a smaller file or contact support.";
+    if (cause.status === 429) return "Too many upload requests. Wait briefly, then retry.";
+    return "The order service did not confirm this upload. Retry the file.";
+  }
+  if (cause instanceof Error && cause.message.includes("secure")) return cause.message;
+  return "The file was not confirmed. Check your connection and retry.";
 }
 
 function labelCase(value: string) { return ({ civil: "Civil", criminal: "Criminal appeal", juvenile: "Juvenile", parental_termination: "Parental-rights termination", non_court: "Non-court proceeding" } as Record<string, string>)[value] ?? value; }

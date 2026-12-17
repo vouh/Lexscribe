@@ -98,6 +98,7 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "New Order", href: "/client/new-order", icon: Upload },
         { label: "My Orders", href: "/client/orders", icon: ClipboardList },
         { label: "Invoices", href: "/client/invoices", icon: Receipt },
+        { label: "Profile & Billing", href: "/client/profile", icon: UserRound },
       ],
     },
     system,
