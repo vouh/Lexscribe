@@ -7,71 +7,92 @@ import {
   CheckCircle2,
   FileCheck2,
   FileText,
-  Lock,
   Scale,
   ShieldCheck,
   Sparkles,
   Upload,
 } from "lucide-react";
+import { PublicFooter } from "@/components/layout/public-site";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { SplitLoginCard } from "@/components/auth/split-login-card";
+import { PublicQuoteEstimator } from "@/features/public/public-flows";
 
 const formats = [
   {
     name: "Texas UFM",
-    badge: "Court Certified",
+    badge: "Texas proceedings",
     description:
-      "Strict Texas Uniform Format Manual compliance: 25 lines per page, exact Q/A indentation, speaker attribution, and CSR-ready certification blocks.",
-    points: ["25-line automated layout linter", "Texas CSR certification ready", "DOCX & court-ready PDF"],
+      "A Texas Uniform Format option for court proceedings, with numbered lines and matter-specific transcript requirements.",
+    points: ["Texas UFM line and page structure", "Certification requirements vary by proceeding", "DOCX and PDF options"],
   },
   {
     name: "Federal Format",
-    badge: "Federal Courts",
+    badge: "Federal proceedings",
     description:
-      "Formatted to Judicial Conference of the United States standards for federal depositions, hearings, and appellate filings.",
-    points: ["Standardized federal margins & headers", "Line-numbered transcript output", "Verbatim accuracy audit"],
+      "A federal transcript option for depositions, hearings, and other proceedings, prepared for the selected matter requirements.",
+    points: ["Federal transcript conventions", "Line-numbered layout", "Certification needs reviewed by proceeding"],
   },
   {
     name: "Plain Verbatim",
     badge: "Discovery & Review",
     description:
       "Clean, searchable, word-for-word legal transcripts ideal for witness interviews, internal investigations, and rapid case prep.",
-    points: ["Speaker-turn timestamps", "Matter glossary alignment", "Fast turnaround options"],
+    points: ["Named speakers and timestamps when requested", "Clean or true verbatim", "Proofreading is also available"],
   },
 ];
 
 const steps = [
   {
-    step: "01",
     icon: Upload,
-    title: "Upload Confidential Media",
-    body: "Direct-to-Cloudflare R2 encrypted uploads with automated virus scanning and media duration verification.",
+    color: "bg-amber text-navy",
+    title: "Tell us about the matter",
+    body: "Choose the proceeding, transcript format, recording length, and delivery requirements in the order intake.",
   },
   {
-    step: "02",
     icon: Sparkles,
-    title: "AI Draft + Human Verification",
-    body: "Per-order AI consent. Every AI-assisted draft is verified word-for-word by a vetted legal transcriber against the audio.",
+    color: "bg-coral text-white",
+    title: "Review your quote",
+    body: "The pricing service estimates the work and delivery window. Review the quote before deciding whether to place the order.",
   },
   {
-    step: "03",
     icon: ShieldCheck,
-    title: "Controlled Redaction & QA",
-    body: "Inline sensitive-data tagging, affirmative sensitive-data indexing, human approval locks, and independent QA review.",
+    color: "bg-teal text-white",
+    title: "Choose the workflow",
+    body: "Upload the source recording through the client portal and record whether AI-assisted drafting is authorized for this order.",
   },
   {
-    step: "04",
     icon: FileCheck2,
-    title: "Certified Delivery",
-    body: "Download immutable originals and approved redacted derivatives in DOCX and PDF, verified against 25-line rules.",
+    color: "bg-violet text-white",
+    title: "Review and receive delivery",
+    body: "The selected format and review requirements guide preparation. Follow order status and delivery updates through your client account.",
   },
+];
+
+const formatSamples = [
+  { title: "Texas UFM", kind: "numbered", lines: [{ number: "001", speaker: "Q.", text: "Please state your name for the record." }, { number: "002", speaker: "A.", text: "Jordan Taylor." }], note: "Court transcript conventions" },
+  { title: "Federal", kind: "federal", lines: [{ number: "001", speaker: "Q", text: "Please state your name for the record." }, { number: "002", speaker: "A", text: "Jordan Taylor." }], note: "Federal proceeding format" },
+  { title: "Plain Verbatim", kind: "plain", lines: [{ time: "00:00:12", speaker: "INTERVIEWER", text: "Please state your name." }, { time: "00:00:15", speaker: "WITNESS", text: "Jordan Taylor." }], note: "Interviews and business records" },
+] as const;
+
+const faqs = [
+  { question: "Can I get an estimate before creating an account?", answer: "Yes. Use the estimate form on this page with recording length, speaker count, quality, format, and turnaround. The pricing service returns the amount; the browser does not calculate it." },
+  { question: "What transcript formats can I request?", answer: "The site currently describes Texas UFM, Federal, and Plain Verbatim formats. Certification and filing requirements depend on the proceeding; review the service details or ask us if you are unsure." },
+  { question: "Do I have to use AI-assisted transcription?", answer: "The order intake records your AI preference for each order. AI-assisted drafting should only be used when authorized. Contact the team if you want to confirm the workflow for a specific order." },
+  { question: "How do you handle sensitive information and redaction?", answer: "Sensitive information is flagged for review rather than silently removed. The authorized filing party makes the final redaction decision, and a requested redacted copy is kept separate from the source record." },
+  { question: "Can you proofread a transcript I already have?", answer: "Yes. The proofreading service is for reviewing existing transcript text against its source recording for accuracy, speaker attribution, and formatting. Contact us to discuss the files and scope." },
+  { question: "How do I ask about a deadline or a custom-volume project?", answer: "Choose the closest turnaround in the estimator, then contact the team with your question. The service must confirm timing for the specific recording and requirements." },
 ];
 
 export function PublicLanding() {
   const [loginOpen, setLoginOpen] = useState(false);
+  const [loginDestination, setLoginDestination] = useState("/client");
+  const openLogin = (destination: string) => {
+    setLoginDestination(destination);
+    setLoginOpen(true);
+  };
 
   return (
     <div className="min-h-dvh bg-bg text-navy-soft">
-      {/* Top Navbar */}
       <header className="sticky top-0 z-30 border-b border-line/70 bg-bg/90 backdrop-blur">
         <div className="mx-auto flex h-20 max-w-6xl items-center justify-between px-6">
           <Link href="/" className="flex items-center gap-3">
@@ -86,103 +107,62 @@ export function PublicLanding() {
             <a href="#formats" className="hover:text-navy">Formats</a>
             <a href="#workflow" className="hover:text-navy">How It Works</a>
             <a href="#security" className="hover:text-navy">Confidentiality</a>
-            <Link href="/admin" className="text-muted hover:text-navy">Staff Portal</Link>
           </nav>
 
           <div className="flex items-center gap-3">
             <ThemeToggle />
-            <button
-              type="button"
-              onClick={() => setLoginOpen(true)}
-              className="rounded-pill border border-line bg-surface px-5 py-2.5 text-sm font-semibold text-navy shadow-sm transition-colors hover:bg-cream"
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => setLoginOpen(true)}
-              className="hidden items-center gap-2 rounded-pill bg-amber px-5 py-2.5 text-sm font-semibold text-on-accent shadow-sm transition-colors hover:bg-amber-hover sm:inline-flex"
-            >
-              Start an Order <ArrowRight className="size-4" />
-            </button>
+            <button type="button" onClick={() => openLogin("/client")} className="rounded-pill border border-line bg-surface px-5 py-2.5 text-sm font-semibold text-navy shadow-sm transition-colors hover:bg-cream">Sign In</button>
+            <button type="button" onClick={() => openLogin("/client/new-order")} className="hidden items-center gap-2 rounded-pill bg-amber px-5 py-2.5 text-sm font-semibold text-on-accent shadow-sm transition-colors hover:bg-amber-hover sm:inline-flex">Start an Order <ArrowRight className="size-4" /></button>
           </div>
         </div>
       </header>
 
       {/* Hero */}
-      <section className="mx-auto max-w-6xl px-6 pt-16 pb-20 lg:pt-24 lg:pb-24">
-        <div className="grid items-center gap-12 lg:grid-cols-[1.15fr_0.85fr]">
-          <div>
-            <p className="eyebrow">Texas Legal Transcription & Proofreading</p>
-            <h1 className="mt-3 font-display text-4xl leading-[1.12] font-bold text-navy sm:text-5xl lg:text-6xl">
-              Court-ready legal transcripts, verified by humans.
+      <section className="relative isolate overflow-hidden bg-white">
+        <div aria-hidden className="pointer-events-none absolute -top-24 right-[-7rem] z-0 size-[32rem] rounded-full bg-cream sm:right-[-4rem] lg:right-[2%]" />
+        <div className="relative z-10 mx-auto grid max-w-[1200px] items-center gap-10 px-6 py-16 sm:py-20 lg:grid-cols-[0.9fr_1.1fr] lg:gap-8 lg:px-10 lg:py-24">
+          <div className="max-w-[510px]">
+            <p className="eyebrow">Legal transcription, thoughtfully done</p>
+            <h1 className="mt-4 font-display text-[clamp(2.75rem,6vw,4rem)] font-bold leading-[1.08] tracking-tight text-navy">
+              The record deserves <span className="relative inline-block">every word.<svg aria-hidden viewBox="0 0 220 18" className="absolute -bottom-2 left-0 h-3 w-full text-coral"><path d="M4 12C52 4 133 4 214 10" fill="none" stroke="currentColor" strokeWidth="5" strokeLinecap="round" /></svg></span>
             </h1>
-            <p className="mt-5 max-w-xl text-lg leading-relaxed text-muted">
-              Precision transcription and proofreading in Texas UFM, Federal, and Plain Verbatim formats—combining
-              controlled AI-assisted drafts with vetted legal transcribers, automated 25-line linting, and auditable
-              redaction.
+            <p className="mt-7 max-w-[470px] text-base leading-7 text-muted sm:text-lg sm:leading-8">
+              Texas UFM, Federal, and Plain Verbatim transcription with a person responsible for reviewing the finished record. Choose the format and review the quote before placing an order.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-4">
-              <button
-                type="button"
-                onClick={() => setLoginOpen(true)}
-                className="inline-flex items-center gap-2 rounded-btn bg-amber px-6 py-3.5 text-sm font-semibold text-on-accent shadow-sm hover:bg-amber-hover"
-              >
-                Order a Transcript <ArrowRight className="size-4" />
-              </button>
-              <a
-                href="#formats"
-                className="inline-flex items-center gap-2 rounded-btn border border-line bg-surface px-6 py-3.5 text-sm font-semibold text-navy hover:bg-cream"
-              >
-                Compare Formats
-              </a>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <Link href="#quote-estimator" className="inline-flex min-h-12 items-center gap-2 rounded-btn bg-amber px-6 py-3 text-sm font-semibold text-navy shadow-[0_10px_24px_-8px_rgb(241_165_1_/_0.5)] transition-colors hover:bg-amber-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-terracotta">
+                Get an Estimate <ArrowRight className="size-4" />
+              </Link>
+              <Link href="/services" className="inline-flex min-h-12 items-center gap-2 px-4 py-3 text-sm font-semibold text-navy hover:text-terracotta">
+                Explore services <ArrowRight className="size-4" />
+              </Link>
             </div>
-            <div className="mt-8 flex flex-wrap gap-x-6 gap-y-2 text-xs font-semibold text-muted">
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="size-4 text-green" /> Texas UFM & Federal Compliant
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="size-4 text-green" /> Per-Order AI Opt-Out
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <CheckCircle2 className="size-4 text-green" /> Immutable Originals & Redaction
-              </span>
-            </div>
+            <p className="mt-5 text-sm text-muted">No account is needed to request an estimate.</p>
           </div>
 
-          {/* Right visual summary card */}
-          <div className="rounded-card border border-line bg-surface p-6 shadow-pop sm:p-8">
-            <div className="flex items-center justify-between border-b border-line pb-4">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-terracotta">Instant Overview</p>
-                <p className="mt-1 font-display text-xl font-semibold text-navy">Built for Texas Litigators</p>
-              </div>
-              <span className="grid size-12 place-items-center rounded-tile bg-cream text-navy">
-                <FileText className="size-6" />
-              </span>
+          <div className="relative mx-auto w-full max-w-[620px] py-5 sm:py-8">
+            <div aria-hidden className="absolute inset-x-8 top-2 bottom-5 rounded-[42%_58%_55%_45%/46%_40%_60%_54%] bg-[#fff1da]" />
+            <div className="absolute -top-1 right-3 z-10 hidden grid-cols-5 gap-2 text-[13px] font-bold text-[#d9d7d2] sm:grid" aria-hidden>
+              {Array.from({ length: 25 }, (_, i) => <span key={i} className={i === 7 ? "text-coral" : i === 18 ? "text-violet" : ""}>+</span>)}
             </div>
-            <dl className="mt-6 grid grid-cols-2 gap-4">
-              <div className="rounded-tile bg-bg p-4">
-                <dt className="text-xs font-semibold text-muted">Format Standards</dt>
-                <dd className="mt-1 font-display text-2xl font-bold text-navy">3</dd>
-                <p className="mt-0.5 text-xs text-muted">Texas UFM · Federal · PV</p>
+            <div className="relative mx-auto max-w-[470px] rotate-[1deg] rounded-[20px] bg-white p-5 shadow-[0_20px_60px_-20px_rgb(24_30_75_/_0.16)] sm:p-8">
+              <div className="flex items-center justify-between border-b border-line pb-4">
+                <div><p className="text-xs font-semibold uppercase tracking-[0.1em] text-coral">Illustrative transcript preview</p><p className="mt-1 font-display text-xl font-bold text-navy">Texas UFM format</p></div>
+                <FileText className="size-7 text-navy" aria-hidden />
               </div>
-              <div className="rounded-tile bg-bg p-4">
-                <dt className="text-xs font-semibold text-muted">Human Verification</dt>
-                <dd className="mt-1 font-display text-2xl font-bold text-navy">100%</dd>
-                <p className="mt-0.5 text-xs text-muted">Every line reviewed</p>
+              <div className="mt-5 flex items-center gap-3 rounded-xl bg-[#fffdfa] px-4 py-3">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-coral text-white"><span className="sr-only">Audio preview</span><svg aria-hidden viewBox="0 0 12 14" className="ml-0.5 size-3 fill-current"><path d="M11 7 1 13V1z" /></svg></span>
+                <div className="flex h-8 flex-1 items-center gap-1" aria-hidden>{[12, 22, 15, 28, 18, 25, 13, 30, 17, 23, 12, 26, 16, 21, 11, 25, 15, 29, 18, 24, 13, 20, 10].map((height, index) => <span key={index} className="w-1 rounded-full bg-[#d9d7d2]" style={{ height }} />)}</div>
+                <span className="font-mono text-xs text-muted">00:14</span>
               </div>
-              <div className="rounded-tile bg-bg p-4">
-                <dt className="text-xs font-semibold text-muted">Page Rule Linting</dt>
-                <dd className="mt-1 font-display text-2xl font-bold text-navy">25 lines</dd>
-                <p className="mt-0.5 text-xs text-muted">Automated DOCX/PDF check</p>
+              <div className="mt-6 space-y-3 font-mono text-xs leading-6 text-navy-soft sm:text-sm">
+                <p className="border-b border-[#f1eee9] pb-2"><span className="mr-3 text-muted">001</span><strong className="mr-2 font-bold">THE COURT:</strong>Please state your appearances.</p>
+                <p className="border-b border-[#f1eee9] pb-2"><span className="mr-3 text-muted">002</span><strong className="mr-2 font-bold">COUNSEL:</strong>Good morning, Your Honor.</p>
+                <p><span className="mr-3 text-muted">003</span><strong className="mr-2 font-bold">THE COURT:</strong>You may proceed.</p>
               </div>
-              <div className="rounded-tile bg-bg p-4">
-                <dt className="text-xs font-semibold text-muted">Redaction Integrity</dt>
-                <dd className="mt-1 font-display text-2xl font-bold text-navy">Locked</dd>
-                <p className="mt-0.5 text-xs text-muted">Approval & audit trail</p>
-              </div>
-            </dl>
+              <div className="mt-6 flex items-center gap-2 border-t border-line pt-4 text-xs font-semibold text-muted"><CheckCircle2 className="size-4 text-green" /> Format and review requirements are selected for each order</div>
+            </div>
+            <div className="absolute -bottom-1 left-0 hidden items-center gap-2 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-navy shadow-[0_16px_40px_-20px_rgb(24_30_75_/_0.2)] sm:flex"><ShieldCheck className="size-5 text-teal" /> Human review in the workflow</div>
           </div>
         </div>
       </section>
@@ -220,6 +200,35 @@ export function PublicLanding() {
         </div>
       </section>
 
+      <section id="samples" className="bg-white px-6 py-20 lg:px-10">
+        <div className="mx-auto max-w-[1120px]">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="eyebrow">Look at the page</p>
+              <h2 className="mt-2 max-w-2xl font-display text-3xl font-bold text-navy sm:text-4xl">See how the formats read.</h2>
+              <p className="mt-3 max-w-2xl text-sm leading-7 text-muted">These short examples are illustrative. They show layout differences, not a certified transcript or filing template.</p>
+            </div>
+            <Link href="/samples" className="inline-flex shrink-0 items-center gap-2 text-sm font-semibold text-navy hover:text-terracotta">Compare all examples <ArrowRight className="size-4" /></Link>
+          </div>
+          <div className="mt-8 grid items-start gap-7 md:grid-cols-3 md:gap-5">
+            {formatSamples.map((sample, index) => <article key={sample.title} className={`relative overflow-hidden bg-white px-5 pb-5 pt-6 shadow-[0_18px_45px_-30px_rgb(24_30_75_/_0.35)] transition-transform duration-300 hover:-translate-y-1 sm:px-6 sm:pb-6 ${index === 0 ? "rotate-[-1deg] rounded-[3px_18px_4px_16px]" : index === 1 ? "mt-3 rotate-[0.7deg] rounded-[16px_4px_18px_3px]" : "rotate-[-0.5deg] rounded-[5px_15px_3px_18px]"}`}>
+              <div className="flex items-start justify-between gap-3 border-b border-[#eee9e1] pb-3">
+                <div><p className="font-mono text-[10px] uppercase tracking-[0.1em] text-coral">Illustrative sample</p><h3 className="mt-1 font-display text-xl font-bold text-navy">{sample.title}</h3></div>
+                <span aria-hidden className="mt-1 grid size-7 place-items-center rounded-full bg-cream text-[10px] font-bold text-navy">{String(index + 1).padStart(2, "0")}</span>
+              </div>
+              {sample.kind === "plain" ? <div className="mt-4 space-y-3 font-sans text-xs leading-6 text-navy-soft sm:text-[13px]">
+                {sample.lines.map((line) => <p key={line.time} className="relative pl-[76px]"><span className="absolute left-0 top-0 font-mono text-[10px] text-violet">{line.time}</span><strong className="mr-1.5 font-semibold text-navy">{line.speaker}:</strong>{line.text}</p>)}
+              </div> : <div className={`mt-4 space-y-2 font-mono text-[11px] leading-6 text-navy-soft sm:text-xs ${sample.kind === "federal" ? "pl-2" : ""}`}>
+                {sample.lines.map((line) => <div key={line.number} className={`grid grid-cols-[30px_22px_1fr] gap-2 ${sample.kind === "federal" ? "border-l-2 border-cream-2 pl-2" : ""}`}><span className="text-right text-muted">{line.number}</span><strong className="font-bold text-coral">{line.speaker}</strong><span>{line.text}</span></div>)}
+              </div>}
+              <p className="mt-5 border-t border-[#eee9e1] pt-3 text-xs italic text-muted">{sample.note}</p>
+            </article>)}
+          </div>
+        </div>
+      </section>
+
+      <PublicQuoteEstimator />
+
       {/* Workflow */}
       <section id="workflow" className="py-20">
         <div className="mx-auto max-w-6xl px-6">
@@ -228,13 +237,12 @@ export function PublicLanding() {
             From confidential audio to certified transcript
           </h2>
           <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {steps.map(({ step, icon: Icon, title, body }) => (
-              <div key={step} className="rounded-card border border-line bg-surface p-6 shadow-card">
-                <div className="flex items-center justify-between">
-                  <span className="grid size-11 place-items-center rounded-tile bg-cream text-navy">
+            {steps.map(({ color, icon: Icon, title, body }) => (
+              <div key={title} className="rounded-card border border-line bg-surface p-6 shadow-card">
+                <div className="flex items-center">
+                  <span className={`grid size-11 place-items-center rounded-tile ${color}`}>
                     <Icon className="size-5" />
                   </span>
-                  <span className="font-mono text-xs font-semibold text-muted">{step}</span>
                 </div>
                 <h3 className="mt-5 font-display text-lg font-semibold text-navy">{title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-muted">{body}</p>
@@ -256,60 +264,44 @@ export function PublicLanding() {
                 Built for privileged legal evidence.
               </h2>
               <p className="mt-4 max-w-xl text-sm leading-relaxed text-on-navy/80">
-                Presigned Cloudflare R2 uploads, ClamAV scanning, assignment-scoped RBAC, per-order AI opt-out,
-                and human-approved derivative redaction that never alters your immutable original transcript.
+                The workflow is designed to capture AI authorization for each order, keep the source record separate from any requested redacted copy, and route sensitive-data decisions for human review.
               </p>
             </div>
             <div className="flex flex-col items-start gap-3 lg:items-end">
-              <button
-                type="button"
-                onClick={() => setLoginOpen(true)}
-                className="inline-flex items-center gap-2 rounded-pill bg-amber px-6 py-3.5 text-sm font-semibold text-on-accent hover:bg-amber-hover"
+              <Link
+                href="/confidentiality"
+                className="inline-flex items-center gap-2 rounded-btn bg-amber px-6 py-3.5 text-sm font-semibold text-white hover:bg-amber-hover"
               >
-                <Lock className="size-4" /> Sign In to Client Portal
-              </button>
-              <Link href="/admin" className="text-xs font-semibold text-on-navy/75 hover:text-white">
-                Staff or Admin? Sign in here →
+                Read our confidentiality approach <ArrowRight className="size-4" />
               </Link>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t border-line py-8 text-center text-xs text-muted">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-6">
-          <p>© LexScribe Solutions. Texas Legal Transcription & Proofreading.</p>
-          <div className="flex items-center gap-6">
-            <button type="button" onClick={() => setLoginOpen(true)} className="hover:text-navy">
-              Client Login
-            </button>
-            <Link href="/staff-login" className="hover:text-navy">Staff Login</Link>
+      <section id="faq" className="bg-white px-6 py-20 lg:px-10">
+        <div className="mx-auto grid max-w-[1120px] gap-10 lg:grid-cols-[0.7fr_1.3fr]">
+          <div>
+            <p className="eyebrow">Common questions</p>
+            <h2 className="mt-3 font-display text-3xl font-bold text-navy sm:text-4xl">A few details before you begin.</h2>
+            <p className="mt-4 text-sm leading-7 text-muted">If you have a matter-specific question, contact the team before uploading confidential material.</p>
+            <Link href="/contact" className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-navy hover:text-terracotta">Ask a question <ArrowRight className="size-4" /></Link>
+          </div>
+          <div className="divide-y divide-line border-y border-line">
+            {faqs.map(({ question, answer }) => <details key={question} className="group py-5">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-semibold text-navy marker:hidden focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-terracotta">
+                {question}<span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-cream text-lg font-normal transition-transform group-open:rotate-45">+</span>
+              </summary>
+              <p className="max-w-2xl pt-3 pr-10 text-sm leading-7 text-muted">{answer}</p>
+            </details>)}
           </div>
         </div>
-      </footer>
+      </section>
 
-      {/* Login choices route through the real server-verified sign-in flow. */}
-      {loginOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Sign in to LexScribe Solutions"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setLoginOpen(false);
-          }}
-        >
-          <section className="relative w-full max-w-md rounded-card bg-white p-7 shadow-pop sm:p-9">
-            <button type="button" aria-label="Close sign-in options" onClick={() => setLoginOpen(false)} className="absolute top-4 right-4 rounded px-2 py-1 text-muted hover:bg-cream">Close</button>
-            <p className="eyebrow">Secure access</p>
-            <h2 className="mt-2 font-display text-3xl font-bold text-navy">Sign in to LexScribe</h2>
-            <p className="mt-2 text-sm leading-6 text-muted">Continue to the right portal. Your account and MFA are verified by the identity service.</p>
-            <Link href="/login" onClick={() => setLoginOpen(false)} className="mt-6 flex min-h-11 items-center justify-center rounded-btn bg-[#2563eb] px-5 font-semibold text-white">Client sign in</Link>
-            <Link href="/staff-login" onClick={() => setLoginOpen(false)} className="mt-3 flex min-h-11 items-center justify-center rounded-btn border border-line px-5 font-semibold text-navy hover:bg-cream">Staff and admin sign in</Link>
-          </section>
-        </div>
-      )}
+      <PublicFooter />
+      {loginOpen && <div role="dialog" aria-modal="true" aria-label="Client sign in" className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-xs" onClick={(event) => { if (event.target === event.currentTarget) setLoginOpen(false); }}>
+        <SplitLoginCard panelLabel="CLIENT PORTAL" showGoogle destination={loginDestination} onClose={() => setLoginOpen(false)} className="my-auto" />
+      </div>}
     </div>
   );
 }

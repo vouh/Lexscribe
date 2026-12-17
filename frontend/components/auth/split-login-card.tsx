@@ -1,45 +1,46 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { Eye, EyeOff, Scale, X } from "lucide-react";
+import { Eye, EyeOff, Scale, ShieldCheck, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { getGoogleAuthorizationUrl, getPublicAuthSession, requestPasswordReset, startPublicSignIn, verifySignInMfa } from "@/lib/api/client";
 
-type Mode = "signin" | "forgot" | "sent";
+type Mode = "signin" | "mfa" | "forgot" | "sent";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 type SplitLoginCardProps = {
-  /** Subtitle under the logo on the dark left panel, e.g. "STAFF LOGIN" or "CLIENT PORTAL". */
+  /** Subtitle under the logo on the dark left panel. */
   panelLabel?: string;
-  /** Show the "Continue with Google" button (used on the public site modal). */
+  /** Show client Google sign-in. */
   showGoogle?: boolean;
   /** Optional close handler when rendered inside a modal overlay. */
   onClose?: () => void;
-  /** Called with the entered email when the user signs in (accepts any credentials for now). */
-  onSuccess: (email: string) => void;
-  /**
-   * Sends the password reset email. Defaults to a demo delay until the backend endpoint exists.
-   * TODO(auth): POST to the backend forgot-password endpoint (Cognito/Auth0 or Resend via Dev 2).
-   */
-  onForgotPassword?: (email: string) => Promise<void>;
+  /** Client destination after the server confirms the session. */
+  destination?: string;
   className?: string;
 };
 
-const demoSendResetEmail = () => new Promise<void>((resolve) => setTimeout(resolve, 800));
-
 export function SplitLoginCard({
-  panelLabel = "STAFF LOGIN",
+  panelLabel = "CLIENT PORTAL",
   showGoogle = false,
   onClose,
-  onSuccess,
-  onForgotPassword = demoSendResetEmail,
+  destination = "/client",
   className,
 }: SplitLoginCardProps) {
+  const router = useRouter();
+  const demoAuth = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_DEMO_AUTH === "true";
   const [mode, setMode] = useState<Mode>("signin");
 
   // Sign-in form
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [challengeId, setChallengeId] = useState("");
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
   // Reset-password form
@@ -59,10 +60,57 @@ export function SplitLoginCard({
     setMode("signin");
   };
 
-  const handleSignIn = (e: FormEvent) => {
+  const handleSignIn = async (e: FormEvent) => {
     e.preventDefault();
-    const resolved = email.trim() || "admin@lexscribe.com";
-    onSuccess(resolved);
+    setError("");
+    if (demoAuth) {
+      router.replace(destination.startsWith("/client") ? destination : "/client");
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await startPublicSignIn(email.trim(), password, "client");
+      if (!result.challenge_id?.trim()) throw new Error("The sign-in service did not start an MFA challenge.");
+      setChallengeId(result.challenge_id);
+      setMode("mfa");
+    } catch {
+      setError("We could not verify those details. Check your email and password, then try again.");
+    } finally {
+      setBusy(false);
+      setPassword("");
+    }
+  };
+
+  const handleMfa = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const result = await verifySignInMfa(challengeId, code, "client");
+      if (result.role !== "client") throw new Error("This account does not have client access.");
+      const session = await getPublicAuthSession();
+      if (session.role !== "client") throw new Error("The client session was not confirmed.");
+      router.replace(destination.startsWith("/client") ? destination : "/client");
+    } catch {
+      setError("We could not verify that code. Request a new code or try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogle = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await getGoogleAuthorizationUrl();
+      const target = new URL(result.authorization_url, window.location.origin);
+      if (target.protocol !== "https:" && target.origin !== window.location.origin) throw new Error("Invalid OAuth URL");
+      if (target.protocol !== "https:" && window.location.protocol !== "http:") throw new Error("Invalid OAuth URL");
+      window.location.assign(target.href);
+    } catch {
+      setError("Google sign-in is not available right now. Please use your email and password.");
+      setBusy(false);
+    }
   };
 
   const handleReset = async (e: FormEvent) => {
@@ -75,7 +123,7 @@ export function SplitLoginCard({
     setResetError(null);
     setSending(true);
     try {
-      await onForgotPassword(address);
+      await requestPasswordReset(address);
       setSentTo(address);
       setMode("sent");
     } catch {
@@ -85,7 +133,7 @@ export function SplitLoginCard({
     }
   };
 
-  const heading = mode === "signin" ? "Sign in" : mode === "forgot" ? "Reset password" : "Check your email";
+  const heading = mode === "signin" ? "Sign in" : mode === "mfa" ? "Verify your sign in" : mode === "forgot" ? "Reset password" : "Check your email";
 
   return (
     <div
@@ -140,6 +188,8 @@ export function SplitLoginCard({
               <input
                 id="login-email"
                 type="email"
+                required
+                autoComplete="username"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@lexscribe.com"
@@ -158,9 +208,11 @@ export function SplitLoginCard({
                 <input
                   id="login-password"
                   type={showPassword ? "text" : "password"}
+                  required={!demoAuth}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter any password"
+                  placeholder={demoAuth ? "Local preview: any password" : "Enter your password"}
                   className="w-full border-b border-line bg-transparent pb-2 pr-8 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
                 />
                 <button
@@ -177,9 +229,10 @@ export function SplitLoginCard({
             <div className="pt-2 text-center">
               <button
                 type="submit"
-                className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90"
+                disabled={busy}
+                className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm transition-opacity hover:opacity-90 disabled:opacity-60"
               >
-                Sign In
+                {busy ? "Checking…" : "Sign In"}
               </button>
             </div>
 
@@ -195,8 +248,9 @@ export function SplitLoginCard({
 
                 <button
                   type="button"
-                  onClick={() => onSuccess("google-user@lexscribe.com")}
-                  className="flex w-full items-center justify-center gap-3 rounded-pill border border-line bg-surface px-5 py-2.5 text-xs font-semibold text-navy shadow-sm transition-colors hover:bg-cream"
+                  onClick={handleGoogle}
+                  disabled={busy}
+                  className="flex w-full items-center justify-center gap-3 rounded-pill border border-line bg-surface px-5 py-2.5 text-xs font-semibold text-navy shadow-sm transition-colors hover:bg-cream disabled:opacity-60"
                 >
                   <svg className="size-4" viewBox="0 0 24 24" aria-hidden>
                     <path
@@ -230,6 +284,17 @@ export function SplitLoginCard({
                 Forgot Password?
               </button>
             </p>
+          </form>
+        )}
+
+        {mode === "mfa" && (
+          <form onSubmit={handleMfa} className="mt-8 space-y-6">
+            <ShieldCheck className="size-8 text-terracotta" />
+            <p className="text-sm leading-relaxed text-muted">Enter the six-digit verification code sent to <strong className="text-navy">{email}</strong>.</p>
+            <label htmlFor="login-mfa-code" className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">Verification code</label>
+            <input id="login-mfa-code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="6-digit code" className="w-full border-b border-line bg-transparent pb-2 font-mono text-sm tracking-[0.25em] text-navy focus:border-navy focus:outline-none" />
+            <button type="submit" disabled={busy || code.length !== 6} className="inline-flex min-w-[160px] items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white shadow-sm hover:opacity-90 disabled:opacity-60">{busy ? "Verifying…" : "Verify and sign in"}</button>
+            <button type="button" onClick={() => { setMode("signin"); setCode(""); setError(""); }} className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted hover:text-navy">Back to sign in</button>
           </form>
         )}
 
@@ -319,6 +384,8 @@ export function SplitLoginCard({
             </div>
           </div>
         )}
+        {error && <p role="alert" className="mt-4 rounded-lg bg-error-tint px-3 py-2 text-xs leading-5 text-error">{error}</p>}
+        {mode === "signin" && <p className="mt-4 text-center text-xs text-muted">New to LexScribe? <Link href="/register" className="font-semibold text-navy hover:underline">Create an account</Link></p>}
       </div>
     </div>
   );
