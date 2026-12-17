@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
-import { Card, CardTitle, PageHeader } from "@/components/ui/primitives";
-import { AssignmentsTable } from "@/features/worker/assignments-table";
-import { assignments } from "@/lib/mock/worker";
+import { PageHeader } from "@/components/ui/primitives";
+import { WorkerQueue } from "@/features/worker/worker-queue";
 
 export const metadata: Metadata = { title: "Job Queue" };
 
-// TODO(api): GET /api/v1/worker/assignments — scoped to the worker's clearance and CSR eligibility.
 export default function JobQueuePage() {
   return (
     <>
@@ -14,10 +12,7 @@ export default function JobQueuePage() {
         title="Job Queue"
         description="Offers and active assignments matched to your qualifications and clearance."
       />
-      <Card>
-        <CardTitle>All Assignments</CardTitle>
-        <AssignmentsTable rows={assignments} />
-      </Card>
+      <WorkerQueue />
     </>
   );
 }

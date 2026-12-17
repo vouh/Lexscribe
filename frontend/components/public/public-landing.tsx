@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -14,7 +13,6 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react";
-import { SplitLoginCard } from "@/components/auth/split-login-card";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 
 const formats = [
@@ -69,7 +67,6 @@ const steps = [
 ];
 
 export function PublicLanding() {
-  const router = useRouter();
   const [loginOpen, setLoginOpen] = useState(false);
 
   return (
@@ -287,13 +284,12 @@ export function PublicLanding() {
             <button type="button" onClick={() => setLoginOpen(true)} className="hover:text-navy">
               Client Login
             </button>
-            <Link href="/worker" className="hover:text-navy">Worker Portal</Link>
-            <Link href="/admin" className="hover:text-navy">Admin Login</Link>
+            <Link href="/staff-login" className="hover:text-navy">Staff Login</Link>
           </div>
         </div>
       </footer>
 
-      {/* Public Site Login Modal (with Sign in with Google) */}
+      {/* Login choices route through the real server-verified sign-in flow. */}
       {loginOpen && (
         <div
           role="dialog"
@@ -304,15 +300,14 @@ export function PublicLanding() {
             if (e.target === e.currentTarget) setLoginOpen(false);
           }}
         >
-          <SplitLoginCard
-            panelLabel="CLIENT PORTAL"
-            showGoogle
-            onClose={() => setLoginOpen(false)}
-            onSuccess={() => {
-              setLoginOpen(false);
-              router.push("/client");
-            }}
-          />
+          <section className="relative w-full max-w-md rounded-card bg-white p-7 shadow-pop sm:p-9">
+            <button type="button" aria-label="Close sign-in options" onClick={() => setLoginOpen(false)} className="absolute top-4 right-4 rounded px-2 py-1 text-muted hover:bg-cream">Close</button>
+            <p className="eyebrow">Secure access</p>
+            <h2 className="mt-2 font-display text-3xl font-bold text-navy">Sign in to LexScribe</h2>
+            <p className="mt-2 text-sm leading-6 text-muted">Continue to the right portal. Your account and MFA are verified by the identity service.</p>
+            <Link href="/login" onClick={() => setLoginOpen(false)} className="mt-6 flex min-h-11 items-center justify-center rounded-btn bg-[#2563eb] px-5 font-semibold text-white">Client sign in</Link>
+            <Link href="/staff-login" onClick={() => setLoginOpen(false)} className="mt-3 flex min-h-11 items-center justify-center rounded-btn border border-line px-5 font-semibold text-navy hover:bg-cream">Staff and admin sign in</Link>
+          </section>
         </div>
       )}
     </div>

@@ -6,6 +6,7 @@ import { LogOut, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { navByRole, roleMeta, type Role } from "./nav-config";
+import { SignOutButton } from "./sign-out-button";
 
 type SidebarProps = {
   role: Role;
@@ -113,18 +114,9 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
           <UserRound className="size-5 shrink-0" strokeWidth={1.8} />
           <span className={cn(collapsed && "lg:hidden")}>My Profile</span>
         </Link>
-        {/* TODO(auth): replace with the real sign-out action once Cognito/Auth0 is wired. */}
-        <Link
-          href="/"
-          title="Sign Out"
-          onClick={() => {
-            try {
-              sessionStorage.removeItem("lexscribe-admin-session");
-            } catch {
-              // ignore
-            }
-            onNavigate();
-          }}
+        <SignOutButton
+          role={role}
+          onNavigate={onNavigate}
           className={cn(
             "flex items-center gap-2.5 rounded-btn px-3 py-2 text-[13px] font-semibold text-coral hover:bg-white/5",
             collapsed && "lg:justify-center lg:px-0",
@@ -132,7 +124,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
         >
           <LogOut className="size-5 shrink-0" strokeWidth={1.8} />
           <span className={cn(collapsed && "lg:hidden")}>Sign Out</span>
-        </Link>
+        </SignOutButton>
       </div>
     </aside>
   );

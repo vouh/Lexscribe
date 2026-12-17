@@ -35,6 +35,23 @@ export function requestQuoteEstimate(input: QuoteEstimateRequest) {
   return api<QuoteEstimateResponse>("/public/quotes/estimate", {
     method: "POST",
     body: JSON.stringify(input),
+  }).then((result) => {
+    if (
+      !result ||
+      typeof result.quote_id !== "string" ||
+      !result.quote_id.trim() ||
+      !Number.isSafeInteger(result.total_amount_minor) ||
+      result.total_amount_minor < 0 ||
+      typeof result.currency !== "string" ||
+      !/^[A-Z]{3}$/.test(result.currency) ||
+      typeof result.delivery_estimate !== "string" ||
+      !result.delivery_estimate.trim() ||
+      typeof result.expires_at !== "string" ||
+      Number.isNaN(Date.parse(result.expires_at))
+    ) {
+      throw new ApiError(502, "The estimate service returned an invalid response.");
+    }
+    return result;
   });
 }
 
@@ -51,6 +68,11 @@ export function submitPublicEnquiry(input: PublicEnquiryRequest) {
   return api<{ enquiry_id: string; status: "received" }>("/public/enquiries", {
     method: "POST",
     body: JSON.stringify(input),
+  }).then((result) => {
+    if (result?.status !== "received" || typeof result.enquiry_id !== "string" || !result.enquiry_id.trim()) {
+      throw new ApiError(502, "The enquiry service did not confirm receipt.");
+    }
+    return result;
   });
 }
 
@@ -86,6 +108,22 @@ export function completePasswordReset(token: string, newPassword: string) {
 }
 
 export type AppRole = "client" | "worker" | "admin";
+
+export type PublicAuthSession = {
+  authenticated: true;
+  role: AppRole;
+  display_name: string;
+  email: string;
+};
+
+/** The API validates the HttpOnly session cookie; no browser-stored bearer token is used. */
+export function getPublicAuthSession() {
+  return api<PublicAuthSession>("/public/auth/session");
+}
+
+export function signOutPublicSession() {
+  return api<{ signed_out: true }>("/public/auth/sign-out", { method: "POST", body: JSON.stringify({}) });
+}
 
 export function startPublicSignIn(email: string, password: string, portal: "client" | "staff") {
   return api<{ challenge_id: string }>("/public/auth/sign-in", {

@@ -1,151 +1,132 @@
 "use client";
 
-/**
- * Transcript editor workspace — Owner: Dev 2 (Kibiru).
- *
- * Layout scaffold only. Planned build-out (Charter §3.2):
- *  - Replace the segment list with a Tiptap/ProseMirror editor (speaker-turn blocks, timestamps)
- *  - Wire the <audio> element to R2 presigned URLs and sync segment seek by start_ms
- *  - Autosave → PATCH /api/v1/worker/segments/{id}; inline {{SENS:*}} tags → tag harvester
- */
-
-import { useState } from "react";
-import { Pause, Play, Rewind, FastForward, Save, Send, ShieldAlert } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoaderCircle, Save, Send, ShieldAlert } from "lucide-react";
 import { Badge, Card, CardTitle } from "@/components/ui/primitives";
-import { cn } from "@/lib/utils";
+import { addWorkerSensitiveTag, getWorkerWorkspace, saveWorkerSegment, submitWorkerJobToQa, type WorkerSegment, type WorkerWorkspace } from "@/lib/api/worker";
+import { ApiError } from "@/lib/api/client";
 
-const CONFIDENCE_THRESHOLD = 0.85; // segments below this are flagged for human review
+type TextSelection = { segmentId: string; start: number; end: number } | null;
+type LocalTag = { id: string; segmentId: string; start: number; end: number; tagType: string };
 
-const demoSegments = [
-  { id: 1, start: "00:00:04", speaker: "THE COURT", text: "We're on the record in cause number 2026-CV-0412.", confidence: 0.97 },
-  { id: 2, start: "00:00:11", speaker: "MR. OTIENO", text: "Your Honor, counsel for the plaintiff is present.", confidence: 0.93 },
-  { id: 3, start: "00:00:17", speaker: "MS. WANJIKU", text: "And for the defense, Your Honor — Faith Achieng'.", confidence: 0.71 },
-  { id: 4, start: "00:00:24", speaker: "THE COURT", text: "Witness, please state your date of birth for the record.", confidence: 0.95 },
-  { id: 5, start: "00:00:29", speaker: "WITNESS", text: "{{SENS:DOB}} March fourth, nineteen eighty-two.", confidence: 0.62 },
-];
+export function EditorWorkspace({ assignmentId }: { assignmentId: string }) {
+  const [workspace, setWorkspace] = useState<WorkerWorkspace | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [dirtyIds, setDirtyIds] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busySegment, setBusySegment] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [activeTime, setActiveTime] = useState(0);
+  const [selection, setSelection] = useState<TextSelection>(null);
+  const [tagType, setTagType] = useState("");
+  const [tags, setTags] = useState<LocalTag[]>([]);
+  const audioRef = useRef<HTMLAudioElement>(null);
 
-const shortcuts = [
-  ["Esc", "Play / pause"],
-  ["F7", "Rewind 3s"],
-  ["F8", "Forward 3s"],
-  ["Ctrl + ↑ / ↓", "Playback speed"],
-  ["Ctrl + Shift + S", "Insert sensitive tag"],
-];
+  useEffect(() => {
+    let active = true;
+    getWorkerWorkspace(assignmentId).then((result) => {
+      const mediaUrl = new URL(result.audio_url, window.location.origin);
+      if (mediaUrl.protocol !== "https:" && mediaUrl.origin !== window.location.origin) throw new Error("The audio service returned an insecure playback link.");
+      if (active) {
+        setWorkspace(result);
+        setDrafts(Object.fromEntries(result.segments.map((segment) => [segment.segment_id, segment.text])));
+        setTagType(result.sensitive_tag_types[0] ?? "");
+      }
+    }).catch((cause) => { if (active) setError(cause instanceof ApiError && cause.status === 404 ? "This workspace service is not connected yet." : cause instanceof Error ? cause.message : "The transcript workspace could not be loaded."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [assignmentId]);
 
-export function EditorWorkspace() {
-  const [playing, setPlaying] = useState(false);
-  const [speed, setSpeed] = useState(1);
+  const activeSegmentId = useMemo(() => {
+    const timeMs = activeTime * 1000;
+    return workspace?.segments.find((segment) => timeMs >= segment.start_ms && timeMs <= segment.end_ms)?.segment_id ?? "";
+  }, [activeTime, workspace]);
 
-  return (
-    <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
-      <div className="space-y-6">
-        <Card className="flex flex-wrap items-center gap-4">
-          <button
-            type="button"
-            onClick={() => setPlaying((p) => !p)}
-            aria-label={playing ? "Pause" : "Play"}
-            className="grid size-12 place-items-center rounded-pill bg-coral text-white hover:opacity-90"
-          >
-            {playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
-          </button>
-          <button type="button" aria-label="Rewind 3 seconds" className="text-navy hover:text-violet">
-            <Rewind className="size-5" />
-          </button>
-          <button type="button" aria-label="Forward 3 seconds" className="text-navy hover:text-violet">
-            <FastForward className="size-5" />
-          </button>
-          <div className="h-2 min-w-40 flex-1 rounded-pill bg-line-neutral">
-            <div className="h-full w-1/4 rounded-pill bg-amber" />
-          </div>
-          <span className="font-mono text-sm text-navy">00:15:32 / 01:02:00</span>
-          <select
-            aria-label="Playback speed"
-            value={speed}
-            onChange={(e) => setSpeed(Number(e.target.value))}
-            className="rounded-btn border border-line bg-surface px-2 py-1.5 text-sm text-navy"
-          >
-            {[0.5, 0.75, 1, 1.25, 1.5, 2].map((s) => (
-              <option key={s} value={s}>
-                {s}×
-              </option>
-            ))}
-          </select>
-        </Card>
+  const saveSegment = useCallback(async (segment: WorkerSegment) => {
+    const text = drafts[segment.segment_id] ?? segment.text;
+    setBusySegment(segment.segment_id); setError(""); setNotice("");
+    try {
+      const result = await saveWorkerSegment(workspace!.job_id, segment, text);
+      setWorkspace((current) => current ? { ...current, segments: current.segments.map((item) => item.segment_id === segment.segment_id ? result.segment : item) } : current);
+      setDrafts((current) => ({ ...current, [segment.segment_id]: result.segment.text }));
+      setDirtyIds((current) => current.filter((id) => id !== segment.segment_id));
+      setNotice(`Saved ${segment.speaker_label} at ${formatTime(segment.start_ms)}.`);
+      return true;
+    } catch (cause) {
+      setError(cause instanceof ApiError && cause.status === 409 ? "This segment changed elsewhere. Reload the workspace before saving again." : "The segment could not be saved.");
+      return false;
+    } finally { setBusySegment(""); }
+  }, [drafts, workspace]);
 
-        <Card>
-          <CardTitle
-            action={
-              <div className="flex gap-2">
-                <button className="inline-flex items-center gap-2 rounded-btn border border-line px-3 py-2 text-sm font-semibold text-navy hover:bg-cream">
-                  <Save className="size-4" /> Saved
-                </button>
-                <button className="inline-flex items-center gap-2 rounded-btn bg-amber px-3 py-2 text-sm font-semibold text-on-accent hover:bg-amber-hover">
-                  <Send className="size-4" /> Submit to QA
-                </button>
-              </div>
-            }
-          >
-            AI Draft — LS-2026-1047
-          </CardTitle>
-          <p className="mb-4 text-sm text-muted">
-            Segments below {CONFIDENCE_THRESHOLD * 100}% confidence are highlighted. AI drafts are never final. You verify
-            every line against the audio.
-          </p>
-          <ol className="divide-y divide-line-neutral">
-            {demoSegments.map((s) => {
-              const low = s.confidence < CONFIDENCE_THRESHOLD;
-              return (
-                <li key={s.id} className={cn("grid grid-cols-[80px_120px_1fr] gap-3 py-3 text-[15px]", low && "bg-warning-tint/60")}>
-                  <button className="pl-2 text-left font-mono text-xs text-violet hover:underline">{s.start}</button>
-                  <span className="font-semibold text-navy">{s.speaker}:</span>
-                  <span className="text-navy-soft">
-                    {s.text.split(/(\{\{SENS:[A-Z]+\}\})/).map((part, i) =>
-                      part.startsWith("{{SENS") ? (
-                        <span key={i} className="mr-1 inline-flex items-center gap-1 rounded-md bg-error-tint px-1.5 text-xs font-semibold text-error">
-                          <ShieldAlert className="size-3" />
-                          {part.slice(7, -2)}
-                        </span>
-                      ) : (
-                        part
-                      ),
-                    )}
-                    {low && <span className="ml-2 text-xs font-semibold text-warning-ink">{Math.round(s.confidence * 100)}%</span>}
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-        </Card>
-      </div>
+  async function addTag() {
+    if (!workspace || !selection || !tagType) return;
+    setError(""); setNotice("");
+    try {
+      const result = await addWorkerSensitiveTag(workspace.job_id, selection.segmentId, { start_offset: selection.start, end_offset: selection.end, tag_type: tagType });
+      setTags((current) => [...current, { id: result.tag_id, segmentId: selection.segmentId, start: selection.start, end: selection.end, tagType }]);
+      setNotice(`Sensitive tag ${tagType} saved. The transcript text was not changed.`);
+      setSelection(null);
+    } catch { setError("The sensitive-data tag could not be saved."); }
+  }
 
-      <div className="space-y-6">
-        <Card>
-          <CardTitle>Order Details</CardTitle>
-          <dl className="grid grid-cols-2 gap-y-2 text-sm">
-            <dt className="text-muted">Format</dt>
-            <dd className="text-navy">Texas UFM</dd>
-            <dt className="text-muted">Verbatim</dt>
-            <dd className="text-navy">True verbatim</dd>
-            <dt className="text-muted">Certified</dt>
-            <dd className="text-navy">Yes</dd>
-            <dt className="text-muted">Sensitive</dt>
-            <dd>
-              <Badge tone="error">Contains PII</Badge>
-            </dd>
-          </dl>
-        </Card>
-        <Card id="shortcuts">
-          <CardTitle>Shortcuts</CardTitle>
-          <ul className="space-y-2 text-sm">
-            {shortcuts.map(([k, v]) => (
-              <li key={k} className="flex justify-between gap-2">
-                <kbd className="rounded-md bg-cream px-2 py-0.5 font-mono text-xs text-navy">{k}</kbd>
-                <span className="text-navy-soft">{v}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      </div>
+  async function submitToQa() {
+    if (!workspace) return;
+    const dirty = workspace.segments.filter((segment) => dirtyIds.includes(segment.segment_id));
+    setSubmitting(true); setError(""); setNotice("");
+    for (const segment of dirty) {
+      const saved = await saveSegment(segment);
+      if (!saved) { setSubmitting(false); return; }
+    }
+    try {
+      const result = await submitWorkerJobToQa(workspace.job_id);
+      setNotice(`Submitted to QA. Current status: ${result.status}.`);
+    } catch { setError("The work could not be submitted to QA. Check that all required segments are complete."); }
+    finally { setSubmitting(false); }
+  }
+
+  async function saveAllSegments() {
+    if (!workspace) return;
+    setError("");
+    const dirty = workspace.segments.filter((segment) => dirtyIds.includes(segment.segment_id));
+    for (const segment of dirty) {
+      const saved = await saveSegment(segment);
+      if (!saved) return;
+    }
+  }
+
+  if (loading) return <Card><p className="flex items-center justify-center gap-2 py-12 text-sm text-muted"><LoaderCircle className="size-4 animate-spin" />Loading assigned transcript…</p></Card>;
+  if (!workspace) return <Card><p role="alert" className="rounded-lg border border-warning/30 bg-warning-tint p-4 text-sm text-warning-ink">{error || "Choose an assignment from your queue to open the editor."}</p></Card>;
+
+  const dirtyCount = dirtyIds.length;
+  return <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
+    <div className="space-y-6">
+      <Card><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="eyebrow">Recording</p><p className="mt-1 text-sm font-semibold text-navy">{workspace.assignment.order_id} · {workspace.assignment.matter_name}</p></div><span className="font-mono text-xs text-muted">{formatTime(activeTime * 1000)}</span></div><audio ref={audioRef} controls preload="metadata" src={workspace.audio_url} onTimeUpdate={(event) => setActiveTime(event.currentTarget.currentTime)} onError={() => setError("Audio playback failed. Refresh this workspace to request a new secure playback link.")} className="mt-4 w-full" /></Card>
+      <Card><CardTitle action={<div className="flex flex-wrap gap-2"><button type="button" disabled={busySegment !== "" || dirtyCount === 0} onClick={() => void saveAllSegments()} className="inline-flex items-center gap-2 rounded-btn border border-line px-3 py-2 text-xs font-semibold text-navy disabled:opacity-50"><Save className="size-4" />{busySegment ? "Saving…" : dirtyCount ? `Save changes (${dirtyCount})` : "Saved"}</button><button type="button" disabled={submitting || busySegment !== "" || dirtyCount > 0} onClick={() => void submitToQa()} className="inline-flex items-center gap-2 rounded-btn bg-amber px-3 py-2 text-xs font-semibold text-on-accent disabled:opacity-50"><Send className="size-4" />{submitting ? "Submitting…" : "Submit to QA"}</button></div>}>Transcript editor</CardTitle>
+        <p className="mb-4 text-sm leading-6 text-muted">Verify every segment against the recording. Low-confidence lines are highlighted. Edits save to the server with a version check.</p>
+        {error && <p role="alert" className="mb-3 rounded-lg border border-error/30 bg-error-tint px-4 py-3 text-sm text-error">{error}</p>}{notice && <p role="status" className="mb-3 rounded-lg border border-green/30 bg-success-tint px-4 py-3 text-sm text-navy-soft">{notice}</p>}
+        <ol className="divide-y divide-line-neutral">{workspace.segments.map((segment) => {
+          const text = drafts[segment.segment_id] ?? segment.text;
+          const lowConfidence = segment.confidence !== null && segment.confidence < 0.85;
+          const segmentTags = tags.filter((tag) => tag.segmentId === segment.segment_id);
+          return <li key={segment.segment_id} className={`grid gap-3 py-4 md:grid-cols-[88px_130px_1fr] ${activeSegmentId === segment.segment_id ? "rounded-lg bg-info-tint/50 px-2" : lowConfidence ? "bg-warning-tint/40" : ""}`}>
+            <button type="button" onClick={() => { if (audioRef.current) audioRef.current.currentTime = segment.start_ms / 1000; }} className="text-left font-mono text-xs text-violet hover:underline">{formatTime(segment.start_ms)}</button>
+            <select aria-label={`Speaker for segment ${segment.segment_id}`} value={segment.speaker_id ?? ""} onChange={(event) => { const value = event.target.value || null; setWorkspace((current) => current ? { ...current, segments: current.segments.map((item) => item.segment_id === segment.segment_id ? { ...item, speaker_id: value, speaker_label: current.speakers.find((speaker) => speaker.speaker_id === value)?.label ?? item.speaker_label } : item) } : current); setDirtyIds((current) => current.includes(segment.segment_id) ? current : [...current, segment.segment_id]); }} className="h-9 rounded-btn border border-line bg-white px-2 text-xs font-semibold text-navy"><option value="">{segment.speaker_label}</option>{workspace.speakers.map((speaker) => <option key={speaker.speaker_id} value={speaker.speaker_id}>{speaker.label}</option>)}</select>
+            <div><textarea aria-label={`Transcript segment ${segment.segment_id}`} value={text} rows={Math.max(2, Math.ceil(text.length / 90))} onChange={(event) => { setDrafts((current) => ({ ...current, [segment.segment_id]: event.target.value })); setDirtyIds((current) => current.includes(segment.segment_id) ? current : [...current, segment.segment_id]); }} onSelect={(event) => { const target = event.currentTarget; setSelection(target.selectionStart < target.selectionEnd ? { segmentId: segment.segment_id, start: target.selectionStart, end: target.selectionEnd } : null); }} className={`w-full resize-y rounded-lg border bg-white p-3 text-sm leading-6 text-navy-soft outline-none focus:border-[#2563eb] focus:ring-2 focus:ring-[#bfdbfe] ${lowConfidence ? "border-warning/50" : "border-line"}`} />{lowConfidence && <span className="mt-1 text-xs font-semibold text-warning-ink">Low confidence · {Math.round(segment.confidence! * 100)}%</span>}{segmentTags.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{segmentTags.map((tag) => <Badge key={tag.id} tone="error">{tag.tagType} · chars {tag.start}–{tag.end}</Badge>)}</div>}</div>
+          </li>;
+        })}</ol>
+        {workspace.segments.length === 0 && <p className="py-8 text-center text-sm text-muted">This assignment has no transcript segments yet.</p>}
+      </Card>
     </div>
-  );
+    <aside className="space-y-6"><Card><CardTitle>Order details</CardTitle><dl className="grid grid-cols-2 gap-y-2 text-sm"><dt className="text-muted">Format</dt><dd className="text-navy">{workspace.transcript_type}</dd><dt className="text-muted">Verbatim</dt><dd className="text-navy">{workspace.verbatim_style}</dd><dt className="text-muted">Certified</dt><dd className="text-navy">{workspace.certified ? "Yes" : "No"}</dd><dt className="text-muted">Due</dt><dd className="text-navy">{new Date(workspace.assignment.due_at).toLocaleString()}</dd></dl></Card>
+      <Card><CardTitle>Sensitive data tagging</CardTitle><p className="mb-3 text-xs leading-5 text-muted">Select text in a saved segment, choose a tag type, then save its offsets. The selected text is not sent with the tag request.</p><select value={tagType} onChange={(event) => setTagType(event.target.value)} className="h-10 w-full rounded-btn border border-line bg-white px-3 text-sm" aria-label="Sensitive tag type"><option value="">Choose tag type</option>{workspace.sensitive_tag_types.map((type) => <option key={type} value={type}>{type}</option>)}</select><button type="button" disabled={!selection || !tagType || dirtyIds.includes(selection?.segmentId ?? "")} onClick={() => void addTag()} className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-btn border border-line px-3 py-2 text-sm font-semibold text-navy disabled:opacity-50"><ShieldAlert className="size-4" />{selection && dirtyIds.includes(selection.segmentId) ? "Save segment before tagging" : "Tag selected text"}</button>{selection && <p className="mt-2 text-xs text-muted">Selection: characters {selection.start}–{selection.end}</p>}</Card>
+      <Card><CardTitle>Case glossary</CardTitle>{workspace.glossary.length === 0 ? <p className="text-sm text-muted">No approved matter terms were returned.</p> : <ul className="space-y-3">{workspace.glossary.map((term) => <li key={term.term_id}><p className="text-sm font-semibold text-navy">{term.term}</p>{term.definition && <p className="mt-1 text-xs leading-5 text-muted">{term.definition}</p>}</li>)}</ul>}</Card>
+    </aside>
+  </div>;
+}
+
+function formatTime(milliseconds: number) {
+  const total = Math.max(0, Math.floor(milliseconds / 1000));
+  return `${String(Math.floor(total / 3600)).padStart(2, "0")}:${String(Math.floor(total / 60) % 60).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }

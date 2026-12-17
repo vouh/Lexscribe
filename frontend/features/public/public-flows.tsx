@@ -8,6 +8,7 @@ import {
   ApiError,
   completePasswordReset,
   getGoogleAuthorizationUrl,
+  getPublicAuthSession,
   registerPublicClient,
   requestPasswordReset,
   resendPublicVerification,
@@ -203,6 +204,7 @@ export function ClientRegistrationForm() {
 
 export function PublicSignInForm({ audience = "client" }: { audience?: "client" | "staff" }) {
   const router = useRouter();
+  const demoAuth = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_DEMO_AUTH === "true";
   const [mode, setMode] = useState<"sign-in" | "mfa" | "forgot" | "reset-sent">("sign-in");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -213,24 +215,45 @@ export function PublicSignInForm({ audience = "client" }: { audience?: "client" 
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(""); setBusy(true);
+    if (demoAuth) {
+      const next = new URLSearchParams(window.location.search).get("next");
+      const safeNext = next?.startsWith("/") && !next.startsWith("//") ? next : null;
+      const demoHome = audience === "client" ? "/client" : safeNext?.startsWith("/worker") ? "/worker" : "/admin";
+      router.replace(safeNext && (safeNext.startsWith("/client") || safeNext.startsWith("/worker") || safeNext.startsWith("/admin")) ? safeNext : demoHome);
+      return;
+    }
     try {
       const result = await startPublicSignIn(email.trim(), password, audience);
+      if (!result.challenge_id?.trim()) throw new Error("The sign-in service did not start an MFA challenge.");
       setChallengeId(result.challenge_id);
       setMode("mfa");
     } catch (cause) {
       setError(publicApiError(cause, "Sign-in is not connected yet. No session was created."));
-    } finally { setBusy(false); }
+    } finally { setBusy(false); setPassword(""); }
   }
 
   async function verifyMfa(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(""); setBusy(true);
     try {
       const result = await verifySignInMfa(challengeId, code, audience);
+      if (!["client", "worker", "admin"].includes(result.role)) {
+        throw new Error("The sign-in service returned an invalid role.");
+      }
       if (audience === "staff" && result.role === "client") {
         setError("This account does not have staff access. Use the client sign-in page.");
         return;
       }
-      router.replace(roleHome(result.role));
+      if (audience === "client" && result.role !== "client") {
+        setError("This account does not have client access. Use the staff sign-in page.");
+        return;
+      }
+      const session = await getPublicAuthSession();
+      if (session.role !== result.role) throw new Error("The signed-in session role did not match the verified account.");
+      const next = new URLSearchParams(window.location.search).get("next");
+      const safeNext = next?.startsWith("/") && !next.startsWith("//") ? next : null;
+      const targetMatchesRole = result.role === "client" ? safeNext?.startsWith("/client")
+        : result.role === "worker" ? safeNext?.startsWith("/worker") : safeNext?.startsWith("/admin");
+      router.replace(targetMatchesRole && safeNext ? safeNext : roleHome(result.role));
     } catch (cause) {
       setError(publicApiError(cause, "MFA verification is not connected yet. You are not signed in."));
     } finally { setBusy(false); }
@@ -252,6 +275,7 @@ export function PublicSignInForm({ audience = "client" }: { audience?: "client" 
       const result = await getGoogleAuthorizationUrl();
       const target = new URL(result.authorization_url, window.location.origin);
       if (target.protocol !== "https:" && target.origin !== window.location.origin) throw new Error("The Google sign-in link is not secure.");
+      if (target.protocol !== "https:" && window.location.protocol !== "http:") throw new Error("The Google sign-in link is not secure.");
       window.location.assign(target.href);
     } catch (cause) {
       setError(publicApiError(cause, "Google sign-in is not configured yet."));
@@ -262,7 +286,7 @@ export function PublicSignInForm({ audience = "client" }: { audience?: "client" 
   const title = audience === "staff" ? "Staff and Admin sign in" : "Client sign in";
   return <section className="mx-auto max-w-2xl px-6 py-12 lg:px-10"><div className="rounded-card border border-line bg-white p-5 sm:p-8">
     {mode === "sign-in" && <><p className="eyebrow">Secure access</p><h1 className="mt-2 font-display text-3xl font-bold text-navy">{title}</h1><p className="mt-2 text-sm leading-6 text-muted">Continue with your account. The service verifies your role and sends a second factor before creating a session.</p>
-      <form onSubmit={signIn} className="mt-6 space-y-5"><Field label="Work email"><input required type="email" autoComplete="username" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} /></Field><Field label="Password"><input required type="password" autoComplete="current-password" maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} className={inputClass} /></Field><button type="submit" disabled={busy} className={buttonClass}>{busy && <LoaderCircle className="size-4 animate-spin" />}{busy ? "Checking…" : "Continue with email"}</button></form>
+      <form onSubmit={signIn} className="mt-6 space-y-5"><Field label="Work email"><input required type="email" autoComplete="username" maxLength={254} value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} /></Field><Field label="Password"><input required={!demoAuth} type="password" autoComplete="current-password" maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} className={inputClass} />{demoAuth && <span className="mt-1 block text-xs font-normal text-muted">Local preview: any password works.</span>}</Field><button type="submit" disabled={busy} className={buttonClass}>{busy && <LoaderCircle className="size-4 animate-spin" />}{busy ? "Checking…" : "Continue with email"}</button></form>
       {audience === "client" && <button type="button" disabled={busy} onClick={googleSignIn} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-btn border border-line px-4 py-2.5 text-sm font-semibold text-navy hover:bg-cream disabled:opacity-50"><GoogleMark /> Continue with Google</button>}
       <button type="button" onClick={() => { setMode("forgot"); setError(""); }} className="mt-5 text-sm font-semibold text-[#2563eb] hover:underline">Forgot password?</button>
     </>}

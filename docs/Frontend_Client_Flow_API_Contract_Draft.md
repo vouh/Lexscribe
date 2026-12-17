@@ -6,6 +6,8 @@
 
 Carry one client order from estimate through secure upload, payment, status tracking, and approved delivery. The browser displays backend state and amounts; it never calculates authoritative prices, payment status, or order transitions.
 
+For local UI review only, set `NEXT_PUBLIC_DEMO_AUTH=true` while running `next dev`. It bypasses the frontend route guard and uses a preview-only admin identity; the flag is ignored outside development and grants no backend access. Unset it to verify real session behavior.
+
 ## Proposed endpoints
 
 | Endpoint | Purpose | Expected result |
@@ -17,6 +19,8 @@ Carry one client order from estimate through secure upload, payment, status trac
 | `POST /api/v1/public/auth/resend-verification` | Resend a registration email code | Generic accepted result, with backend rate limits |
 | `POST /api/v1/public/auth/sign-in` | Validate email and password and begin MFA | Short-lived challenge ID; no access token exposed to browser JavaScript |
 | `POST /api/v1/public/auth/verify-mfa` | Verify the MFA challenge | Server-set HttpOnly session cookie and the authenticated role for frontend routing |
+| `GET /api/v1/public/auth/session` | Validate the HttpOnly session for route guards and dashboard identity | Authenticated role, email and display name; `401` when no active session exists |
+| `POST /api/v1/public/auth/sign-out` | Revoke the current session and expire its cookie | Signed-out confirmation; safe to repeat for an expired session |
 | `POST /api/v1/public/auth/password-reset` | Start password recovery | Generic accepted result that does not reveal whether an email exists |
 | `POST /api/v1/public/auth/password-reset/complete` | Validate a single-use reset token and change password | Password-updated result; token is invalidated |
 | `GET /api/v1/public/auth/google/authorize` | Start client Google OAuth | Backend authorization URL; backend owns callback, state, and session creation |

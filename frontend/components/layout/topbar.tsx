@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Bell, Briefcase, ChevronDown, LayoutGrid, LogOut, ShieldCheck, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "./theme-toggle";
+import { SignOutButton } from "./sign-out-button";
 import { navByRole, roleMeta, type Role } from "./nav-config";
 
 const roleIcons = { admin: ShieldCheck, client: User, worker: Briefcase } as const;
@@ -109,22 +110,13 @@ export function Topbar({
           {initials}
         </div>
 
-        {/* TODO(auth): wire to the real sign-out action. */}
-        <Link
-          href="/"
-          onClick={() => {
-            try {
-              sessionStorage.removeItem("lexscribe-admin-session");
-            window.dispatchEvent(new Event("lexscribe-admin-session"));
-            } catch {
-              // ignore
-            }
-          }}
+        <SignOutButton
+          role={role}
           className="inline-flex shrink-0 items-center gap-2 rounded-pill bg-terracotta px-4 py-2.5 text-xs font-semibold uppercase tracking-[0.08em] text-white shadow-sm transition-opacity hover:opacity-90"
         >
           <LogOut className="size-3.5" />
           <span className="hidden sm:inline">Sign Out</span>
-        </Link>
+        </SignOutButton>
       </div>
     </header>
   );
