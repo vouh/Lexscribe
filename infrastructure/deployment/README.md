@@ -18,7 +18,7 @@ ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw --force enable   # if 
 git clone -b kibiru https://github.com/vouh/Lexscribe.git ~/transcribe_site
 cd ~/transcribe_site
 cp infrastructure/deployment/env.production.example .env.production
-nano .env.production        # set DOMAIN, PUBLIC_URL, CORS_ORIGINS, APP_BASE_URL, API_PUBLIC_URL, secrets
+nano .env.production        # set DOMAIN, API_DOMAIN, CORS_ORIGINS, APP_BASE_URL, API_PUBLIC_URL, secrets
 ```
 Generate secrets with `openssl rand -hex 32`.
 
@@ -58,7 +58,7 @@ docker compose -f docker-compose.prod.yml exec -T db pg_dump -U lexscribe -d lex
 ## Notes
 - `ENVIRONMENT` must stay `development` until an identity provider (`AUTH_JWKS_URL`) is configured, because
   local email+password sign-in is disabled in any other environment.
-- `PUBLIC_URL` is compiled into the frontend. After changing it, rebuild `web`.
+- `API_DOMAIN` is compiled into the frontend (`NEXT_PUBLIC_API_URL`). After changing it, rebuild `web`.
 - Demo audio is served from `backend/fixtures/audio` via `/dev/media` until R2 is configured.
 
 To add: R2 bucket config, scheduled DB/R2 backups and restore drills.
