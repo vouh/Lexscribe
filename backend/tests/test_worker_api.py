@@ -85,7 +85,8 @@ def test_autosave_keeps_correction_history_and_rejects_stale_versions(client, db
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["version"] == 2 and body["review_status"] == "corrected"
+    # A text edit sends the segment back to pending: the worker must re-verify it before submit.
+    assert body["version"] == 2 and body["review_status"] == "pending"
     history = db.scalars(select(SegmentCorrection)).all()
     assert [(h.previous_text, h.new_text) for h in history] == [("We are on the record", "We're on the record.")]
 
@@ -120,7 +121,9 @@ def test_submit_harvests_tags_and_moves_to_qa(client, db):
     w = make_worker(db)
     order = make_order(db, status=OrderStatus.DRAFT_IN_PROGRESS)
     a = make_assignment(db, w, order, status=AssignmentStatus.IN_PROGRESS)
-    segs = make_segments(db, order, [("Date of birth {{SENS:DOB}} March fourth.", 0.6), ("Thank you.", 0.99)])
+    segs = make_segments(
+        db, order, [("Date of birth {{SENS:DOB}}March fourth{{/SENS}}.", 0.6), ("Thank you.", 0.99)]
+    )
     for s in segs:
         client.patch(f"/api/v1/worker/segments/{s.id}", json={"version": 1, "verified": True}, headers=token_for(w))
 
