@@ -29,13 +29,13 @@ class ClientDelivery(BaseModel):
 
 @router.get("/deliveries", response_model=list[ClientDelivery])
 def list_deliveries(user: CurrentUser, db: DbSession) -> list[ClientDelivery]:
-    if user.role != UserRole.CLIENT:
+    # Super admins may open the client dashboard and see every delivery (oversight / testing).
+    if user.role not in (UserRole.CLIENT, UserRole.SUPER_ADMIN):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Client access only")
-    orders = db.scalars(
-        select(Order)
-        .where(Order.client_id == user.id, Order.status == OrderStatus.DELIVERED)
-        .order_by(Order.updated_at.desc().nullslast(), Order.created_at.desc())
-    ).all()
+    query = select(Order).where(Order.status == OrderStatus.DELIVERED)
+    if user.role == UserRole.CLIENT:
+        query = query.where(Order.client_id == user.id)
+    orders = db.scalars(query.order_by(Order.updated_at.desc().nullslast(), Order.created_at.desc())).all()
     deliveries = []
     for order in orders:
         speakers = {speaker.id: speaker.display_name or f"Speaker {speaker.label}" for speaker in transcripts_repo.speakers_for_order(db, order.id)}

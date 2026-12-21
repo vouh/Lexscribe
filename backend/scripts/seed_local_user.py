@@ -82,7 +82,8 @@ def main() -> None:
                 username=username,
                 role=role,
                 auth_provider_id=f"local:{email}",
-                mfa_enabled=False,
+                # Same rule as services.users: staff roles are MFA-enrolled, or admin/worker APIs refuse them.
+                mfa_enabled=role != UserRole.CLIENT,
                 status=UserStatus.ACTIVE,
                 password_hash=hash_password(args.password),
             )
@@ -95,6 +96,7 @@ def main() -> None:
             user.password_hash = hash_password(args.password)
             user.status = UserStatus.ACTIVE
             user.role = role
+            user.mfa_enabled = role != UserRole.CLIENT
             user.full_name = args.name or user.full_name
             user.username = username
             _ensure_worker_profile(db, user)
