@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     database_url: str = "postgresql+psycopg://lexscribe:lexscribe@localhost:5432/lexscribe"
     redis_url: str = "redis://localhost:6379/0"
-    cors_origins: list[str] = ["http://localhost:3000"]
+    cors_origins: list[str] = ["http://localhost:3000", "http://localhost:3001"]
 
     # Identity provider (Cognito/Auth0). With a JWKS URL, RS256 tokens are verified against it;
     # without one, HS256 tokens signed with jwt_secret are accepted (local development only).
@@ -30,7 +30,8 @@ class Settings(BaseSettings):
     r2_secret_access_key: str = ""
     presigned_url_ttl_seconds: int = 900
     # Backend public origin for local media URLs when R2 is not configured (seed demos).
-    api_public_url: str = "http://127.0.0.1:8000"
+    # Match the port you run uvicorn on (often 8001 when 8000 is taken).
+    api_public_url: str = "http://127.0.0.1:8001"
 
     # AI segments below this confidence are flagged for human review
     ai_confidence_threshold: float = 0.85

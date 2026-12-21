@@ -49,7 +49,13 @@ def list_sets(db: Session) -> list[AssessmentSetOut]:
     return [_set_out(db, s) for s in assessments_repo.all_sets(db)]
 
 
+def _validate_set(body: AssessmentSetIn) -> None:
+    if body.category == "preshift" and (not body.is_timed or body.time_limit_minutes != 15):
+        raise DomainError("Pre-shift assessments must be timed for 15 minutes", code="INVALID_PRESHIFT_ASSESSMENT")
+
+
 def create_set(db: Session, admin: User, body: AssessmentSetIn) -> AssessmentSetOut:
+    _validate_set(body)
     s = McqAssessmentSet(
         title=body.title,
         category=body.category,
@@ -70,6 +76,7 @@ def create_set(db: Session, admin: User, body: AssessmentSetIn) -> AssessmentSet
 
 
 def update_set(db: Session, set_id: uuid.UUID, body: AssessmentSetIn) -> AssessmentSetOut:
+    _validate_set(body)
     s = db.get(McqAssessmentSet, set_id)
     if not s:
         raise NotFound("Assessment not found")
@@ -241,7 +248,7 @@ def submit(db: Session, worker: User, set_id: uuid.UUID, answers: dict[str, str]
         if profile is not None:
             if s.category == "onboarding":
                 profile.onboarding_test_passed_at = now
-            if s.category in ("preshift", "onboarding"):
+            if s.category == "preshift":
                 profile.last_assessment_passed_at = now
 
     db.commit()
@@ -307,10 +314,10 @@ def patch_score(db: Session, result_id: uuid.UUID, score_pct: Decimal) -> McqRes
         profile = db.get(WorkerProfile, r.worker_id)
         if profile and r.assessment_set_id:
             s = db.get(McqAssessmentSet, r.assessment_set_id)
-            if s and s.category in ("preshift", "onboarding"):
+            if s and s.category == "preshift":
                 profile.last_assessment_passed_at = datetime.now(UTC)
-                if s.category == "onboarding":
-                    profile.onboarding_test_passed_at = datetime.now(UTC)
+            if s and s.category == "onboarding":
+                profile.onboarding_test_passed_at = datetime.now(UTC)
     db.commit()
     db.refresh(r)
     return McqResultOut(

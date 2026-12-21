@@ -22,9 +22,20 @@ class DraftSegment:
 
 
 @dataclass(frozen=True)
+class DraftWord:
+    start_ms: int | None
+    end_ms: int | None
+    speaker_label: str | None
+    text: str
+    confidence: float | None = None
+
+
+@dataclass(frozen=True)
 class DraftResult:
     model: str
     segments: list[DraftSegment]
+    words: list[DraftWord] | None = None
+    timing_estimated: bool = False
 
 
 class TranscriptionAdapter(Protocol):
@@ -77,6 +88,10 @@ def check_permitted(order: Order, model_key: str) -> None:
     # External APIs only with explicit client authorisation and a passed provider review.
     if not candidate.self_hosted and not order.external_ai_authorized:
         raise AiNotPermitted(f"{candidate.label} is an external provider and order {order.reference} only allows self-hosted models")
+
+
+def installed_keys() -> set[str]:
+    return set(_factories)
 
 
 def adapter_for(order: Order, model_key: str | None = None) -> TranscriptionAdapter:

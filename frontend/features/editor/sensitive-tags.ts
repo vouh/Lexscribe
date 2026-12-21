@@ -23,9 +23,43 @@ export const SENSITIVE_TAGS = [
 export type SensitiveCode = (typeof SENSITIVE_TAGS)[number]["code"];
 
 export const tagMarkup = (code: SensitiveCode) => `{{SENS:${code}}}`;
+export const wrapSensitiveSelection = (editor: import("@tiptap/react").Editor, code: SensitiveCode) => {
+  const { from, to } = editor.state.selection;
+  const selected = editor.state.doc.textBetween(from, to, " ");
+  const opening = tagMarkup(code);
+  editor.chain().focus().insertContent(opening + selected + "{{/SENS}}")
+    .setTextSelection(from + opening.length + selected.length).run();
+};
 
-const TAG_RE = /\{\{SENS:([A-Z_]+)\}\}/g;
+export const TAG_RE = /\{\{SENS:([A-Z_]+)\}\}/g;
 const VALID = new Set<string>(SENSITIVE_TAGS.map((t) => t.code));
+
+const LABEL_BY_CODE = Object.fromEntries(SENSITIVE_TAGS.map((t) => [t.code, t.label])) as Record<
+  string,
+  string
+>;
+
+export type FoundSensitiveTag = {
+  code: string;
+  label: string;
+  markup: string;
+  index: number;
+};
+
+/** All {{SENS:…}} markers in a string, in order. */
+export function findSensitiveTags(text: string): FoundSensitiveTag[] {
+  const found: FoundSensitiveTag[] = [];
+  for (const m of text.matchAll(TAG_RE)) {
+    const code = m[1] ?? "";
+    found.push({
+      code,
+      label: LABEL_BY_CODE[code] ?? code,
+      markup: m[0],
+      index: m.index ?? 0,
+    });
+  }
+  return found;
+}
 
 /** Highlights markers in the editor; unknown codes are shown as errors (the backend rejects them). */
 export const SensitiveTagHighlight = Extension.create({

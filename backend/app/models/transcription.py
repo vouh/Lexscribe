@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, IdMixin, TimestampMixin, enum_column
@@ -19,6 +19,9 @@ class TranscriptionJob(IdMixin, TimestampMixin, Base):
     status: Mapped[JobStatus] = mapped_column(enum_column(JobStatus), default=JobStatus.QUEUED)
     error: Mapped[str | None] = mapped_column(Text)
     processing_ms: Mapped[int | None] = mapped_column(Integer)
+    # Provider snapshot, retained independently of subsequent worker edits.
+    source_result: Mapped[dict | None] = mapped_column(JSON)
+    replaced_snapshot: Mapped[dict | None] = mapped_column(JSON)
     ai_correction_rate: Mapped[float | None] = mapped_column(Numeric(5, 4))
 
 
@@ -41,6 +44,11 @@ class TranscriptSegment(IdMixin, TimestampMixin, Base):
     end_ms: Mapped[int] = mapped_column(Integer)
     speaker_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("speakers.id"))
     text: Mapped[str] = mapped_column(Text, default="")
+    segment_type: Mapped[str] = mapped_column(String(20), default="dialogue", server_default="dialogue")
+    action_category: Mapped[str | None] = mapped_column(String(60))
+    dialogue_role: Mapped[str | None] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(20), default="manual", server_default="manual")
+    timing_estimated: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Null for manually created segments (AI OFF).
     confidence: Mapped[float | None] = mapped_column(Numeric(4, 3))
     review_status: Mapped[SegmentReviewStatus] = mapped_column(
@@ -48,6 +56,7 @@ class TranscriptSegment(IdMixin, TimestampMixin, Base):
     )
     # Uncertain speaker / unintelligible passage flagged for the reviewer (ops plan §03).
     flagged: Mapped[bool] = mapped_column(Boolean, default=False)
+    critical: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     flag_note: Mapped[str | None] = mapped_column(Text)
     # Optimistic-concurrency counter for autosave.
     version: Mapped[int] = mapped_column(Integer, default=1)

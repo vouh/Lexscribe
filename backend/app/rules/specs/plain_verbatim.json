@@ -1,1 +1,37 @@
-{"transcript_type": "plain_verbatim", "version": 0, "rules": {}}
+{
+  "transcript_type": "plain_verbatim",
+  "version": 1,
+  "label": "Plain verbatim business transcript",
+  "source": "LexScribe plain verbatim v0",
+  "verbatim_default": "true",
+  "rules": {
+    "page": {
+      "width_in": 8.5,
+      "height_in": 11,
+      "lines_per_page": 25,
+      "double_spaced": true,
+      "chars_per_line_min": 50,
+      "chars_per_line_max": 70,
+      "format_box_required": false
+    },
+    "tabs": {
+      "speaker_tab": 0
+    },
+    "speech": {
+      "q_a_markers": false,
+      "speaker_colon": true,
+      "preserve_true_verbatim": false,
+      "allow_clean_verbatim": true
+    },
+    "timestamps": {
+      "optional": true,
+      "placement": "inline_or_margin"
+    },
+    "worker_guidance": [
+      "Follow the order's true vs clean verbatim setting (shown as an instruction).",
+      "True: keep um/uh/false starts. Clean: remove fillers; keep meaning.",
+      "Speaker labels at the start of each turn.",
+      "Tag sensitive data in place when present."
+    ]
+  }
+}

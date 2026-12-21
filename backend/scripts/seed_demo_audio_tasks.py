@@ -187,6 +187,9 @@ def _ensure_worker(db, email: str, password: str) -> User:
                 )
             )
         else:
+            skills = {str(s).lower() for s in (user.worker_profile.skills or [])}
+            skills.update({"transcription", "proofreading"})
+            user.worker_profile.skills = sorted(skills)
             user.worker_profile.verification_status = VerificationStatus.VERIFIED
             user.worker_profile.clearance_level = ClearanceLevel.CONFIDENTIAL
             user.worker_profile.nda_signed_at = user.worker_profile.nda_signed_at or now

@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -37,8 +38,19 @@ class OrderSummary(_Out):
     verbatim_mode: VerbatimMode
     certification_required: bool
     timestamps_required: bool
+    proceeding_type: str | None = None
+    template_version: int = 1
+    timestamp_mode: str | None = None
+    timestamp_interval_seconds: int = 60
+    protect_identities: bool = False
+    template_options: dict | None = None
+    redaction_categories: list[str] | None = None
+    redaction_policy_approved: bool = False
     redacted_copy_required: bool
     ai_authorized: bool
+    external_ai_authorized: bool = False
+    max_ai_runs: int = 3
+    ai_runs_used: int = 0
 
 
 class AssignmentOut(_Out):
@@ -55,6 +67,28 @@ class AssignmentOut(_Out):
     estimated_pay: float
     pay_currency: str
     available_to_claim: bool
+    format_profile: dict | None = None
+
+
+class TranscriptionModelOut(BaseModel):
+    key: str
+    label: str
+    self_hosted: bool
+    installed: bool
+    permitted: bool
+    coming_soon: bool = False
+
+
+class TranscribeIn(BaseModel):
+    model_key: str = Field(min_length=3, max_length=60)
+    # When true, discard existing segments/corrections and replace with a new AI draft (worker confirms in UI).
+    overwrite: bool = False
+
+
+class TranscribeOut(BaseModel):
+    model: str
+    segments: int
+    assignment: AssignmentOut
 
 
 class DeclineIn(BaseModel):
@@ -64,6 +98,8 @@ class DeclineIn(BaseModel):
 class SubmitIn(BaseModel):
     # G2 · worker declaration: full recording played and checked
     verification_declared: bool
+    # Final package toggle: include timestamps in formatted preview/export path.
+    include_timestamps: bool = True
 
 
 class SubmitOut(BaseModel):
@@ -97,9 +133,15 @@ class SegmentOut(_Out):
     end_ms: int
     speaker_id: uuid.UUID | None
     text: str
+    segment_type: str = "dialogue"
+    action_category: str | None = None
+    dialogue_role: str | None = None
+    source: str = "manual"
+    timing_estimated: bool = False
     confidence: float | None
     review_status: SegmentReviewStatus
     flagged: bool
+    critical: bool = False
     flag_note: str | None
     version: int
 
@@ -109,6 +151,21 @@ class SegmentCreate(BaseModel):
     end_ms: int = Field(ge=0)
     speaker_id: uuid.UUID | None = None
     text: str = ""
+    segment_type: Literal["dialogue", "action"] = "dialogue"
+    action_category: str | None = Field(default=None, max_length=60)
+    dialogue_role: Literal["Q", "A", "colloquy"] | None = None
+    capture_boundary: bool = False
+
+
+class SegmentCreated(BaseModel):
+    segment: SegmentOut
+    updated: list[SegmentOut] = Field(default_factory=list)
+
+
+class SegmentSplit(BaseModel):
+    version: int
+    at_ms: int = Field(ge=0)
+    text_offset: int = Field(ge=0)
 
 
 class SegmentPatch(BaseModel):
@@ -116,9 +173,15 @@ class SegmentPatch(BaseModel):
 
     version: int
     text: str | None = None
+    segment_type: Literal["dialogue", "action"] | None = None
+    action_category: str | None = Field(default=None, max_length=60)
+    dialogue_role: Literal["Q", "A", "colloquy"] | None = None
     speaker_id: uuid.UUID | None = None
+    start_ms: int | None = Field(default=None, ge=0)
+    end_ms: int | None = Field(default=None, ge=0)
     verified: bool | None = None
     flagged: bool | None = None
+    critical: bool | None = None
     flag_note: str | None = Field(default=None, max_length=1000)
 
 
@@ -137,6 +200,9 @@ class WorkspaceOut(BaseModel):
     speakers: list[SpeakerOut]
     segments: list[SegmentOut]
     media: MediaOut
+    format_profile: dict | None = None
+    ai_runs_used: int = 0
+    max_ai_runs: int = 3
 
 
 # ---- Glossary ----

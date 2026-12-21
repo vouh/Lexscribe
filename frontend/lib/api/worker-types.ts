@@ -4,7 +4,7 @@
  */
 
 export type TranscriptType = "texas_ufm" | "federal" | "plain_verbatim";
-export type CaseType = "civil" | "criminal_appeal" | "juvenile" | "parental_rights" | "non_court";
+export type CaseType = "civil" | "criminal_appeal" | "juvenile" | "parental_rights" | "termination" | "non_court";
 export type DeliveryTier = "standard" | "expedited" | "rush" | "same_day";
 export type AssignmentRole = "transcriber" | "proofreader" | "certifier";
 export type AssignmentStatus = "offered" | "waiting_approval" | "in_progress" | "submitted_qa" | "returned" | "completed" | "declined";
@@ -13,6 +13,11 @@ export type VerificationStatus = "pending" | "verified" | "rejected";
 export type SegmentReviewStatus = "pending" | "verified" | "corrected";
 export type QaOutcome = "pass" | "rework_required" | "blocked";
 export type PayrollStatus = "pending" | "held" | "payable" | "paid" | "disputed";
+export type TemplateOptions = {
+  include_index?: boolean; include_appearances?: boolean; b3_ruled?: boolean;
+  caption?: string; font?: "courier_new" | "times_new_roman" | "arial"; margin_inches?: number;
+  stipulations?: string; recording_date?: string; parties?: string;
+};
 
 export type OrderSummary = {
   id: string;
@@ -24,8 +29,41 @@ export type OrderSummary = {
   verbatim_mode: "true" | "clean";
   certification_required: boolean;
   timestamps_required: boolean;
+  proceeding_type?: string | null;
+  template_version?: number;
+  timestamp_mode?: "off" | "periodic" | "speaker_change" | null;
+  timestamp_interval_seconds?: number;
+  protect_identities?: boolean;
+  template_options?: TemplateOptions | null;
+  redaction_categories?: string[] | null;
+  redaction_policy_approved?: boolean;
+  max_ai_runs?: number;
   redacted_copy_required: boolean;
   ai_authorized: boolean;
+  external_ai_authorized?: boolean;
+};
+
+export type TranscriptionModel = {
+  key: string;
+  label: string;
+  self_hosted: boolean;
+  installed: boolean;
+  permitted: boolean;
+  coming_soon?: boolean;
+};
+
+export type FormatProfile = {
+  transcript_type: string;
+  version: number;
+  label: string;
+  source?: string;
+  verbatim_mode: string;
+  lines_per_page: number;
+  chars_per_line_min: number;
+  chars_per_line_max: number;
+  q_a_markers: boolean;
+  guidance: string[];
+  template?: { base?: string; label: string; version?: number; catalog_version?: string; valid: boolean };
 };
 
 export type Assignment = {
@@ -42,6 +80,7 @@ export type Assignment = {
   estimated_pay: number;
   pay_currency: string;
   available_to_claim: boolean;
+  format_profile?: FormatProfile | null;
 };
 
 export type Speaker = { id: string; label: string; display_name: string | null };
@@ -53,9 +92,15 @@ export type Segment = {
   end_ms: number;
   speaker_id: string | null;
   text: string;
+  segment_type: "dialogue" | "action";
+  action_category: string | null;
+  dialogue_role: "Q" | "A" | "colloquy" | null;
+  source: string;
+  timing_estimated: boolean;
   confidence: number | null;
   review_status: SegmentReviewStatus;
   flagged: boolean;
+  critical: boolean;
   flag_note: string | null;
   version: number;
 };
@@ -63,9 +108,15 @@ export type Segment = {
 export type SegmentPatch = {
   version: number;
   text?: string;
+  segment_type?: "dialogue" | "action";
+  action_category?: string | null;
+  dialogue_role?: "Q" | "A" | "colloquy" | null;
   speaker_id?: string | null;
+  start_ms?: number;
+  end_ms?: number;
   verified?: boolean;
   flagged?: boolean;
+  critical?: boolean;
   flag_note?: string | null;
 };
 
@@ -84,6 +135,9 @@ export type Workspace = {
   speakers: Speaker[];
   segments: Segment[];
   media: Media;
+  format_profile?: FormatProfile | null;
+  ai_runs_used?: number;
+  max_ai_runs?: number;
 };
 
 export type SubmitResult = { assignment: Assignment; sensitive_index_empty: boolean; sensitive_tag_count: number };

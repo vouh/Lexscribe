@@ -1,6 +1,6 @@
 "use client";
 
-import { PageHeader, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
+import { Card, CardTitle, EmptyState } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
@@ -11,11 +11,6 @@ export default function AdminLeaderboardPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Admin Dashboard"
-        title="Leaderboard"
-        description="Named ranks — assessment 40% + QA quality index 60%."
-      />
       <Card>
         <CardTitle>Workers</CardTitle>
         {loading && !data ? (

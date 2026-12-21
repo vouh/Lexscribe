@@ -65,6 +65,9 @@ def submit_review(db: Session, reviewer: User, assignment_id: uuid.UUID, body: Q
         raise DomainError("You cannot review your own transcript", code="SELF_REVIEW")
 
     score = job_score(body.accuracy, body.formatting, body.verification, body.first_pass)
+    from app.repositories import transcripts as transcripts_repo
+    if body.approve and any(s.flagged and s.critical for s in transcripts_repo.segments_for_order(db, mine.order_id)):
+        raise Conflict("Resolve critical segment flags before approving")
     # Critical errors block release whatever the arithmetic says (ops plan §06).
     if body.critical_errors > 0:
         outcome = QaOutcome.BLOCKED
@@ -94,11 +97,9 @@ def submit_review(db: Session, reviewer: User, assignment_id: uuid.UUID, body: Q
     now = datetime.now(UTC)
     order = mine.order
     if outcome == QaOutcome.PASS:
-        orchestration.transition(order, OrderStatus.APPROVED_FOR_DELIVERY)
-        reviewed.status = AssignmentStatus.COMPLETED
-        reviewed.completed_at = now
-        mine.status = AssignmentStatus.COMPLETED
-        mine.completed_at = now
+        # Proofreading is complete; hold delivery for an admin's final sign-off.
+        mine.status = AssignmentStatus.SUBMITTED_QA
+        mine.submitted_at = now
     else:
         orchestration.transition(order, OrderStatus.REWORK_REQUIRED)
         # The proofreader's own assignment stays open to re-review the resubmission.

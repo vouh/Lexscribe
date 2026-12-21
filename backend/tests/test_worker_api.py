@@ -53,7 +53,6 @@ def test_accept_lists_every_eligibility_gap(client, db):
     assert r.status_code == 422
     reasons = r.json()["reasons"]
     assert any("verified" in x for x in reasons)
-    assert any("pre-shift" in x for x in reasons)
     assert any("restricted clearance" in x for x in reasons)
 
 

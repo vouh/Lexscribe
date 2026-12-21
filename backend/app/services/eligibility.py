@@ -41,7 +41,7 @@ def profile_blockers(profile: WorkerProfile | None, now: datetime | None = None)
     if profile.onboarding_test_passed_at is None:
         reasons.append("Pass the onboarding formatting test")
     if not assessment_current(profile, now):
-        reasons.append("Pass today's 15-minute pre-shift assessment")
+        reasons.append("Pass the current pre-shift assessment before accepting work")
     return reasons
 
 
@@ -69,7 +69,7 @@ def check(
     if role == AssignmentRole.CERTIFIER and not (profile.csr_eligible and profile.csr_number):
         reasons.append("Certification requires a verified Texas CSR")
 
-    # Separation of duties: no one reviews or certifies their own transcription (ops plan §03)
+    # Independent review is required for each order, including dual-role workers.
     if role in (AssignmentRole.PROOFREADER, AssignmentRole.CERTIFIER):
         if assignments_repo.has_transcribed(db, worker.id, order.id):
             reasons.append("You transcribed this order and cannot review it")

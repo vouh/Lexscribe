@@ -46,7 +46,7 @@ export function EarningsView() {
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="bg-skeleton text-navy">
                 <tr>
-                  {["Order", "Role", "Recorded", "Amount", "Retained", "Release", "Status"].map((h) => (
+                  {["Role", "Recorded", "Amount", "Retained", "Release", "Status"].map((h) => (
                     <th key={h} scope="col" className="px-5 py-3 font-semibold">
                       {h}
                     </th>
@@ -56,7 +56,6 @@ export function EarningsView() {
               <tbody>
                 {records.map((r) => (
                   <tr key={r.id} className="border-t border-line-neutral text-navy">
-                    <td className="px-5 py-3 font-mono text-[13px]">{r.order_reference}</td>
                     <td className="px-5 py-3 capitalize">{r.role}</td>
                     <td className="px-5 py-3">{dateFmt.format(new Date(r.created_at))}</td>
                     <td className="px-5 py-3 font-semibold">{formatCurrency(r.calculated_amount)}</td>

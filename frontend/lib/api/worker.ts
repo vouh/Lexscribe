@@ -22,6 +22,7 @@ import type {
   SegmentPatch,
   Speaker,
   SubmitResult,
+  TranscriptionModel,
   Wallet,
   WalletTx,
   WorkHistoryRow,
@@ -35,21 +36,49 @@ export const workerApi = {
   tasks: () => api<Assignment[]>("/worker/tasks"),
   task: (id: string) => api<Assignment>(`/worker/tasks/${id}`),
   claimTask: (id: string) => api<Assignment>(`/worker/tasks/${id}/claim`, { method: "POST" }),
+  transcriptionModels: (id: string) => api<TranscriptionModel[]>(`/worker/tasks/${id}/transcription-models`),
+  transcribeTask: (id: string, model_key: string, overwrite = false) =>
+    api<{ model: string; segments: number; assignment: Assignment }>(`/worker/tasks/${id}/transcribe`, {
+      method: "POST",
+      ...json({ model_key, overwrite }),
+    }),
   assignments: () => api<Assignment[]>("/worker/assignments"),
   accept: (id: string) => api<Assignment>(`/worker/assignments/${id}/accept`, { method: "POST" }),
   decline: (id: string, reason: string) =>
     api<Assignment>(`/worker/assignments/${id}/decline`, { method: "POST", ...json({ reason }) }),
-  submit: (id: string, verificationDeclared: boolean) =>
+  submit: (id: string, verificationDeclared: boolean, includeTimestamps = true) =>
     api<SubmitResult>(`/worker/assignments/${id}/submit`, {
       method: "POST",
-      ...json({ verification_declared: verificationDeclared }),
+      ...json({ verification_declared: verificationDeclared, include_timestamps: includeTimestamps }),
     }),
 
   workspace: (id: string) => api<Workspace>(`/worker/assignments/${id}/workspace`),
+  formatLint: (id: string) =>
+    api<{
+      ok: boolean;
+      lines_per_page: number;
+      page_count: number;
+      line_count: number;
+      issues: { code: string; message: string; segment_index: number | null; page: number | null; line: number | null }[];
+    }>(`/worker/assignments/${id}/format-lint`),
+  preview: (id: string, includeTimestamps = true) =>
+    api<{ html: string; page_count: number; lines_per_page: number; include_timestamps: boolean }>(
+      `/worker/assignments/${id}/preview?include_timestamps=${includeTimestamps ? "true" : "false"}`,
+    ),
+  redactionStatus: (id: string) => api<Record<string, unknown>>(`/worker/assignments/${id}/redaction`),
+  requestRedaction: (id: string) =>
+    api<Record<string, unknown>>(`/worker/assignments/${id}/redaction/request`, { method: "POST" }),
+  decideRedaction: (id: string, body: { approve: boolean; notes?: string; include_timestamps?: boolean }) =>
+    api<Record<string, unknown>>(`/worker/assignments/${id}/redaction/decide`, { method: "POST", ...json(body) }),
   saveSegment: (id: string, patch: SegmentPatch) =>
     api<Segment>(`/worker/segments/${id}`, { method: "PATCH", ...json(patch) }),
-  createSegment: (assignmentId: string, body: { start_ms: number; end_ms: number; speaker_id: string | null; text: string }) =>
-    api<Segment>(`/worker/assignments/${assignmentId}/segments`, { method: "POST", ...json(body) }),
+  // POST /delete — some local stacks answer bare DELETE with 405 Method Not Allowed.
+  deleteSegment: (id: string) =>
+    api<{ deleted: boolean }>(`/worker/segments/${id}/delete`, { method: "POST" }),
+  createSegment: (assignmentId: string, body: { start_ms: number; end_ms: number; speaker_id: string | null; text: string; segment_type?: "dialogue" | "action"; capture_boundary?: boolean }) =>
+    api<{ segment: Segment; updated: Segment[] }>(`/worker/assignments/${assignmentId}/segments`, { method: "POST", ...json(body) }),
+  splitSegment: (id: string, body: { version: number; at_ms: number; text_offset: number }) =>
+    api<{ segment: Segment; updated: Segment[] }>(`/worker/segments/${id}/split`, { method: "POST", ...json(body) }),
   addSpeaker: (assignmentId: string, label: string, displayName: string | null) =>
     api<Speaker>(`/worker/assignments/${assignmentId}/speakers`, {
       method: "POST",
@@ -57,6 +86,8 @@ export const workerApi = {
     }),
   renameSpeaker: (id: string, displayName: string) =>
     api<Speaker>(`/worker/speakers/${id}`, { method: "PATCH", ...json({ display_name: displayName }) }),
+  deleteSpeaker: (id: string) =>
+    api<{ deleted: boolean }>(`/worker/speakers/${id}/delete`, { method: "POST" }),
   glossary: (assignmentId: string) => api<GlossaryTerm[]>(`/worker/assignments/${assignmentId}/glossary`),
 
   qaFeedback: () => api<QaFeedback>("/worker/qa-reviews"),
@@ -96,6 +127,11 @@ export const workerApi = {
     >("/worker/resources"),
 };
 
+/** Notify mounted worker navigation that assignment statuses may have changed. */
+export function notifyAssignmentsChanged() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("worker:assignments-updated"));
+}
+
 /** Readable message from a failed call. The backend returns {detail, code, reasons?}. */
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -115,6 +151,16 @@ export function errorMessage(err: unknown): string {
   }
   if (err instanceof TypeError) return "Can't reach the LexScribe server. Check your connection and try again.";
   return "Something went wrong. Try again.";
+}
+
+export function errorCode(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null;
+  try {
+    const body = JSON.parse(err.message) as { code?: unknown };
+    return typeof body.code === "string" ? body.code : null;
+  } catch {
+    return null;
+  }
 }
 
 export function errorStatus(err: unknown): number | null {

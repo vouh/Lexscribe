@@ -2,7 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import Link from "next/link";
-import { PageHeader, Card, CardTitle, Button, Badge, EmptyState } from "@/components/ui/primitives";
+import { Card, CardTitle, Button, Badge, EmptyState } from "@/components/ui/primitives";
 import { adminApi, type AssessmentSet } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
@@ -64,16 +64,11 @@ export default function AdminAssessmentsPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Admin Dashboard"
-        title="Assessment Builder"
-        description="Create MCQ sets for onboarding and pre-shift gates. Marks must total 100 before publishing."
-        action={
-          <Link href="/admin/assessments/scores" className="text-sm font-semibold text-violet hover:underline">
-            View scores
-          </Link>
-        }
-      />
+      <div className="mb-8 flex flex-wrap items-start justify-end gap-4">
+        <Link href="/admin/assessments/scores" className="text-sm font-semibold text-violet hover:underline">
+          View scores
+        </Link>
+      </div>
 
       <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
         <Card>

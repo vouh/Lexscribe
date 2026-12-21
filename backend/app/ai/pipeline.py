@@ -5,6 +5,7 @@ The draft is a working aid only. Every segment starts as `pending` and a worker 
 
 import time
 import uuid
+from dataclasses import asdict
 from pathlib import Path
 
 from sqlalchemy import delete, select
@@ -36,29 +37,82 @@ def media_source(media: MediaFile) -> str:
     return url
 
 
+def draft_has_worker_edits(db: Session, order_id: uuid.UUID) -> bool:
+    """True when any segment was corrected or left pending-only verification/correction states."""
+    segs = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.order_id == order_id)))
+    if not segs:
+        return False
+    if any(s.source == "aligned" for s in segs) or (
+        any(s.source == "manual" for s in segs) and any(s.source == "ai" for s in segs)
+    ):
+        return True
+    if any(s.review_status != SegmentReviewStatus.PENDING for s in segs):
+        return True
+    seg_ids = [s.id for s in segs]
+    return (
+        db.scalar(select(SegmentCorrection.id).where(SegmentCorrection.segment_id.in_(seg_ids)).limit(1)) is not None
+    )
+
+
 def clear_untouched_draft(db: Session, order_id: uuid.UUID) -> None:
     """Remove stub/AI draft segments that a worker has never corrected (safe for re-run)."""
     segs = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.order_id == order_id)))
     if not segs:
         return
-    seg_ids = [s.id for s in segs]
-    if db.scalar(select(SegmentCorrection.id).where(SegmentCorrection.segment_id.in_(seg_ids)).limit(1)):
+    if draft_has_worker_edits(db, order_id):
         raise RuntimeError("Order has worker corrections; refusing to overwrite transcript")
-    if any(s.review_status != SegmentReviewStatus.PENDING for s in segs):
-        raise RuntimeError("Order has reviewed segments; refusing to overwrite transcript")
     db.execute(delete(TranscriptSegment).where(TranscriptSegment.order_id == order_id))
     db.execute(delete(Speaker).where(Speaker.order_id == order_id))
     db.flush()
 
 
-def store_draft(db: Session, order_id: uuid.UUID, result: DraftResult, *, replace_stub: bool = False) -> int:
-    """Write the AI draft for the order. Returns the segment count."""
-    if transcripts_repo.order_has_segments(db, order_id):
-        if not replace_stub:
-            raise RuntimeError("Order already has transcript segments; refusing to overwrite worker edits")
-        clear_untouched_draft(db, order_id)
+def clear_draft_force(db: Session, order_id: uuid.UUID) -> None:
+    """Delete all segments, corrections, and speakers so a confirmed AI re-run can replace the draft."""
+    segs = list(db.scalars(select(TranscriptSegment).where(TranscriptSegment.order_id == order_id)))
+    if segs:
+        seg_ids = [s.id for s in segs]
+        db.execute(delete(SegmentCorrection).where(SegmentCorrection.segment_id.in_(seg_ids)))
+    db.execute(delete(TranscriptSegment).where(TranscriptSegment.order_id == order_id))
+    db.execute(delete(Speaker).where(Speaker.order_id == order_id))
+    db.flush()
 
-    speakers: dict[str, Speaker] = {}
+
+def store_draft(
+    db: Session, order_id: uuid.UUID, result: DraftResult, *, replace_stub: bool = False, force: bool = False
+) -> int:
+    """Write the AI draft for the order. Returns the segment count."""
+    existing = transcripts_repo.segments_for_order(db, order_id)
+    manual = [s for s in existing if s.source == "manual"]
+    if force and existing and any(s.source in {"manual", "aligned"} for s in existing) and not any(
+        s.source == "legacy" for s in existing
+    ):
+        # Keep the worker's boundaries and actions when replacing an aligned draft.
+        for seg in existing:
+            if seg.source == "aligned" and seg.segment_type == "dialogue":
+                seg.text = ""
+                seg.source = "manual"
+                seg.review_status = SegmentReviewStatus.PENDING
+                seg.flagged = seg.critical = False
+                seg.flag_note = None
+                seg.version += 1
+            elif seg.source == "ai":
+                db.execute(delete(SegmentCorrection).where(SegmentCorrection.segment_id == seg.id))
+                db.delete(seg)
+        db.flush()
+        return fill_timeline(db, order_id, transcripts_repo.segments_for_order(db, order_id), result)
+    if manual and not force and not any(s.source in {"ai", "aligned", "legacy"} for s in existing):
+        return fill_timeline(db, order_id, existing, result)
+    if transcripts_repo.order_has_segments(db, order_id):
+        if not replace_stub and not force:
+            raise RuntimeError("Order already has transcript segments; refusing to overwrite worker edits")
+        if force:
+            clear_draft_force(db, order_id)
+        else:
+            clear_untouched_draft(db, order_id)
+
+    # Reuse speakers the worker already created (or left from a prior draft) —
+    # (order_id, label) is unique and a blind INSERT fails with UniqueViolation.
+    speakers: dict[str, Speaker] = {s.label: s for s in transcripts_repo.speakers_for_order(db, order_id)}
     for i, seg in enumerate(result.segments):
         speaker = None
         if seg.speaker_label:
@@ -77,13 +131,93 @@ def store_draft(db: Session, order_id: uuid.UUID, result: DraftResult, *, replac
                 speaker_id=speaker.id if speaker else None,
                 text=seg.text,
                 confidence=seg.confidence,
+                source="ai",
+                timing_estimated=result.timing_estimated,
+                flagged=result.timing_estimated,
+                flag_note="Timing estimated; align manually to the audio" if result.timing_estimated else None,
                 review_status=SegmentReviewStatus.PENDING,
             )
         )
     return len(result.segments)
 
 
-def run_job(db: Session, job_id: uuid.UUID, *, replace_stub: bool = False) -> None:
+def fill_timeline(db: Session, order_id: uuid.UUID, existing: list, result: DraftResult) -> int:
+    from app.ai.alignment import align_words
+
+    windows = [s for s in existing if s.segment_type == "dialogue"]
+    speakers = {s.label: s for s in transcripts_repo.speakers_for_order(db, order_id)}
+
+    def speaker_id(label):
+        if not label:
+            return None
+        if label not in speakers:
+            sp = Speaker(order_id=order_id, label=label)
+            db.add(sp)
+            db.flush()
+            speakers[label] = sp
+        return speakers[label].id
+
+    next_index = transcripts_repo.next_segment_index(db, order_id)
+    if result.words:
+        assigned, notes, unmatched = align_words(windows, result.words, {s.id: s.label for s in speakers.values()})
+        for seg in windows:
+            words = assigned.get(seg.id, [])
+            if not words:
+                continue
+            runs = []
+            for word in words:
+                if not runs or runs[-1][0] != word.speaker_label:
+                    runs.append((word.speaker_label, []))
+                runs[-1][1].append(word)
+            original_end = seg.end_ms
+            for i, (label, run) in enumerate(runs):
+                start = seg.start_ms if i == 0 else max(seg.start_ms, run[0].start_ms)
+                end = original_end if i == len(runs) - 1 else max(run[-1].end_ms, runs[i + 1][1][0].start_ms)
+                text = " ".join(w.text for w in run)
+                overlap = i + 1 < len(runs) and run[-1].end_ms > runs[i + 1][1][0].start_ms
+                if i == 0:
+                    seg.text = text
+                    seg.source = "aligned"
+                    seg.end_ms = end
+                    if not seg.speaker_id:
+                        seg.speaker_id = speaker_id(label)
+                    if overlap:
+                        notes[seg.id].append("Overlapping speakers; review crosstalk")
+                else:
+                    db.add(TranscriptSegment(order_id=order_id, segment_index=next_index,
+                        start_ms=start, end_ms=end, speaker_id=speaker_id(label), text=text, source="aligned",
+                        flagged=overlap or run[0].start_ms < runs[i - 1][1][-1].end_ms,
+                        flag_note="Overlapping speakers; review crosstalk" if overlap or run[0].start_ms < runs[i - 1][1][-1].end_ms else None,
+                        review_status=SegmentReviewStatus.PENDING))
+                    next_index += 1
+            if notes.get(seg.id):
+                seg.flagged = True
+                seg.flag_note = "; ".join(dict.fromkeys(notes[seg.id]))
+            seg.version += 1
+            seg.review_status = SegmentReviewStatus.PENDING
+        for word, reason in unmatched:
+            start = word.start_ms if word.start_ms is not None else 0
+            end = max(start, word.end_ms if word.end_ms is not None else start)
+            db.add(TranscriptSegment(order_id=order_id, segment_index=next_index,
+                start_ms=start, end_ms=end, speaker_id=speaker_id(word.speaker_label),
+                text=word.text, source="ai", flagged=True, flag_note=reason,
+                timing_estimated=word.start_ms is None or word.end_ms is None,
+                review_status=SegmentReviewStatus.PENDING))
+            next_index += 1
+    else:
+        for seg in result.segments:
+            db.add(TranscriptSegment(order_id=order_id, segment_index=next_index,
+                start_ms=seg.start_ms, end_ms=seg.end_ms, speaker_id=speaker_id(seg.speaker_label),
+                text=seg.text, confidence=seg.confidence, source="ai", flagged=True,
+                timing_estimated=result.timing_estimated,
+                flag_note="Word timestamps unavailable; align manually to the audio",
+                review_status=SegmentReviewStatus.PENDING))
+            next_index += 1
+    db.flush()
+    return len(transcripts_repo.segments_for_order(db, order_id))
+
+
+def run_job(db: Session, job_id: uuid.UUID, *, replace_stub: bool = False, force: bool = False) -> None:
     job = db.get(TranscriptionJob, job_id)
     if job is None:
         raise ValueError(f"Transcription job {job_id} not found")
@@ -99,7 +233,24 @@ def run_job(db: Session, job_id: uuid.UUID, *, replace_stub: bool = False) -> No
         adapter = transcription.adapter_for(order, job.model_used)  # re-checks AI consent at run time
         source = media_source(media)
         result = adapter.transcribe(source)
-        count = store_draft(db, order.id, result, replace_stub=replace_stub)
+        job.source_result = asdict(result)
+        if force:
+            old = transcripts_repo.segments_for_order(db, order.id)
+            corrections = list(db.scalars(select(SegmentCorrection).where(
+                SegmentCorrection.segment_id.in_([s.id for s in old]))))
+            job.replaced_snapshot = {
+                "segments": [{"id": str(s.id), "index": s.segment_index, "start_ms": s.start_ms,
+                    "end_ms": s.end_ms, "speaker_id": str(s.speaker_id) if s.speaker_id else None,
+                    "text": s.text, "type": s.segment_type, "role": s.dialogue_role,
+                    "category": s.action_category, "status": s.review_status.value,
+                    "flagged": s.flagged, "critical": s.critical, "version": s.version} for s in old],
+                "corrections": [{"segment_id": str(c.segment_id), "previous": c.previous_text,
+                    "new": c.new_text, "actor": str(c.corrected_by),
+                    "created_at": c.created_at.isoformat() if c.created_at else None} for c in corrections],
+                "speakers": [{"id": str(s.id), "label": s.label, "name": s.display_name}
+                             for s in transcripts_repo.speakers_for_order(db, order.id)],
+            }
+        count = store_draft(db, order.id, result, replace_stub=replace_stub, force=force)
         job.status = JobStatus.DONE
     except Exception as exc:  # recorded on the job; Celery retry policy decides what happens next
         db.rollback()

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button, Card, CardTitle } from "@/components/ui/primitives";
-import { errorMessage, workerApi } from "@/lib/api/worker";
+import { errorMessage, notifyAssignmentsChanged, workerApi } from "@/lib/api/worker";
 import { errorCategoryLabel } from "@/lib/worker-labels";
 import { InlineError } from "@/components/ui/states";
 import type { QaReview } from "@/lib/api/worker-types";
@@ -41,6 +41,7 @@ export function QaReviewPanel({ assignmentId, onDone }: { assignmentId: string; 
         notes: notes.trim() || null,
         approve,
       });
+      notifyAssignmentsChanged();
       onDone(review);
     } catch (e) {
       setMessage(errorMessage(e));
@@ -116,7 +117,7 @@ export function QaReviewPanel({ assignmentId, onDone }: { assignmentId: string; 
         )}
         <div className="flex flex-wrap gap-2">
           <Button type="button" disabled={busy || critical > 0} onClick={() => send(true)}>
-            Approve
+            Submit to admin
           </Button>
           <Button type="button" variant="secondary" disabled={busy} onClick={() => send(false)}>
             Return for rework

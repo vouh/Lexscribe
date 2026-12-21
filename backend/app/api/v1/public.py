@@ -27,8 +27,15 @@ from app.security.auth import recovery as password_recovery
 from app.security.auth.passwords import hash_password, verify_password
 from app.security.rbac import CurrentUser, DbSession
 from app.security.rbac.roles import PERMISSIONS, home_for
+from app.services.commercial_settings import public_pricing
 
 router = APIRouter(prefix="/public", tags=["public"])
+
+
+@router.get("/pricing")
+def pricing(db: DbSession) -> dict:
+    """Current public quote rate, maintained by admins for the separate client platform."""
+    return public_pricing(db)
 
 
 def _session(user: User) -> SessionOut:

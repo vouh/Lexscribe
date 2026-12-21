@@ -52,7 +52,7 @@ export function DashboardShell({
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar role={role} userName={userName} canSwitchDashboards={canSwitchDashboards} onMenuClick={toggleNav} />
-        <main className="flex-1 overflow-y-auto px-4 py-6 text-sm sm:px-8 sm:py-8">{children}</main>
+        <main className="min-w-0 flex-1 overflow-y-auto px-4 py-6 text-sm sm:px-8 sm:py-8">{children}</main>
       </div>
     </div>
   );

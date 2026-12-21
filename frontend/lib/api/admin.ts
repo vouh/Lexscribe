@@ -3,7 +3,7 @@
  */
 
 import { api } from "@/lib/api/client";
-import type { AssignmentRole, AssignmentStatus, LeaderboardRow, OrderSummary, WorkHistoryRow } from "@/lib/api/worker-types";
+import type { AssignmentRole, AssignmentStatus, LeaderboardRow, OrderSummary, WorkHistoryRow, Workspace } from "@/lib/api/worker-types";
 
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
 
@@ -63,8 +63,10 @@ export type ManagedUser = {
   full_name: string;
   username: string;
   role: string;
+  skills: string[];
   status: "active" | "pending" | "suspended";
   mfa_enabled: boolean;
+  ai_enabled: boolean;
   must_change_password?: boolean;
   created_at: string;
 };
@@ -74,6 +76,7 @@ export type ManagedUserInput = {
   full_name: string;
   username: string;
   role: string;
+  skills?: string[];
   temporary_password?: string;
   send_invite?: boolean;
 };
@@ -108,11 +111,16 @@ export const adminApi = {
   users: () => api<ManagedUser[]>("/admin/users"),
   createUser: (body: ManagedUserInput) =>
     api<ManagedUserCreateResult>("/admin/users", { method: "POST", ...json(body) }),
-  updateUser: (id: string, body: { role?: string; status?: string }) =>
+  updateUser: (id: string, body: { role?: string; skills?: string[]; status?: string; ai_enabled?: boolean }) =>
     api<ManagedUser>(`/admin/users/${id}`, { method: "PATCH", ...json(body) }),
   approveUser: (id: string, role: string) =>
     api<ManagedUser>(`/admin/users/${id}/approve`, { method: "POST", ...json({ role }) }),
   rejectUser: (id: string) => api<{ ok: boolean; deleted: boolean }>(`/admin/users/${id}/reject`, { method: "POST" }),
+  aiAccess: () => api<{ enabled: boolean }>("/admin/ai-access"),
+  setAiAccess: (enabled: boolean) => api<{ enabled: boolean }>("/admin/ai-access", { method: "PUT", ...json({ enabled }) }),
+  clientRate: () => api<{ basis: string; rate_per_audio_minute: string | null; currency: string; configured: boolean }>("/admin/commercial-settings/client-rate"),
+  setClientRate: (rate_per_audio_minute: string) =>
+    api("/admin/commercial-settings/client-rate", { method: "PUT", ...json({ rate_per_audio_minute }) }),
   resendInvite: (id: string) =>
     api<{ ok: boolean; invite_url: string; sent_to: string }>(`/admin/users/${id}/resend-invite`, {
       method: "POST",
@@ -143,6 +151,9 @@ export const adminApi = {
 
   taskOrders: () => api<OrderSummary[]>("/admin/tasks/orders"),
   tasks: () => api<AdminTask[]>("/admin/tasks"),
+  taskWorkspace: (id: string) => api<Workspace>(`/admin/tasks/${id}/workspace`),
+  finalizeProofreading: (id: string, approve: boolean) =>
+    api<AdminTask>(`/admin/tasks/${id}/finalize`, { method: "POST", ...json({ approve }) }),
   createTask: (body: {
     order_id: string;
     role: AssignmentRole;
@@ -151,6 +162,23 @@ export const adminApi = {
     estimated_pay: number;
     pay_currency: string;
   }) => api<AdminTask>("/admin/tasks", { method: "POST", ...json(body) }),
+  protectedIdentities: (orderId: string) => api<{ identities: Record<string, string> | null }>(`/admin/tasks/orders/${orderId}/protected-identities`),
+  updateTaskOrder: (orderId: string, body: Partial<OrderSummary> & { protected_identities?: Record<string, string> }) =>
+    api<OrderSummary>(`/admin/tasks/orders/${orderId}`, { method: "PATCH", ...json(body) }),
+  orderGlossary: (orderId: string) =>
+    api<{ id: string; term: string; expansion: string | null; category: string | null }[]>(
+      `/admin/tasks/orders/${orderId}/glossary`,
+    ),
+  addOrderGlossary: (
+    orderId: string,
+    body: { term: string; expansion?: string | null; category?: string | null },
+  ) =>
+    api<{ id: string; term: string; expansion: string | null; category: string | null }>(
+      `/admin/tasks/orders/${orderId}/glossary`,
+      { method: "POST", ...json(body) },
+    ),
+  deleteOrderGlossary: (orderId: string, termId: string) =>
+    api<{ ok: boolean }>(`/admin/tasks/orders/${orderId}/glossary/${termId}`, { method: "DELETE" }),
   approveTaskClaim: (id: string) => api<AdminTask>(`/admin/tasks/${id}/approve-claim`, { method: "POST" }),
   rejectTaskClaim: (id: string) => api<AdminTask>(`/admin/tasks/${id}/reject-claim`, { method: "POST" }),
 

@@ -110,7 +110,7 @@ function ReviewCard({ review: r }: { review: QaReview }) {
     <Card>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="font-mono text-[13px] font-medium text-navy">{r.order_reference}</p>
+          <p className="text-[13px] font-medium capitalize text-navy">{r.role} review</p>
           <p className="text-xs text-muted">Reviewed {dateFmt.format(new Date(r.created_at))}</p>
         </div>
         <div className="flex items-center gap-3">

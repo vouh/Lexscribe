@@ -10,16 +10,48 @@ from __future__ import annotations
 import argparse
 import sys
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Allow `python scripts/seed_local_user.py` from backend/
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.models import User  # noqa: E402
-from app.models.enums import UserRole, UserStatus  # noqa: E402
+from app.models import User, WorkerProfile  # noqa: E402
+from app.models.enums import ClearanceLevel, UserRole, UserStatus, VerificationStatus  # noqa: E402
 from app.repositories import users as users_repo  # noqa: E402
 from app.repositories.session import get_sessionmaker  # noqa: E402
 from app.security.auth.passwords import hash_password  # noqa: E402
+
+# Dual-role skills so the seeded account can transcribe and proofread locally.
+_WORKER_SKILLS = ["transcription", "proofreading"]
+
+
+def _ensure_worker_profile(db, user: User) -> None:
+    """Attach a verified dual-skill worker profile for dashboard + self-QA testing."""
+    now = datetime.now(UTC)
+    profile = user.worker_profile
+    if profile is None:
+        db.add(
+            WorkerProfile(
+                user_id=user.id,
+                skills=list(_WORKER_SKILLS),
+                certifications=[],
+                clearance_level=ClearanceLevel.CONFIDENTIAL,
+                verification_status=VerificationStatus.VERIFIED,
+                nda_signed_at=now,
+                onboarding_test_passed_at=now,
+                last_assessment_passed_at=now,
+            )
+        )
+        return
+    skills = {str(s).lower() for s in (profile.skills or [])}
+    skills.update(_WORKER_SKILLS)
+    profile.skills = sorted(skills)
+    profile.clearance_level = ClearanceLevel.CONFIDENTIAL
+    profile.verification_status = VerificationStatus.VERIFIED
+    profile.nda_signed_at = profile.nda_signed_at or now
+    profile.onboarding_test_passed_at = profile.onboarding_test_passed_at or now
+    profile.last_assessment_passed_at = profile.last_assessment_passed_at or now
 
 
 def main() -> None:
@@ -55,6 +87,8 @@ def main() -> None:
                 password_hash=hash_password(args.password),
             )
             db.add(user)
+            db.flush()
+            _ensure_worker_profile(db, user)
             db.commit()
             print(f"Created {role.value} user {email} (@{username})")
         else:
@@ -63,10 +97,12 @@ def main() -> None:
             user.role = role
             user.full_name = args.name or user.full_name
             user.username = username
+            _ensure_worker_profile(db, user)
             db.commit()
             print(f"Updated {role.value} user {email} (@{username})")
         print("Sign in at /login with that email and the password you passed (default LexScribe1!).")
         print(f'Greeting will show: "Good morning {username}"')
+        print("Worker profile skills: transcription + proofreading (dual-role for local QA).")
 
 
 if __name__ == "__main__":

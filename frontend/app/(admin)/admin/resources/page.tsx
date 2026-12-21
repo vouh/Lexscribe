@@ -2,7 +2,8 @@
 
 import { FormEvent, useState } from "react";
 import { BookOpen } from "lucide-react";
-import { PageHeader, Card, CardTitle, Button, Badge, EmptyState } from "@/components/ui/primitives";
+import { useConfirm } from "@/components/ui/confirm-modal-provider";
+import { Card, CardTitle, Button, Badge, EmptyState } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
@@ -18,6 +19,7 @@ type ResourceNote = {
 };
 
 export default function AdminResourcesPage() {
+  const confirm = useConfirm();
   const { data, error, loading, reload } = useResource(() => adminApi.resources());
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -59,7 +61,14 @@ export default function AdminResourcesPage() {
   }
 
   async function remove(note: ResourceNote) {
-    if (!window.confirm(`Delete “${note.title}”?`)) return;
+    const ok = await confirm({
+      title: "Delete resource?",
+      message: `Delete “${note.title}”? This cannot be undone.`,
+      confirmLabel: "Delete",
+      cancelLabel: "Cancel",
+      tone: "danger",
+    });
+    if (!ok) return;
     try {
       await adminApi.deleteResource(note.id);
       reload();
@@ -70,12 +79,6 @@ export default function AdminResourcesPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Admin Dashboard"
-        title="Resources"
-        description="Notes and links shown on the worker Resources page. Keep this list current — no extra product surface."
-      />
-
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
         <Card>
           <CardTitle>Library</CardTitle>

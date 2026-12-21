@@ -3,6 +3,7 @@
 import uuid
 
 from fastapi import APIRouter
+from fastapi.responses import Response
 
 from app.schemas.assessments import (
     AvailableAssessmentOut,
@@ -23,6 +24,8 @@ from app.schemas.worker import (
     QaReviewIn,
     QaReviewOut,
     SegmentCreate,
+    SegmentCreated,
+    SegmentSplit,
     SegmentOut,
     SegmentPatch,
     SpeakerIn,
@@ -30,6 +33,9 @@ from app.schemas.worker import (
     SpeakerUpdate,
     SubmitIn,
     SubmitOut,
+    TranscribeIn,
+    TranscribeOut,
+    TranscriptionModelOut,
     WorkspaceOut,
 )
 from app.security.rbac import CurrentWorker, DbSession
@@ -42,6 +48,7 @@ from app.services import (
     overview,
     profile,
     reviews,
+    task_transcription,
     tasks,
     transcripts,
     work_history,
@@ -82,6 +89,24 @@ def claim_task(task_id: uuid.UUID, worker: CurrentWorker, db: DbSession) -> Assi
     return assignments.to_out(db, [tasks.claim_task(db, worker, task_id)])[0]
 
 
+@router.get("/tasks/{task_id}/transcription-models", response_model=list[TranscriptionModelOut])
+def list_transcription_models(
+    task_id: uuid.UUID, worker: CurrentWorker, db: DbSession
+) -> list[TranscriptionModelOut]:
+    return task_transcription.models_for_task(db, worker, task_id)
+
+
+@router.post("/tasks/{task_id}/transcribe", response_model=TranscribeOut)
+def transcribe_task(
+    task_id: uuid.UUID, body: TranscribeIn, worker: CurrentWorker, db: DbSession
+) -> TranscribeOut:
+    model, segments = task_transcription.run_for_task(
+        db, worker, task_id, body.model_key, overwrite=body.overwrite
+    )
+    assignment = assignments.to_out(db, [tasks.get_worker_task(db, worker, task_id)])[0]
+    return TranscribeOut(model=model, segments=segments, assignment=assignment)
+
+
 @router.get("/assignments", response_model=list[AssignmentOut])
 def list_assignments(worker: CurrentWorker, db: DbSession) -> list[AssignmentOut]:
     return assignments.to_out(db, assignments.list_for_worker(db, worker))
@@ -101,7 +126,13 @@ def decline_assignment(
 
 @router.post("/assignments/{assignment_id}/submit", response_model=SubmitOut)
 def submit_assignment(assignment_id: uuid.UUID, body: SubmitIn, worker: CurrentWorker, db: DbSession) -> SubmitOut:
-    a, tags = assignments.submit(db, worker, assignment_id, body.verification_declared)
+    a, tags = assignments.submit(
+        db,
+        worker,
+        assignment_id,
+        body.verification_declared,
+        include_timestamps=body.include_timestamps,
+    )
     return SubmitOut(
         assignment=assignments.to_out(db, [a])[0], sensitive_index_empty=tags == 0, sensitive_tag_count=tags
     )
@@ -115,16 +146,29 @@ def get_workspace(assignment_id: uuid.UUID, worker: CurrentWorker, db: DbSession
     return transcripts.workspace(db, worker, assignment_id)
 
 
-@router.post("/assignments/{assignment_id}/segments", response_model=SegmentOut, status_code=201)
+@router.post("/assignments/{assignment_id}/segments", response_model=SegmentCreated, status_code=201)
 def create_segment(
     assignment_id: uuid.UUID, body: SegmentCreate, worker: CurrentWorker, db: DbSession
-) -> SegmentOut:
+) -> SegmentCreated:
     return transcripts.create_segment(db, worker, assignment_id, body)
 
 
 @router.patch("/segments/{segment_id}", response_model=SegmentOut)
 def autosave_segment(segment_id: uuid.UUID, body: SegmentPatch, worker: CurrentWorker, db: DbSession) -> SegmentOut:
     return transcripts.autosave(db, worker, segment_id, body)
+
+
+@router.post("/segments/{segment_id}/split", response_model=SegmentCreated)
+def split_segment(segment_id: uuid.UUID, body: SegmentSplit, worker: CurrentWorker, db: DbSession) -> SegmentCreated:
+    return transcripts.split_segment(db, worker, segment_id, body)
+
+
+@router.delete("/segments/{segment_id}")
+@router.post("/segments/{segment_id}/delete")
+def delete_segment(segment_id: uuid.UUID, worker: CurrentWorker, db: DbSession) -> dict[str, bool]:
+    """DELETE preferred; POST /delete kept for clients/proxies that reject DELETE."""
+    transcripts.delete_segment(db, worker, segment_id)
+    return {"deleted": True}
 
 
 @router.post("/assignments/{assignment_id}/speakers", response_model=SpeakerOut, status_code=201)
@@ -137,9 +181,66 @@ def rename_speaker(speaker_id: uuid.UUID, body: SpeakerUpdate, worker: CurrentWo
     return transcripts.rename_speaker(db, worker, speaker_id, body.display_name)
 
 
+@router.post("/speakers/{speaker_id}/delete")
+def delete_speaker(speaker_id: uuid.UUID, worker: CurrentWorker, db: DbSession) -> dict[str, bool]:
+    transcripts.delete_speaker(db, worker, speaker_id)
+    return {"deleted": True}
+
+
 @router.get("/assignments/{assignment_id}/glossary", response_model=list[GlossaryTermOut])
 def get_glossary(assignment_id: uuid.UUID, worker: CurrentWorker, db: DbSession) -> list[GlossaryTermOut]:
     return glossary.terms_for_assignment(db, worker, assignment_id)
+
+
+@router.get("/assignments/{assignment_id}/format-lint")
+def format_lint(assignment_id: uuid.UUID, worker: CurrentWorker, db: DbSession) -> dict:
+    return transcripts.format_lint(db, worker, assignment_id)
+
+
+@router.get("/assignments/{assignment_id}/preview")
+def transcript_preview(
+    assignment_id: uuid.UUID,
+    worker: CurrentWorker,
+    db: DbSession,
+    include_timestamps: bool = True,
+) -> dict:
+    return transcripts.preview(db, worker, assignment_id, include_timestamps=include_timestamps)
+
+
+@router.get("/assignments/{assignment_id}/export/{format}")
+def transcript_export(assignment_id: uuid.UUID, format: str, worker: CurrentWorker, db: DbSession, redacted: bool = False):
+    data = transcripts.export_document(db, worker, assignment_id, format=format, redacted=redacted)
+    media = "application/pdf" if format == "pdf" else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    return Response(data, media_type=media, headers={"Content-Disposition": f'attachment; filename="reference.{format}"',
+                                                    "Cache-Control": "no-store"})
+
+
+@router.get("/assignments/{assignment_id}/redaction")
+def redaction_status(assignment_id: uuid.UUID, worker: CurrentWorker, db: DbSession) -> dict:
+    from app.services import redaction_workflow
+
+    return redaction_workflow.get_status(db, worker, assignment_id)
+
+
+@router.post("/assignments/{assignment_id}/redaction/request")
+def redaction_request(assignment_id: uuid.UUID, worker: CurrentWorker, db: DbSession) -> dict:
+    from app.services import redaction_workflow
+
+    return redaction_workflow.request_review(db, worker, assignment_id)
+
+
+@router.post("/assignments/{assignment_id}/redaction/decide")
+def redaction_decide(assignment_id: uuid.UUID, body: dict, worker: CurrentWorker, db: DbSession) -> dict:
+    from app.services import redaction_workflow
+
+    return redaction_workflow.decide(
+        db,
+        worker,
+        assignment_id,
+        approve=bool(body.get("approve")),
+        notes=body.get("notes"),
+        include_timestamps=bool(body.get("include_timestamps", False)),
+    )
 
 
 # ---- QA ----

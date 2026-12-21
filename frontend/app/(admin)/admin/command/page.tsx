@@ -1,6 +1,6 @@
 "use client";
 
-import { PageHeader, Card, CardTitle, Badge } from "@/components/ui/primitives";
+import { Card, CardTitle, Badge } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
@@ -17,7 +17,6 @@ export default function CommandIntelPage() {
   if (loading && !data) {
     return (
       <>
-        <PageHeader eyebrow="Admin Dashboard" title="Command Center" description="Operations intelligence for transcription." />
         <LoadingCard rows={6} />
       </>
     );
@@ -25,7 +24,6 @@ export default function CommandIntelPage() {
   if (error || !data) {
     return (
       <>
-        <PageHeader eyebrow="Admin Dashboard" title="Command Center" />
         <ErrorCard error={error} onRetry={reload} />
       </>
     );
@@ -44,12 +42,6 @@ export default function CommandIntelPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Admin Dashboard"
-        title="Command Center"
-        description="CEO-style ops intel for LexScribe — roster, QA load, quality and top workers (no RDP)."
-      />
-
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {kpis.map((k) => (
           <Card key={k.label}>

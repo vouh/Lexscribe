@@ -9,8 +9,17 @@ from decimal import Decimal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from app.core.errors import Conflict
 from app.models.assessments import McqQuestion
-from app.models.enums import AssignmentRole, PaymentTierUnit
+from app.models.enums import (
+    AssignmentRole,
+    AssignmentStatus,
+    CaseType,
+    DeliveryTier,
+    PaymentTierUnit,
+    TranscriptType,
+    VerbatimMode,
+)
 from app.schemas.admin_users import (
     ApproveUserIn,
     ManagedUserCreateOut,
@@ -28,12 +37,41 @@ from app.schemas.assessments import (
     ScorePatchIn,
 )
 from app.schemas.leaderboard import LeaderboardRowOut
-from app.schemas.worker import OrderSummary
+from app.schemas.worker import GlossaryTermOut, OrderSummary, WorkspaceOut
 from app.security.rbac import CurrentAdmin, DbSession
-from app.services import assessments, command_intel, leaderboard, payment_tiers, tasks, wallets, work_history
+from app.services import ai_controls, assessments, command_intel, commercial_settings, leaderboard, payment_tiers, tasks, transcripts, wallets, work_history
+from app.repositories import assignments as assignments_repo
 from app.services import users as user_admin
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+class AiAccessIn(BaseModel):
+    enabled: bool
+
+
+@router.get("/ai-access")
+def get_ai_access(_: CurrentAdmin, db: DbSession) -> dict[str, bool]:
+    return {"enabled": ai_controls.global_enabled(db)}
+
+
+@router.put("/ai-access")
+def put_ai_access(body: AiAccessIn, admin: CurrentAdmin, db: DbSession) -> dict[str, bool]:
+    return ai_controls.set_global(db, admin=admin, enabled=body.enabled)
+
+
+class ClientAudioRateIn(BaseModel):
+    rate_per_audio_minute: Decimal = Field(ge=0, max_digits=10, decimal_places=4)
+
+
+@router.get("/commercial-settings/client-rate")
+def get_client_rate(_: CurrentAdmin, db: DbSession) -> dict:
+    return commercial_settings.public_pricing(db)
+
+
+@router.put("/commercial-settings/client-rate")
+def put_client_rate(body: ClientAudioRateIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return commercial_settings.set_client_audio_minute_rate(db, admin=admin, rate=body.rate_per_audio_minute)
 
 
 # ---- Task publishing and claim review ----
@@ -46,6 +84,38 @@ class TaskCreateIn(BaseModel):
     worker_id: uuid.UUID | None = None
     estimated_pay: Decimal = Field(ge=0)
     pay_currency: str = Field(default="USD", min_length=3, max_length=3)
+
+
+class ProofreadingFinalizeIn(BaseModel):
+    approve: bool
+
+
+class OrderDetailsPatch(BaseModel):
+    matter_name: str | None = None
+    transcript_type: TranscriptType | None = None
+    case_type: CaseType | None = None
+    delivery_tier: DeliveryTier | None = None
+    verbatim_mode: VerbatimMode | None = None
+    timestamps_required: bool | None = None
+    certification_required: bool | None = None
+    redacted_copy_required: bool | None = None
+    ai_authorized: bool | None = None
+    external_ai_authorized: bool | None = None
+    max_ai_runs: int | None = None
+    proceeding_type: str | None = None
+    timestamp_mode: str | None = None
+    timestamp_interval_seconds: int | None = Field(default=None, ge=1, le=3600)
+    protected_identities: dict[str, str] | None = None
+    protect_identities: bool | None = None
+    template_options: dict | None = None
+    redaction_categories: list[str] | None = None
+    redaction_policy_approved: bool | None = None
+
+
+class GlossaryTermIn(BaseModel):
+    term: str = Field(min_length=1, max_length=200)
+    expansion: str | None = Field(default=None, max_length=2000)
+    category: str | None = Field(default=None, max_length=40)
 
 
 def _task_out(task) -> dict:
@@ -101,6 +171,70 @@ def approve_task_claim(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -
 @router.post("/tasks/{task_id}/reject-claim")
 def reject_task_claim(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
     return _task_out(tasks.reject_claim(db, admin, task_id))
+
+
+@router.get("/tasks/{task_id}/workspace", response_model=WorkspaceOut)
+def proofread_workspace(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> WorkspaceOut:
+    task = assignments_repo.get_task(db, task_id)
+    if task is None or task.role != AssignmentRole.PROOFREADER or task.status != AssignmentStatus.SUBMITTED_QA:
+        raise Conflict("Proofreading task is not ready for final admin review")
+    return transcripts.workspace(db, admin, task_id)
+
+
+@router.post("/tasks/{task_id}/finalize")
+def finalize_proofreading(
+    task_id: uuid.UUID, body: ProofreadingFinalizeIn, admin: CurrentAdmin, db: DbSession
+) -> dict:
+    task = tasks.finalize_proofreading(db, admin, task_id, approve=body.approve)
+    return _task_out(task)
+
+
+@router.patch("/tasks/orders/{order_id}")
+def patch_task_order(order_id: uuid.UUID, body: OrderDetailsPatch, admin: CurrentAdmin, db: DbSession) -> dict:
+    order = tasks.update_order_details(db, admin=admin, order_id=order_id, **body.model_dump(exclude_unset=True))
+    return OrderSummary.model_validate(order).model_dump(mode="json")
+
+
+@router.get("/tasks/orders/{order_id}/protected-identities")
+def protected_identities(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    from app import audit
+    from app.core.errors import NotFound
+    from app.models import Order
+
+    order = db.get(Order, order_id)
+    if order is None:
+        raise NotFound("Order not found")
+    audit.record(db, actor_id=admin.id, action="order.protected_identities_viewed", entity_type="order", entity_id=order_id)
+    db.commit()
+    return {"identities": order.protected_identities}
+
+
+@router.get("/tasks/orders/{order_id}/glossary", response_model=list[GlossaryTermOut])
+def list_order_glossary(order_id: uuid.UUID, _: CurrentAdmin, db: DbSession) -> list[GlossaryTermOut]:
+    return [GlossaryTermOut.model_validate(t) for t in tasks.list_glossary(db, order_id)]
+
+
+@router.post("/tasks/orders/{order_id}/glossary", response_model=GlossaryTermOut, status_code=201)
+def add_order_glossary(
+    order_id: uuid.UUID, body: GlossaryTermIn, admin: CurrentAdmin, db: DbSession
+) -> GlossaryTermOut:
+    term = tasks.add_glossary_term(
+        db,
+        admin=admin,
+        order_id=order_id,
+        term=body.term,
+        expansion=body.expansion,
+        category=body.category,
+    )
+    return GlossaryTermOut.model_validate(term)
+
+
+@router.delete("/tasks/orders/{order_id}/glossary/{term_id}")
+def delete_order_glossary(
+    order_id: uuid.UUID, term_id: uuid.UUID, admin: CurrentAdmin, db: DbSession
+) -> dict:
+    tasks.delete_glossary_term(db, admin=admin, order_id=order_id, term_id=term_id)
+    return {"ok": True}
 
 
 # ---- Assessments builder ----

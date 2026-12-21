@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Fraunces, Mulish, IBM_Plex_Mono } from "next/font/google";
+import { ConfirmModalProvider } from "@/components/ui/confirm-modal-provider";
 import { ErrorModalProvider } from "@/components/ui/error-modal-provider";
 import "./globals.css";
 
@@ -30,7 +31,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-full">
-        <ErrorModalProvider>{children}</ErrorModalProvider>
+        <ErrorModalProvider>
+          <ConfirmModalProvider>{children}</ConfirmModalProvider>
+        </ErrorModalProvider>
       </body>
     </html>
   );

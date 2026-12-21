@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, Uuid
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, JSON, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, IdMixin, TimestampMixin, enum_column
@@ -30,6 +30,16 @@ class Order(IdMixin, TimestampMixin, Base):
     delivery_tier: Mapped[DeliveryTier] = mapped_column(enum_column(DeliveryTier))
     verbatim_mode: Mapped[VerbatimMode] = mapped_column(enum_column(VerbatimMode), default=VerbatimMode.TRUE)
     timestamps_required: Mapped[bool] = mapped_column(Boolean, default=False)
+    proceeding_type: Mapped[str | None] = mapped_column(String(40))
+    template_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    timestamp_mode: Mapped[str | None] = mapped_column(String(20))
+    timestamp_interval_seconds: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
+    # Restricted mapping, never included in worker order summaries.
+    protected_identities: Mapped[dict | None] = mapped_column(JSON)
+    protect_identities: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    template_options: Mapped[dict | None] = mapped_column(JSON)
+    redaction_categories: Mapped[list | None] = mapped_column(JSON)
+    redaction_policy_approved: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     redacted_copy_required: Mapped[bool] = mapped_column(Boolean, default=False)
     required_clearance: Mapped[ClearanceLevel] = mapped_column(
         enum_column(ClearanceLevel), default=ClearanceLevel.STANDARD
@@ -41,6 +51,9 @@ class Order(IdMixin, TimestampMixin, Base):
     consent_version: Mapped[str | None] = mapped_column(String(20))
     status: Mapped[OrderStatus] = mapped_column(enum_column(OrderStatus), default=OrderStatus.ORDER_RECEIVED)
     accepted_quote_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    # Admin-configurable AI re-run budget for this order (worker dashboard decision 17).
+    max_ai_runs: Mapped[int] = mapped_column(Integer, default=3)
+    ai_runs_used: Mapped[int] = mapped_column(Integer, default=0)
 
     media_files: Mapped[list["MediaFile"]] = relationship(back_populates="order")
 

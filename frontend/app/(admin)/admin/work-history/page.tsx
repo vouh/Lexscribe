@@ -1,6 +1,6 @@
 "use client";
 
-import { PageHeader, Card, CardTitle, EmptyState, Badge } from "@/components/ui/primitives";
+import { Card, CardTitle, EmptyState, Badge } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
@@ -11,11 +11,6 @@ export default function AdminWorkHistoryPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Admin Dashboard"
-        title="Work History"
-        description="Transcription assignment history across workers (adapted from session-history — no RDP)."
-      />
       <Card>
         <CardTitle>Assignments</CardTitle>
         {loading && !data ? (

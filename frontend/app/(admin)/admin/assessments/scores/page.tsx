@@ -1,6 +1,6 @@
 "use client";
 
-import { PageHeader, Card, CardTitle, Badge, EmptyState } from "@/components/ui/primitives";
+import { Card, CardTitle, Badge, EmptyState } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
@@ -11,11 +11,6 @@ export default function AssessmentScoresPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Admin Dashboard"
-        title="Assessment Scores"
-        description="Grade ledger for worker MCQ attempts. Override scores when remediation requires it."
-      />
       <Card>
         <CardTitle>Ledger</CardTitle>
         {loading && !data ? (

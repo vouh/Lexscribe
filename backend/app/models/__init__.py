@@ -9,8 +9,10 @@ from .identity import User, WorkerProfile
 from .orders import MediaFile, Order
 from .payroll import PayrollRecord
 from .resources import ResourceNote
+from .redaction import RedactionRequest
 from .sensitive import SensitiveIndex, SensitiveTag
 from .transcription import GlossaryTerm, SegmentCorrection, Speaker, TranscriptionJob, TranscriptSegment
+from .settings import OperationalSetting
 
 __all__ = [
     "Assignment",
@@ -23,10 +25,12 @@ __all__ = [
     "McqResultAnswer",
     "MediaFile",
     "Order",
+    "OperationalSetting",
     "PaymentTier",
     "PayrollRecord",
     "QaReview",
     "RateTableEntry",
+    "RedactionRequest",
     "ResourceNote",
     "SegmentCorrection",
     "SensitiveIndex",

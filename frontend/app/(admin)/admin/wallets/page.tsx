@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
-import { PageHeader, Card, CardTitle, Button, EmptyState } from "@/components/ui/primitives";
+import { Card, CardTitle, Button, EmptyState } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
@@ -50,16 +50,11 @@ export default function AdminWalletsPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Admin Dashboard"
-        title="Wallets"
-        description="Worker balances, adjustments, and push payable payroll records into wallets."
-        action={
-          <Button onClick={() => void pushAll()} disabled={busy}>
-            Push all payable
-          </Button>
-        }
-      />
+      <div className="mb-8 flex flex-wrap items-start justify-end gap-4">
+        <Button onClick={() => void pushAll()} disabled={busy}>
+          Push all payable
+        </Button>
+      </div>
 
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
         <Card>

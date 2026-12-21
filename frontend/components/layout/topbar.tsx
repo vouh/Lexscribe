@@ -7,7 +7,7 @@ import { Bell, Briefcase, ChevronDown, LayoutGrid, LogOut, ShieldCheck, User } f
 import { clearSession, SIGNED_OUT_URL } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { ThemeToggle } from "./theme-toggle";
-import { navByRole, roleMeta, type Role } from "./nav-config";
+import { navByRole, roleMeta, topbarTitles, type Role } from "./nav-config";
 
 const roleIcons = { admin: ShieldCheck, client: User, worker: Briefcase } as const;
 
@@ -23,10 +23,14 @@ export function Topbar({
   onMenuClick: () => void;
 }) {
   const pathname = usePathname();
-  const current = navByRole[role]
-    .flatMap((s) => s.items)
-    .filter((i) => i.href.startsWith("/") && pathname.startsWith(i.href))
-    .sort((a, b) => b.href.length - a.href.length)[0];
+  const current =
+    topbarTitles
+      .filter((i) => pathname.startsWith(i.href))
+      .sort((a, b) => b.href.length - a.href.length)[0] ??
+    navByRole[role]
+      .flatMap((s) => s.items)
+      .filter((i) => i.href.startsWith("/") && pathname.startsWith(i.href))
+      .sort((a, b) => b.href.length - a.href.length)[0];
 
   const now = useNow();
   const greeting = now ? greetingFor(now.getHours()) : "Welcome";

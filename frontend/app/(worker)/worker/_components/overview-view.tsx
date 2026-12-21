@@ -5,34 +5,21 @@ import type { LucideIcon } from "lucide-react";
 import {
   AlertTriangle,
   ArrowRight,
-  ClipboardCheck,
   Clock,
   FileAudio,
   Inbox,
-  Keyboard,
-  MessageSquareText,
-  Play,
   ShieldCheck,
-  Trophy,
   Wallet,
 } from "lucide-react";
-import { Badge, Card, CardTitle, EmptyState, IconTile, PageHeader } from "@/components/ui/primitives";
+import { Card, CardTitle, EmptyState, IconTile } from "@/components/ui/primitives";
 import { DonutChart, LineChart } from "@/components/ui/charts";
 import { formatCurrency, formatDuration } from "@/lib/utils";
 import { workerApi } from "@/lib/api/worker";
 import { AssignmentsTable } from "./assignments-table";
-import { outcomeMeta, statusMeta } from "@/lib/worker-labels";
+import { statusMeta } from "@/lib/worker-labels";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import type { Assignment, AssignmentStatus, Overview } from "@/lib/api/worker-types";
 import { useResource } from "@/lib/api/use-resource";
-
-const quickActions = [
-  { label: "Tasks", href: "/worker/tasks", icon: Inbox },
-  { label: "Assessments", href: "/worker/assessments", icon: ClipboardCheck },
-  { label: "My Reviews", href: "/worker/reviews", icon: MessageSquareText },
-  { label: "Leaderboard", href: "/worker/leaderboard", icon: Trophy },
-  { label: "Player Shortcuts", href: "/worker/workspace#shortcuts", icon: Keyboard },
-];
 
 const dayFmt = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
 
@@ -52,36 +39,14 @@ function Kpi({ icon, label, value, note }: { icon: LucideIcon; label: string; va
 export function OverviewView() {
   const { data, error, loading, reload, setData } = useResource(() => workerApi.overview());
 
-  const header = (action?: React.ReactNode) => (
-    <PageHeader
-      eyebrow="Worker Dashboard"
-      title="Overview"
-      description="Your assignments, AI drafts to verify and review results in one place."
-      action={action}
-    />
-  );
+  if (loading && !data) return <LoadingCard rows={6} />;
+  if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
 
-  if (loading && !data) return (<>{header()}<LoadingCard rows={6} /></>);
-  if (error || !data) return (<>{header()}<ErrorCard error={error} onRetry={reload} /></>);
-
-  const next = data.assignments.find((a) => a.status === "returned" || a.status === "in_progress");
   const onChange = (updated: Assignment) =>
     setData((prev) => prev && { ...prev, assignments: prev.assignments.map((a) => (a.id === updated.id ? updated : a)) });
 
   return (
     <>
-      {header(
-        next && (
-          <Link
-            href={`/worker/workspace?assignment=${next.id}`}
-            className="inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 text-sm font-semibold text-on-accent shadow-sm hover:bg-amber-hover"
-          >
-            <Play className="size-4 fill-current" />
-            Resume {next.order.reference}
-          </Link>
-        ),
-      )}
-
       {data.blockers.length > 0 && (
         <Card className="mb-6 border-warning-ink/30 bg-warning-tint/40">
           <p className="flex items-center gap-2 font-semibold text-warning-ink">
@@ -123,63 +88,18 @@ export function OverviewView() {
         <StatusCard data={data} />
       </div>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1.6fr_1fr]">
-        <Card>
-          <CardTitle
-            action={
-              <Link href="/worker/tasks" className="flex items-center gap-1 text-sm font-semibold text-violet hover:underline">
-                View all <ArrowRight className="size-4" />
-              </Link>
-            }
-          >
-            My Assignments
-          </CardTitle>
-          <AssignmentsTable rows={data.assignments} onChange={onChange} />
-        </Card>
-
-        <div className="space-y-6">
-          <Card>
-            <CardTitle>Quick Actions</CardTitle>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {quickActions.map(({ label, href, icon: Icon }) => (
-                <Link
-                  key={label}
-                  href={href}
-                  className="flex flex-col items-center gap-2 rounded-tile bg-cream px-2 py-4 text-center text-xs font-semibold text-navy hover:bg-cream-2"
-                >
-                  <Icon className="size-6" strokeWidth={1.8} />
-                  {label}
-                </Link>
-              ))}
-            </div>
-          </Card>
-
-          <Card>
-            <CardTitle>Latest Reviews</CardTitle>
-            {data.latest_reviews.length === 0 ? (
-              <EmptyState
-                icon={MessageSquareText}
-                title="No reviews yet"
-                description="Scores appear here after a proofreader reviews your work."
-              />
-            ) : (
-              <ul className="space-y-4">
-                {data.latest_reviews.map((r) => (
-                  <li key={r.id} className="border-b border-line-neutral pb-4 last:border-0 last:pb-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-[13px] font-medium text-navy">{r.order_reference}</span>
-                      <Badge tone={outcomeMeta[r.outcome].tone}>
-                        {r.score === null ? outcomeMeta[r.outcome].label : `${r.score}`}
-                      </Badge>
-                    </div>
-                    {r.notes && <p className="mt-1 line-clamp-2 text-sm text-navy-soft">{r.notes}</p>}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </div>
-      </div>
+      <Card className="mt-6">
+        <CardTitle
+          action={
+            <Link href="/worker/tasks" className="flex items-center gap-1 text-sm font-semibold text-violet hover:underline">
+              View all <ArrowRight className="size-4" />
+            </Link>
+          }
+        >
+          My Assignments
+        </CardTitle>
+        <AssignmentsTable rows={data.assignments} onChange={onChange} />
+      </Card>
     </>
   );
 }
@@ -197,10 +117,6 @@ function StatusCard({ data }: { data: Overview }) {
       ) : (
         <DonutChart centerLabel="Job status breakdown" slices={slices} />
       )}
-      <p className="mt-5 rounded-btn bg-cream px-4 py-3 text-sm text-navy-soft">
-        Clearance: <strong className="text-navy capitalize">{data.clearance_level ?? "Not set"}</strong> · CSR eligible:{" "}
-        <strong className="text-navy">{data.csr_eligible ? "Yes" : "No"}</strong>
-      </p>
     </Card>
   );
 }

@@ -35,13 +35,10 @@ export const roleMeta: Record<Role, { label: string; home: string; eyebrow: stri
   worker: { label: "Worker Dashboard", home: "/worker", eyebrow: "Worker Dashboard" },
 };
 
-/** Shared System section for roles that do not yet have dedicated settings/resources routes. */
+/** Shared System section for client (settings are admin-only). */
 const systemPlaceholder: NavSection = {
   title: "System",
-  items: [
-    { label: "Settings", href: "#settings", icon: Settings },
-    { label: "Resources", href: "#resources", icon: Library },
-  ],
+  items: [{ label: "Resources", href: "#resources", icon: Library }],
 };
 
 // Sidebar navigation per role. Worker routes match SDD Area 3 / Dev 2 plan.
@@ -54,6 +51,7 @@ export const navByRole: Record<Role, NavSection[]> = {
       items: [
         { label: "Overview", href: "/worker", icon: Home },
         { label: "Tasks", href: "/worker/tasks", icon: Inbox },
+        { label: "Submitted Tasks", href: "/worker/submitted", icon: CircleCheck },
         { label: "My Reviews", href: "/worker/reviews", icon: MessageSquareText },
         { label: "Assessments", href: "/worker/assessments", icon: ClipboardCheck },
         { label: "Work History", href: "/worker/work-history", icon: History },
@@ -68,10 +66,7 @@ export const navByRole: Record<Role, NavSection[]> = {
     },
     {
       title: "System",
-      items: [
-        { label: "Settings", href: "/worker/settings", icon: Settings },
-        { label: "Resources", href: "/worker/resources", icon: Library },
-      ],
+      items: [{ label: "Resources", href: "/worker/resources", icon: Library }],
     },
   ],
   // Admin shell: Dev 1 owns placeholders (#…). Dev 2 only links pages that already exist.
@@ -143,3 +138,8 @@ export const profileHrefByRole: Record<Role, string> = {
   admin: "#profile",
   client: "#profile",
 };
+
+/** Topbar titles for routes that are not sidebar items (longest match wins). */
+export const topbarTitles: { href: string; label: string }[] = [
+  { href: "/worker/workspace", label: "Transcript editor" },
+];

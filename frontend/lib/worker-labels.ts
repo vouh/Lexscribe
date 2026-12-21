@@ -20,6 +20,7 @@ export const caseTypeLabel: Record<CaseType, string> = {
   criminal_appeal: "Criminal Appeal",
   juvenile: "Juvenile",
   parental_rights: "Parental Rights",
+  termination: "Termination",
   non_court: "Non-court",
 };
 
@@ -29,6 +30,9 @@ export const tierLabel: Record<DeliveryTier, string> = {
   rush: "Rush",
   same_day: "Same-day",
 };
+
+/** Submitted Tasks keeps recent QA work; older rows archive to Work History. */
+export const SUBMITTED_RECENT_DAYS = 14;
 
 export const statusMeta: Record<AssignmentStatus, { label: string; tone: BadgeTone; color: string }> = {
   offered: { label: "New Offer", tone: "neutral", color: "#F0A401" },

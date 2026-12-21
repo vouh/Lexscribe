@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { Globe, LogOut, UserRound } from "lucide-react";
 import { clearSession, SIGNED_OUT_URL } from "@/lib/auth";
+import { workerApi } from "@/lib/api/worker";
+import { useResource } from "@/lib/api/use-resource";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { navByRole, profileHrefByRole, roleMeta, type Role } from "./nav-config";
@@ -20,6 +23,19 @@ type SidebarProps = {
 export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProps) {
   const pathname = usePathname();
   const sections = navByRole[role];
+  const { data: assignments, reload } = useResource(
+    () => (role === "worker" ? workerApi.assignments() : Promise.resolve([])),
+    [role],
+  );
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  const continueCount = assignments?.filter((assignment) => assignment.status === "in_progress" || assignment.status === "returned").length ?? 0;
+
+  useEffect(() => {
+    const refreshAssignments = () => reloadRef.current();
+    window.addEventListener("worker:assignments-updated", refreshAssignments);
+    return () => window.removeEventListener("worker:assignments-updated", refreshAssignments);
+  }, []);
 
   const isActive = (href: string) =>
     href === roleMeta[role].home ? pathname === href : pathname.startsWith(href);
@@ -51,6 +67,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
             <ul className="space-y-1">
               {section.items.map(({ label, href, icon: Icon }) => {
                 const active = isActive(href);
+                const showContinueCount = role === "worker" && href === "/worker/tasks" && continueCount > 0;
                 return (
                   <li
                     key={label}
@@ -62,6 +79,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
                     <Link
                       href={href}
                       title={label}
+                      aria-label={showContinueCount ? `${label}, ${continueCount} task${continueCount === 1 ? "" : "s"} to continue` : undefined}
                       aria-current={active ? "page" : undefined}
                       onClick={onNavigate}
                       className={cn(
@@ -92,6 +110,14 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
                       )}
                       <Icon className="size-5 shrink-0" strokeWidth={1.8} />
                       <span className={cn("truncate", collapsed && "lg:hidden")}>{label}</span>
+                      {showContinueCount && (
+                        <span
+                          aria-hidden="true"
+                          className="ml-auto grid size-5 shrink-0 place-items-center rounded-full bg-red-600 text-[11px] font-bold leading-none text-white"
+                        >
+                          {continueCount > 9 ? "9+" : continueCount}
+                        </span>
+                      )}
                     </Link>
                   </li>
                 );

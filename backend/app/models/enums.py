@@ -33,6 +33,7 @@ class CaseType(StrEnum):
     CRIMINAL_APPEAL = "criminal_appeal"
     JUVENILE = "juvenile"
     PARENTAL_RIGHTS = "parental_rights"
+    TERMINATION = "termination"
     NON_COURT = "non_court"
 
 
@@ -139,6 +140,16 @@ class SensitiveTagType(StrEnum):
     ADDRESS = "ADDRESS"
     MINOR = "MINOR"
     OTHER = "OTHER"
+
+
+class RedactionStatus(StrEnum):
+    """Derived redacted-copy workflow (tag → review → approve → generate)."""
+
+    PENDING_REVIEW = "pending_review"
+    PENDING_APPROVAL = "pending_approval"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    GENERATED = "generated"
 
 
 class QaOutcome(StrEnum):

@@ -22,6 +22,10 @@ env.local
 !.env.example
 !**/.env.example
 
+# Database dumps (contain user data) and local run logs
+backups/
+tmp/
+
 # OS / editors
 .DS_Store
 Thumbs.db

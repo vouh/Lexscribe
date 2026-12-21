@@ -1,11 +1,11 @@
 "use client";
 
 import { History } from "lucide-react";
-import { Badge, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
+import { Badge, Card, EmptyState } from "@/components/ui/primitives";
 import { workerApi } from "@/lib/api/worker";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
-import { dateFmt, statusMeta } from "@/lib/worker-labels";
+import { dateFmt, statusMeta, SUBMITTED_RECENT_DAYS } from "@/lib/worker-labels";
 import type { AssignmentStatus } from "@/lib/api/worker-types";
 
 export function WorkHistoryView() {
@@ -13,17 +13,26 @@ export function WorkHistoryView() {
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
 
+  const cutoffMs = Date.now() - SUBMITTED_RECENT_DAYS * 24 * 60 * 60 * 1000;
+  // History holds completed work plus submissions older than the Submitted recent window.
+  const rows = data.filter((r) => {
+    if (r.status === "completed") return true;
+    if (!r.submitted_at) return r.status === "returned" || r.status === "submitted_qa";
+    return new Date(r.submitted_at).getTime() < cutoffMs;
+  });
+
   return (
-    <Card>
-      <CardTitle>Transcription work history</CardTitle>
-      {data.length === 0 ? (
-        <EmptyState
-          icon={History}
-          title="No completed work yet"
-          description="Accepted and submitted transcription assignments appear here as your work history."
-        />
+    <div className="w-full space-y-5">
+      {rows.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={History}
+            title="No archived work yet"
+            description={`Completed jobs and submissions older than ${SUBMITTED_RECENT_DAYS} days appear here.`}
+          />
+        </Card>
       ) : (
-        <div className="-mx-5 overflow-x-auto">
+        <div className="w-full overflow-x-auto rounded-card border border-line bg-surface">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead className="bg-skeleton text-navy">
               <tr>
@@ -35,7 +44,7 @@ export function WorkHistoryView() {
               </tr>
             </thead>
             <tbody>
-              {data.map((r) => {
+              {rows.map((r) => {
                 const st = (r.status || "offered") as AssignmentStatus;
                 const meta = statusMeta[st] ?? { label: r.status ?? "—", tone: "neutral" as const };
                 return (
@@ -57,6 +66,6 @@ export function WorkHistoryView() {
           </table>
         </div>
       )}
-    </Card>
+    </div>
   );
 }

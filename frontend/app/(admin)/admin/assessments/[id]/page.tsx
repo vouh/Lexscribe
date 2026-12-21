@@ -2,7 +2,7 @@
 
 import { FormEvent, use, useState } from "react";
 import Link from "next/link";
-import { PageHeader, Card, CardTitle, Button } from "@/components/ui/primitives";
+import { Card, CardTitle, Button } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
@@ -54,20 +54,13 @@ export default function EditAssessmentQuestionsPage({ params }: { params: Promis
     }
   }
 
-  const total = (qs.data ?? []).reduce((s, q) => s + Number(q.marks), 0);
-
   return (
     <>
-      <PageHeader
-        eyebrow="Admin Dashboard"
-        title="Edit questions"
-        description={`Marks so far: ${total} / 100`}
-        action={
-          <Link href="/admin/assessments" className="text-sm font-semibold text-violet hover:underline">
-            Back to assessments
-          </Link>
-        }
-      />
+      <div className="mb-8 flex flex-wrap items-start justify-end gap-4">
+        <Link href="/admin/assessments" className="text-sm font-semibold text-violet hover:underline">
+          Back to assessments
+        </Link>
+      </div>
 
       <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
         <Card>

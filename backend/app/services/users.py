@@ -65,6 +65,18 @@ def _status(value: str) -> UserStatus:
         raise DomainError("Invalid status", code="INVALID_STATUS") from exc
 
 
+def _normalise_skills(skills: list[str]) -> list[str]:
+    return sorted({skill.strip().lower() for skill in skills if skill.strip()})
+
+
+def _default_skills(role: UserRole) -> list[str]:
+    if role == UserRole.TRANSCRIBER:
+        return ["transcription"]
+    if role == UserRole.PROOFREADER:
+        return ["proofreading"]
+    return []
+
+
 def _out(u: User) -> dict:
     return {
         "id": u.id,
@@ -72,8 +84,10 @@ def _out(u: User) -> dict:
         "full_name": u.full_name,
         "username": u.username,
         "role": u.role.value,
+        "skills": list(u.worker_profile.skills or []) if u.worker_profile else [],
         "status": u.status.value,
         "mfa_enabled": u.mfa_enabled,
+        "ai_enabled": bool(u.worker_profile.ai_enabled) if u.worker_profile else False,
         "must_change_password": bool(u.must_change_password),
         "created_at": u.created_at,
     }
@@ -124,7 +138,8 @@ def create_user(db: Session, actor: User, body: ManagedUserIn) -> ManagedUserCre
     )
     db.add(user)
     if role in WORKER_ROLES:
-        db.add(WorkerProfile(user_id=user.id, skills=[], certifications=[]))
+        skills = _normalise_skills(body.skills) if body.skills else _default_skills(role)
+        db.add(WorkerProfile(user_id=user.id, skills=skills, certifications=[]))
     audit.record(
         db,
         actor_id=actor.id,
@@ -186,8 +201,22 @@ def update_user(db: Session, actor: User, user_id: uuid.UUID, body: ManagedUserP
             changes["role"] = f"{user.role.value} -> {role.value}"
             user.role = role
             user.mfa_enabled = role != UserRole.CLIENT
-            if role in WORKER_ROLES and db.get(WorkerProfile, user.id) is None:
-                db.add(WorkerProfile(user_id=user.id, skills=[], certifications=[]))
+            if role in WORKER_ROLES:
+                profile = user.worker_profile
+                if profile is None:
+                    profile = WorkerProfile(user_id=user.id, skills=_default_skills(role), certifications=[])
+                    user.worker_profile = profile
+                    db.add(profile)
+                elif not profile.skills:
+                    profile.skills = _default_skills(role)
+    if body.skills is not None:
+        if user.role not in WORKER_ROLES:
+            raise DomainError("Task roles can only be set for worker accounts", code="NOT_A_WORKER")
+        profile = user.worker_profile or WorkerProfile(user_id=user.id, skills=[], certifications=[])
+        user.worker_profile = profile
+        profile.skills = _normalise_skills(body.skills)
+        db.add(profile)
+        changes["skills"] = ", ".join(profile.skills) or "none"
     if body.status is not None:
         status = _status(body.status)
         if status == UserStatus.PENDING:
@@ -195,6 +224,14 @@ def update_user(db: Session, actor: User, user_id: uuid.UUID, body: ManagedUserP
         if status != user.status:
             changes["status"] = f"{user.status.value} -> {status.value}"
             user.status = status
+
+    if body.ai_enabled is not None:
+        if user.role not in WORKER_ROLES:
+            raise DomainError("AI access can only be set for worker accounts", code="NOT_A_WORKER")
+        profile = user.worker_profile or WorkerProfile(user_id=user.id, skills=_default_skills(user.role), certifications=[])
+        user.worker_profile = profile
+        profile.ai_enabled = body.ai_enabled
+        changes["ai_enabled"] = "enabled" if body.ai_enabled else "disabled"
 
     if changes:
         audit.record(db, actor_id=actor.id, action="user.updated", entity_type="user", entity_id=user.id, meta=changes)
@@ -217,7 +254,7 @@ def approve_user(db: Session, actor: User, user_id: uuid.UUID, body: ApproveUser
     user.status = UserStatus.ACTIVE
     user.mfa_enabled = role != UserRole.CLIENT
     if role in WORKER_ROLES and db.get(WorkerProfile, user.id) is None:
-        db.add(WorkerProfile(user_id=user.id, skills=[], certifications=[]))
+        db.add(WorkerProfile(user_id=user.id, skills=_default_skills(role), certifications=[]))
     audit.record(
         db,
         actor_id=actor.id,

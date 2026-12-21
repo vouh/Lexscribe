@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Inbox, ShieldAlert } from "lucide-react";
 import { Badge, EmptyState } from "@/components/ui/primitives";
 import { formatDuration } from "@/lib/utils";
-import { errorMessage, workerApi } from "@/lib/api/worker";
+import { errorMessage, notifyAssignmentsChanged, workerApi } from "@/lib/api/worker";
 import { caseTypeLabel, dueFmt, statusMeta, transcriptTypeLabel } from "@/lib/worker-labels";
 import { InlineError } from "@/components/ui/states";
 import type { Assignment } from "@/lib/api/worker-types";
@@ -34,7 +34,7 @@ export function AssignmentsTable({
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="bg-skeleton text-navy">
             <tr>
-              {["Order", "Case / Format", "Role", "Audio", "Low-conf.", "Status", "Due (CT)", ""].map((h) => (
+              {["Matter", "Case / Format", "Role", "Audio", "Low-conf.", "Status", "Due (CT)", ""].map((h) => (
                 <th key={h} scope="col" className="px-5 py-3 font-semibold">
                   {h}
                 </th>
@@ -44,9 +44,9 @@ export function AssignmentsTable({
           <tbody>
             {rows.map((a) => (
               <tr key={a.id} className="border-t border-line-neutral text-navy hover:bg-cream/50">
-                <td className="px-5 py-3 font-mono text-[13px] font-medium">
+                <td className="px-5 py-3 text-[13px] font-medium">
                   <span className="flex items-center gap-1.5">
-                    {a.order.reference}
+                    {a.order.matter_name || caseTypeLabel[a.order.case_type]}
                     {a.contains_sensitive && (
                       <ShieldAlert className="size-4 text-terracotta" aria-label="Contains sensitive data" />
                     )}
@@ -101,8 +101,9 @@ function AssignmentAction({
     onError(null);
     try {
       onChange?.(await action());
+      notifyAssignmentsChanged();
     } catch (e) {
-      onError(`${a.order.reference}: ${errorMessage(e)}`);
+      onError(`${a.order.matter_name || caseTypeLabel[a.order.case_type]}: ${errorMessage(e)}`);
     } finally {
       setBusy(false);
     }
@@ -121,7 +122,7 @@ function AssignmentAction({
           >
             <input
               autoFocus
-              aria-label={`Reason for declining ${a.order.reference}`}
+              aria-label={`Reason for declining ${a.order.matter_name || caseTypeLabel[a.order.case_type]}`}
               placeholder="Reason"
               value={reason}
               onChange={(e) => setReason(e.target.value)}

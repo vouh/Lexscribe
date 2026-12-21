@@ -2,7 +2,7 @@
 
 import { FormEvent, useMemo, useState } from "react";
 import { CheckCircle, Copy, Search, ShieldCheck, UserCog, UserPlus, XCircle } from "lucide-react";
-import { PageHeader, Card, CardTitle, Button, EmptyState } from "@/components/ui/primitives";
+import { Card, CardTitle, Button, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import {
   ROLE_LABELS,
@@ -43,8 +43,48 @@ function statusTone(status: string) {
   return "bg-emerald/15 text-emerald border-emerald/30";
 }
 
+function isWorkerRole(role: string) {
+  return ["transcriber", "proofreader", "certifier"].includes(role);
+}
+
+function defaultTaskSkills(role: string) {
+  if (role === "transcriber") return ["transcription"];
+  if (role === "proofreader") return ["proofreading"];
+  return [];
+}
+
+function sameSkills(a: string[], b: string[]) {
+  return [...a].sort().join(",") === [...b].sort().join(",");
+}
+
+function TaskRoleChecks({ skills, onChange }: { skills: string[]; onChange: (skills: string[]) => void }) {
+  const options = [
+    ["transcription", "Transcription"],
+    ["proofreading", "Proofreading"],
+  ] as const;
+  return (
+    <fieldset className="rounded-lg border border-line bg-cream/20 px-3 py-3">
+      <legend className="px-1 text-[10px] font-semibold uppercase tracking-wider text-muted">Eligible task roles</legend>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        {options.map(([value, label]) => (
+          <label key={value} className="flex items-center gap-2 text-sm text-navy">
+            <input
+              type="checkbox"
+              checked={skills.includes(value)}
+              onChange={(event) => onChange(event.target.checked ? [...skills, value] : skills.filter((skill) => skill !== value))}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-muted">A worker can hold both roles. The same person cannot proofread their own transcript.</p>
+    </fieldset>
+  );
+}
+
 export default function AdminUsersPage() {
   const { data, error, loading, reload } = useResource(() => adminApi.users());
+  const aiAccess = useResource(() => adminApi.aiAccess());
   const session = useResource(() => publicApi.session());
   const superAdmin = session.data?.super_admin ?? false;
   const roles = assignableFor(superAdmin);
@@ -57,6 +97,7 @@ export default function AdminUsersPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
 
   const filtered = useMemo(() => {
     const list = data ?? [];
@@ -89,19 +130,29 @@ export default function AdminUsersPage() {
     }
   }
 
+  async function setGlobalAi(enabled: boolean) {
+    setAiBusy(true);
+    setErr(null);
+    setMsg(null);
+    try {
+      await adminApi.setAiAccess(enabled);
+      setMsg(enabled ? "AI access is enabled globally. Individual worker permissions and task authorization still apply." : "AI is disabled for all workers.");
+      aiAccess.reload();
+    } catch (e) {
+      setErr(actionError(e));
+    } finally {
+      setAiBusy(false);
+    }
+  }
+
   return (
     <>
-      <PageHeader
-        eyebrow="Admin Dashboard"
-        title="Users & Roles"
-        description="Create accounts, approve pending signups, and change roles — same flow as WAP."
-        action={
-          <Button onClick={() => { setCreating(true); setSelected(null); setErr(null); }}>
-            <UserPlus className="size-4" />
-            New account
-          </Button>
-        }
-      />
+      <div className="mb-8 flex flex-wrap items-start justify-end gap-4">
+        <Button onClick={() => { setCreating(true); setSelected(null); setErr(null); }}>
+          <UserPlus className="size-4" />
+          New account
+        </Button>
+      </div>
 
       {(msg || err || inviteUrl) && (
         <div className="mb-4 space-y-2">
@@ -132,6 +183,20 @@ export default function AdminUsersPage() {
           )}
         </div>
       )}
+
+      <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface px-5 py-4">
+        <div>
+          <p className="text-sm font-semibold text-navy">AI access for workers</p>
+          <p className="mt-1 text-xs text-muted">Global control; each worker and each task also has its own permission.</p>
+        </div>
+        <Button
+          variant={aiAccess.data?.enabled ? "secondary" : "primary"}
+          disabled={aiBusy || !aiAccess.data}
+          onClick={() => void setGlobalAi(!aiAccess.data?.enabled)}
+        >
+          {aiBusy ? "Saving…" : aiAccess.data?.enabled ? "Disable AI for everyone" : "Enable AI globally"}
+        </Button>
+      </section>
 
       <Card>
         <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -237,7 +302,8 @@ export default function AdminUsersPage() {
       </Card>
 
       {selected && (
-        <AccountModal
+          <AccountModal
+          key={selected.id}
           user={selected}
           roles={roles}
           busy={busy}
@@ -248,8 +314,11 @@ export default function AdminUsersPage() {
           onReject={() =>
             void run(() => adminApi.rejectUser(selected.id), `Rejected and removed @${selected.username}.`)
           }
-          onSaveRole={(role) =>
-            void run(() => adminApi.updateUser(selected.id, { role }), `Role updated to ${ROLE_LABELS[role]}.`)
+          onSaveRole={(role, skills, aiEnabled) =>
+            void run(
+              () => adminApi.updateUser(selected.id, { role, skills: ["transcriber", "proofreader", "certifier"].includes(role) ? skills : undefined, ai_enabled: ["transcriber", "proofreader", "certifier"].includes(role) ? aiEnabled : undefined }),
+              `Account task roles updated.`,
+            )
           }
           onSuspend={() =>
             void run(
@@ -330,7 +399,7 @@ function AccountModal({
   onClose: () => void;
   onApprove: (role: string) => void;
   onReject: () => void;
-  onSaveRole: (role: string) => void;
+  onSaveRole: (role: string, skills: string[], aiEnabled: boolean) => void;
   onSuspend: () => void;
   onActivate: () => void;
   onResendInvite: () => void;
@@ -338,6 +407,8 @@ function AccountModal({
   const [role, setRole] = useState(
     roles.includes(user.role as AssignableRole) ? user.role : roles[0],
   );
+  const [skills, setSkills] = useState<string[]>(user.skills?.length ? user.skills : defaultTaskSkills(user.role));
+  const [aiEnabled, setAiEnabled] = useState(user.ai_enabled);
   const pending = user.status === "pending";
   const locked = user.role === "super_admin";
 
@@ -380,7 +451,11 @@ function AccountModal({
               </label>
               <select
                 value={role}
-                onChange={(e) => setRole(e.target.value)}
+                onChange={(e) => {
+                  const nextRole = e.target.value;
+                  setRole(nextRole);
+                  if (isWorkerRole(nextRole)) setSkills((current) => [...new Set([...current, ...defaultTaskSkills(nextRole)])]);
+                }}
                 className="mt-2 w-full rounded-lg border border-line bg-cream/40 px-3 py-2.5 text-sm text-navy focus:border-navy focus:outline-none"
               >
                 {roles.map((r) => (
@@ -390,6 +465,16 @@ function AccountModal({
                 ))}
               </select>
             </div>
+          )}
+
+          {!pending && !locked && isWorkerRole(role) && (
+            <>
+              <TaskRoleChecks skills={skills} onChange={setSkills} />
+              <label className="flex items-start gap-2 rounded-lg border border-line px-3 py-3 text-sm text-navy">
+                <input type="checkbox" checked={aiEnabled} onChange={(e) => setAiEnabled(e.target.checked)} />
+                <span><strong>Allow AI transcription for this worker</strong><span className="mt-0.5 block text-xs text-muted">The global switch and task authorization must also be on.</span></span>
+              </label>
+            </>
           )}
 
           {pending && !locked && (
@@ -406,8 +491,11 @@ function AccountModal({
 
           {!pending && !locked && (
             <div className="flex flex-wrap gap-2">
-              <Button disabled={busy || role === user.role} onClick={() => onSaveRole(role)}>
-                Save role
+              <Button
+                disabled={busy || (role === user.role && (!isWorkerRole(role) || sameSkills(skills, user.skills ?? [])) && (!isWorkerRole(role) || aiEnabled === user.ai_enabled))}
+                onClick={() => onSaveRole(role, skills, aiEnabled)}
+              >
+                Save account settings
               </Button>
               {user.status === "active" ? (
                 <Button variant="ghost" disabled={busy} onClick={onSuspend}>
@@ -449,6 +537,7 @@ function CreateAccountModal({
     full_name: string;
     username: string;
     role: string;
+    skills?: string[];
     temporary_password?: string;
     send_invite: boolean;
   }) => void;
@@ -457,6 +546,7 @@ function CreateAccountModal({
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<string>(roles.includes("admin") ? "admin" : (roles[0] ?? "client"));
+  const [skills, setSkills] = useState<string[]>(defaultTaskSkills(role));
   const [sendInvite, setSendInvite] = useState(true);
   const [password, setPassword] = useState("");
   const [localErr, setLocalErr] = useState<string | null>(null);
@@ -477,6 +567,7 @@ function CreateAccountModal({
       full_name: fullName.trim(),
       username: username.trim(),
       role,
+      skills: isWorkerRole(role) ? skills : [],
       send_invite: sendInvite,
       temporary_password: sendInvite ? undefined : password,
     });
@@ -528,7 +619,11 @@ function CreateAccountModal({
             <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Role</label>
             <select
               value={role}
-              onChange={(e) => setRole(e.target.value)}
+              onChange={(e) => {
+                const nextRole = e.target.value;
+                setRole(nextRole);
+                if (isWorkerRole(nextRole)) setSkills((current) => [...new Set([...current, ...defaultTaskSkills(nextRole)])]);
+              }}
               className="mt-1.5 w-full rounded-lg border border-line bg-cream/40 px-3 py-2.5 text-sm text-navy focus:border-navy focus:outline-none"
             >
               {roles.map((r) => (
@@ -538,6 +633,7 @@ function CreateAccountModal({
               ))}
             </select>
           </div>
+          {isWorkerRole(role) && <TaskRoleChecks skills={skills} onChange={setSkills} />}
           <label className="flex items-start gap-3 rounded-lg border border-line bg-cream/30 px-3 py-3 text-sm text-navy">
             <input
               type="checkbox"

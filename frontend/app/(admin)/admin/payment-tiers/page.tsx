@@ -1,7 +1,7 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import { PageHeader, Card, CardTitle, Button, Badge, EmptyState } from "@/components/ui/primitives";
+import { FormEvent, useEffect, useState } from "react";
+import { Card, CardTitle, Button, Badge, EmptyState } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
@@ -9,12 +9,35 @@ import { Tag } from "lucide-react";
 
 export default function PaymentTiersPage() {
   const { data, error, loading, reload } = useResource(() => adminApi.paymentTiers());
+  const pricing = useResource(() => adminApi.clientRate());
   const [name, setName] = useState("");
-  const [rate, setRate] = useState("25");
+  const [rate, setRate] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [unit, setUnit] = useState("per_task");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [clientRate, setClientRate] = useState("");
+  const [priceBusy, setPriceBusy] = useState(false);
+  const [priceMessage, setPriceMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (pricing.data?.rate_per_audio_minute != null) setClientRate(String(pricing.data.rate_per_audio_minute));
+  }, [pricing.data?.rate_per_audio_minute]);
+
+  async function saveClientRate(e: FormEvent) {
+    e.preventDefault();
+    setPriceBusy(true);
+    setPriceMessage(null);
+    try {
+      await adminApi.setClientRate(clientRate);
+      pricing.reload();
+      setPriceMessage("Client rate saved. The client platform can read it from the public pricing endpoint.");
+    } catch {
+      setPriceMessage("Could not save the client rate.");
+    } finally {
+      setPriceBusy(false);
+    }
+  }
 
   async function create(e: FormEvent) {
     e.preventDefault();
@@ -38,12 +61,30 @@ export default function PaymentTiersPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Admin Dashboard"
-        title="Payment Tiers"
-        description="Named worker rates. Assign tiers on worker profiles; wallets settle in the tier currency."
-      />
-
+      <Card className="mb-6">
+        <CardTitle>Client price per audio minute</CardTitle>
+        <p className="mb-4 text-sm text-muted">This is the Texas launch quote rate. It is separate from worker pay, which admins enter on each task.</p>
+        <form onSubmit={saveClientRate} className="flex flex-wrap items-end gap-3">
+          <label className="min-w-48 text-sm font-medium text-navy">
+            Rate (USD / audio minute)
+            <input
+              type="number"
+              min="0"
+              placeholder="0.00"
+              step="0.0001"
+              value={clientRate}
+              onChange={(e) => setClientRate(e.target.value)}
+              required
+              className="mt-1 block w-full rounded-btn border border-line bg-surface px-3 py-2"
+            />
+          </label>
+          <Button type="submit" disabled={priceBusy || !clientRate || !Number.isFinite(Number(clientRate))}>
+            {priceBusy ? "Saving…" : "Save client rate"}
+          </Button>
+        </form>
+        <p className="mt-2 text-xs text-muted">Integration endpoint for the client website: GET /api/v1/public/pricing</p>
+        {priceMessage && <p role="status" className="mt-2 text-sm text-navy">{priceMessage}</p>}
+      </Card>
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
         <Card>
           <CardTitle>Catalog</CardTitle>
@@ -85,6 +126,8 @@ export default function PaymentTiersPage() {
                 value={rate}
                 onChange={(e) => setRate(e.target.value)}
                 type="number"
+                min="0"
+                placeholder="0.00"
                 step="0.01"
                 className="w-full rounded-btn border border-line px-3 py-2"
                 required

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { BookOpen, ExternalLink, LifeBuoy } from "lucide-react";
-import { Card, PageHeader, EmptyState, Badge } from "@/components/ui/primitives";
+import { Card, EmptyState, Badge } from "@/components/ui/primitives";
 import { workerApi } from "@/lib/api/worker";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
@@ -22,12 +22,6 @@ export default function WorkerResourcesPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Worker Dashboard"
-        title="Resources"
-        description="Guides, notes and links from operations — including escalation and formatting rules."
-      />
-
       {loading && !data ? (
         <LoadingCard rows={4} />
       ) : error || !data ? (

@@ -31,7 +31,7 @@ export function TermList({ assignmentId, onPick }: { assignmentId: string; onPic
 
   return (
     <>
-      <label className="mb-3 flex items-center gap-2 rounded-btn border border-line bg-surface px-3 py-2 text-sm">
+      <label className="mb-2 flex items-center gap-2 rounded-btn border border-line bg-surface px-2.5 py-1.5 text-sm">
         <Search className="size-4 text-muted" />
         <input
           value={q}
@@ -45,7 +45,7 @@ export function TermList({ assignmentId, onPick }: { assignmentId: string; onPic
       ) : (
         <ul className="divide-y divide-line-neutral">
           {rows.map((t) => (
-            <li key={t.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
+            <li key={t.id} className="flex items-start justify-between gap-3 py-1.5 text-sm">
               <div>
                 {onPick ? (
                   <button

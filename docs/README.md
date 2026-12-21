@@ -9,7 +9,9 @@ Project documentation. Each original is in [`originals/`](originals/) and has a 
 | [Developer Roles & Engineering Charter v1.2](LexScribe_Developer_Roles_Engineering_Charter_v1.2.md) | Who owns what (Dev 1 / Dev 2), branch rules, phases |
 | [Functional Specification (for developers)](Functional_Specification_For_Developer_Use.md) | Business rules: verbatim, tagging, redaction, intake, pricing |
 | [Shared Functional Addendum v1.0](GlobalSolutions_Shared_Functional_Addendum_KelvinK_KelvinN_v1.0.md) | Cross-team clarifications |
+| [Shared Functional Addendum — Implementation Guide](Shared_Functional_Addendum_Implementation_Guide.md) | Build checklist: shared rules, workflow, ownership, ATs, open decisions (Kibiru + Ndungu) |
 | [Transcription Operations Development Plan v1.1](GlobalSolutions_Kelvin_Kibiru_Transcription_Operations_Development_Plan_v1.1_Official_Brand.md) | Operations workstream plan |
+| [Developer 2 Development Plan](Developer_2_Development_Plan.md) | Kibiru / LexScribe ownership and build sequence |
 
 ## Design
 

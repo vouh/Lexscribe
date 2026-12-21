@@ -1,0 +1,15 @@
+# Production reverse proxy with automatic HTTPS. /api, /health and /dev/media → FastAPI, everything else → Next.js.
+{$DOMAIN} {
+	encode gzip
+	request_body {
+		max_size 500MB
+	}
+
+	@backend path /api/* /health /dev/media/*
+	handle @backend {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}

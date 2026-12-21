@@ -15,6 +15,7 @@ from app.models.enums import SensitiveTagType
 from app.repositories import transcripts as transcripts_repo
 
 TAG_PATTERN = re.compile(r"\{\{SENS:([A-Z_]+)\}\}")
+SPAN_PATTERN = re.compile(r"\{\{SENS:([A-Z_]+)\}\}([\s\S]*?)\{\{/SENS\}\}")
 _VALID = {t.value for t in SensitiveTagType}
 
 
@@ -40,8 +41,16 @@ def harvest(
     transcripts_repo.clear_tags(db, order_id)
 
     entries: list[dict] = []
-    for seg in sorted(segments, key=lambda s: s.segment_index):
+    from app.models import Order
+    from app.documents.layout import paginate
+    order = db.get(Order, order_id)
+    speakers = {s.id: s.display_name or f"Speaker {s.label}" for s in transcripts_repo.speakers_for_order(db, order_id)}
+    layout = paginate(order, sorted(segments, key=lambda s: (s.start_ms, s.segment_index)), speakers,
+                      transcripts_repo.glossary_for_order(db, order_id))
+    locations = iter(layout["sensitive_index"])
+    for seg in sorted(segments, key=lambda s: (s.start_ms, s.segment_index)):
         for tag_type, offset in find_tags(seg.text):
+            location = next(locations, {})
             db.add(
                 SensitiveTag(
                     order_id=order_id,
@@ -58,9 +67,10 @@ def harvest(
                     "start_ms": seg.start_ms,
                     "tag_type": tag_type.value,
                     "char_offset": offset,
-                    # page/line are filled in when the template renderer paginates the transcript
-                    "page": None,
-                    "line": None,
+                    "span_start": offset + len(f"{{{{SENS:{tag_type.value}}}}}"),
+                    "span_end": span.end(2) if (span := SPAN_PATTERN.match(seg.text, offset)) else None,
+                    "page": location.get("page"),
+                    "line": location.get("line"),
                 }
             )
 

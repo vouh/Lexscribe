@@ -1,8 +1,8 @@
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { FastForward, Pause, Play, Rewind } from "lucide-react";
-import { Card } from "@/components/ui/primitives";
+import { resolveMediaUrl } from "@/lib/api/client";
 import type { Media } from "@/lib/api/worker-types";
 import { formatMs } from "./time";
 
@@ -11,33 +11,62 @@ const SKIP_MS = 3000;
 
 export type PlayerHandle = {
   toggle: () => void;
+  pause: () => void;
   skip: (ms: number) => void;
   seek: (ms: number) => void;
   changeSpeed: (direction: 1 | -1) => void;
   currentMs: () => number;
 };
 
-/** HTML5 audio/video player over a short-lived presigned R2 URL. Reports position for segment sync. */
-export const MediaPlayer = forwardRef<PlayerHandle, { media: Media; onTime: (ms: number) => void }>(
-  function MediaPlayer({ media, onTime }, ref) {
-    const el = useRef<HTMLVideoElement>(null);
+/** HTML5 audio/video player over a short-lived media URL. Reports position for segment sync. */
+export const MediaPlayer = forwardRef<
+  PlayerHandle,
+  { media: Media; onTime: (ms: number) => void; title?: string; children?: ReactNode }
+>(function MediaPlayer({ media, onTime, title, children }, ref) {
+    const el = useRef<HTMLMediaElement | null>(null);
     const [playing, setPlaying] = useState(false);
     const [speed, setSpeed] = useState(1);
     const [pos, setPos] = useState(0);
     const [duration, setDuration] = useState((media.duration_seconds ?? 0) * 1000);
     const [loadError, setLoadError] = useState(false);
+    const src = useMemo(() => resolveMediaUrl(media.url), [media.url]);
     const isVideo = media.mime_type?.startsWith("video/") ?? false;
+
+    useEffect(() => {
+      setLoadError(false);
+      setPlaying(false);
+      setPos(0);
+      setDuration((media.duration_seconds ?? 0) * 1000);
+    }, [src, media.duration_seconds]);
 
     useEffect(() => {
       if (el.current) el.current.playbackRate = speed;
     }, [speed]);
 
+    async function togglePlay() {
+      const v = el.current;
+      if (!v || !src) return;
+      try {
+        if (v.paused) {
+          if (v.networkState === HTMLMediaElement.NETWORK_NO_SOURCE) {
+            setLoadError(true);
+            return;
+          }
+          await v.play();
+        } else {
+          v.pause();
+        }
+      } catch {
+        setLoadError(true);
+      }
+    }
+
     useImperativeHandle(ref, () => ({
       toggle: () => {
-        const v = el.current;
-        if (!v) return;
-        if (v.paused) void v.play();
-        else v.pause();
+        void togglePlay();
+      },
+      pause: () => {
+        el.current?.pause();
       },
       skip: (ms) => {
         if (el.current) el.current.currentTime = Math.max(0, el.current.currentTime + ms / 1000);
@@ -53,89 +82,114 @@ export const MediaPlayer = forwardRef<PlayerHandle, { media: Media; onTime: (ms:
       currentMs: () => Math.round((el.current?.currentTime ?? 0) * 1000),
     }));
 
-    if (!media.available || !media.url) {
-      return (
-        <Card className="text-sm text-navy-soft">
-          <strong className="text-navy">Recording unavailable.</strong> {media.reason ?? ""} You can still review the text;
-          playback verification is required before submitting.
-        </Card>
-      );
+    function bindMedia(node: HTMLMediaElement | null) {
+      el.current = node;
     }
 
+    function onMeta(e: React.SyntheticEvent<HTMLMediaElement>) {
+      setDuration(e.currentTarget.duration * 1000);
+    }
+
+    function onTick(e: React.SyntheticEvent<HTMLMediaElement>) {
+      const ms = Math.round(e.currentTarget.currentTime * 1000);
+      setPos(ms);
+      onTime(ms);
+    }
+
+    const unavailable = !media.available || !src;
+
     return (
-      <Card className="space-y-3">
-        <video
-          ref={el}
-          src={media.url}
-          preload="metadata"
-          className={isVideo ? "max-h-64 w-full rounded-btn bg-black" : "hidden"}
-          onPlay={() => setPlaying(true)}
-          onPause={() => setPlaying(false)}
-          onError={() => setLoadError(true)}
-          onLoadedMetadata={(e) => setDuration(e.currentTarget.duration * 1000)}
-          onTimeUpdate={(e) => {
-            const ms = Math.round(e.currentTarget.currentTime * 1000);
-            setPos(ms);
-            onTime(ms);
-          }}
-        />
-        {loadError && (
-          <p role="alert" className="text-sm text-error">
-            The recording link has expired or failed to load. Reload the page for a fresh link.
+      <section className="rounded-card border-2 border-navy/10 bg-surface px-5 py-5 shadow-sm sm:px-7 sm:py-6">
+        {title && <h2 className="mb-4 font-display text-lg font-semibold text-navy">{title}</h2>}
+        {unavailable ? (
+          <p className="mb-4 text-sm text-navy-soft">
+            <strong className="text-navy">Recording unavailable.</strong> {media.reason ?? ""} You can still review the
+            text; playback verification is required before submitting.
           </p>
+        ) : (
+          <>
+            {isVideo ? (
+              <video
+                ref={bindMedia}
+                src={src}
+                preload="metadata"
+                className="mb-4 max-h-72 w-full rounded-btn bg-black"
+                onPlay={() => setPlaying(true)}
+                onPause={() => setPlaying(false)}
+                onError={() => setLoadError(true)}
+                onLoadedMetadata={onMeta}
+                onTimeUpdate={onTick}
+              />
+            ) : (
+              <audio
+                ref={bindMedia}
+                src={src}
+                preload="metadata"
+                className="sr-only"
+                onPlay={() => setPlaying(true)}
+                onPause={() => setPlaying(false)}
+                onError={() => setLoadError(true)}
+                onLoadedMetadata={onMeta}
+                onTimeUpdate={onTick}
+              />
+            )}
+
+            <div className="flex w-full flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void togglePlay()}
+                aria-label={playing ? "Pause" : "Play"}
+                className="grid size-14 shrink-0 place-items-center rounded-pill bg-coral text-white shadow-sm hover:opacity-90"
+              >
+                {playing ? <Pause className="size-6 fill-current" /> : <Play className="size-6 fill-current" />}
+              </button>
+              <button
+                type="button"
+                aria-label="Rewind 3 seconds"
+                className="text-navy hover:text-violet"
+                onClick={() => el.current && (el.current.currentTime = Math.max(0, el.current.currentTime - SKIP_MS / 1000))}
+              >
+                <Rewind className="size-5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Forward 3 seconds"
+                className="text-navy hover:text-violet"
+                onClick={() => el.current && (el.current.currentTime += SKIP_MS / 1000)}
+              >
+                <FastForward className="size-5" />
+              </button>
+              <input
+                type="range"
+                aria-label="Seek"
+                min={0}
+                max={duration || 0}
+                value={pos}
+                onChange={(e) => el.current && (el.current.currentTime = Number(e.target.value) / 1000)}
+                aria-valuetext={`${formatMs(pos)} of ${formatMs(duration)}`}
+                className="min-w-[12rem] flex-1 accent-amber"
+              />
+              <span className="shrink-0 font-mono text-sm font-medium text-navy">
+                {formatMs(pos)} / {formatMs(duration)}
+              </span>
+              <select
+                aria-label="Playback speed"
+                value={speed}
+                onChange={(e) => setSpeed(Number(e.target.value))}
+                className="rounded-btn border border-line bg-surface px-2 py-1.5 text-sm text-navy"
+              >
+                {SPEEDS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}×
+                  </option>
+                ))}
+              </select>
+            </div>
+          </>
         )}
-        <div className="flex flex-wrap items-center gap-4">
-          <button
-            type="button"
-            onClick={() => (el.current?.paused ? void el.current.play() : el.current?.pause())}
-            aria-label={playing ? "Pause" : "Play"}
-            className="grid size-12 place-items-center rounded-pill bg-coral text-white hover:opacity-90"
-          >
-            {playing ? <Pause className="size-5 fill-current" /> : <Play className="size-5 fill-current" />}
-          </button>
-          <button
-            type="button"
-            aria-label="Rewind 3 seconds"
-            className="text-navy hover:text-violet"
-            onClick={() => el.current && (el.current.currentTime = Math.max(0, el.current.currentTime - SKIP_MS / 1000))}
-          >
-            <Rewind className="size-5" />
-          </button>
-          <button
-            type="button"
-            aria-label="Forward 3 seconds"
-            className="text-navy hover:text-violet"
-            onClick={() => el.current && (el.current.currentTime += SKIP_MS / 1000)}
-          >
-            <FastForward className="size-5" />
-          </button>
-          <input
-            type="range"
-            aria-label="Seek"
-            min={0}
-            max={duration || 0}
-            value={pos}
-            onChange={(e) => el.current && (el.current.currentTime = Number(e.target.value) / 1000)}
-            aria-valuetext={`${formatMs(pos)} of ${formatMs(duration)}`}
-            className="min-w-40 flex-1 accent-amber"
-          />
-          <span className="font-mono text-sm text-navy">
-            {formatMs(pos)} / {formatMs(duration)}
-          </span>
-          <select
-            aria-label="Playback speed"
-            value={speed}
-            onChange={(e) => setSpeed(Number(e.target.value))}
-            className="rounded-btn border border-line bg-surface px-2 py-1.5 text-sm text-navy"
-          >
-            {SPEEDS.map((s) => (
-              <option key={s} value={s}>
-                {s}×
-              </option>
-            ))}
-          </select>
-        </div>
-      </Card>
+
+        {children && <div className="mt-4 border-t border-line-neutral pt-4">{children}</div>}
+      </section>
     );
   },
 );

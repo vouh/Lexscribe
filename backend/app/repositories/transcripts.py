@@ -15,7 +15,7 @@ def segments_for_order(db: Session, order_id: uuid.UUID) -> list[TranscriptSegme
         db.scalars(
             select(TranscriptSegment)
             .where(TranscriptSegment.order_id == order_id)
-            .order_by(TranscriptSegment.segment_index)
+            .order_by(TranscriptSegment.start_ms, TranscriptSegment.segment_index)
         )
     )
 
