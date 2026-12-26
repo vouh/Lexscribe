@@ -13,8 +13,8 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "LexScribe Solutions", template: "%s · LexScribe" },
-  description: "Secure legal transcription & proofreading — Texas UFM, Federal and Plain Verbatim.",
+  title: { default: "LexScribe Solutions", template: "%s | LexScribe" },
+  description: "Secure legal transcription & proofreading: Texas UFM, Federal and Plain Verbatim.",
 };
 
 // Runs before first paint so a saved (or system) dark preference never flashes the light theme.

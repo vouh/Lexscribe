@@ -105,6 +105,7 @@ export const navByRole: Record<Role, NavSection[]> = {
     {
       title: "Management",
       items: [
+        { label: "Contact Messages", href: "/admin/contact-messages", icon: Inbox },
         { label: "Users & Roles", href: "/admin/users", icon: UserCog },
         { label: "Resources", href: "/admin/resources", icon: Library },
         { label: "Pricing & Rules", href: "#pricing", icon: Tag },

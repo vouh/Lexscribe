@@ -4,6 +4,7 @@ from .assessments import McqAssessmentSet, McqQuestion, McqResult, McqResultAnsw
 from .assignments import Assignment, QaReview
 from .audit import AuditLog
 from .base import Base
+from .contact import ContactMessage
 from .finance import PaymentTier, RateTableEntry, Wallet, WalletTransaction
 from .identity import User, WorkerProfile
 from .orders import MediaFile, Order
@@ -18,6 +19,7 @@ __all__ = [
     "Assignment",
     "AuditLog",
     "Base",
+    "ContactMessage",
     "GlossaryTerm",
     "McqAssessmentSet",
     "McqQuestion",

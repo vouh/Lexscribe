@@ -580,7 +580,7 @@ export function SplitLoginCard({
               ))}
             </ol>
             <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">
-              Step {regStep} of 4 · {REGISTER_STEPS[regStep - 1]}
+              Step {regStep} of 4: {REGISTER_STEPS[regStep - 1]}
             </p>
 
             {regStep === 1 && (
@@ -656,7 +656,7 @@ export function SplitLoginCard({
               <>
                 <p className="text-sm text-navy-soft">
                   <span className="font-semibold text-success-ink">
-                    ✓ Verified
+                    Verified
                   </span>{" "}
                   {email.trim()}
                 </p>

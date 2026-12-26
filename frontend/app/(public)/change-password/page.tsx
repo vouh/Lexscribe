@@ -73,7 +73,7 @@ export default function ChangePasswordPage() {
               required
             />
             <span className="mt-1 block text-[11px] text-muted">
-              If you used the invite link instead, open that link — you do not need this page.
+              If you used the invite link instead, open that link. You do not need this page.
             </span>
           </label>
           <label className="block text-sm">
