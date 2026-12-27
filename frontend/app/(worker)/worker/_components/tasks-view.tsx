@@ -7,7 +7,7 @@ import { CalendarClock, Clock3, FileAudio, Inbox, ShieldAlert } from "lucide-rea
 import { Badge, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorState, InlineError, LoadingRows } from "@/components/ui/states";
 import { workerApi, errorMessage, notifyAssignmentsChanged } from "@/lib/api/worker";
-import { caseTypeLabel, dueFmt, statusMeta, transcriptTypeLabel } from "@/lib/worker-labels";
+import { caseTypeLabel, dueFmt, statusMeta, transcriptTypeLabel, taskType } from "@/lib/worker-labels";
 import { formatCurrency, formatDuration } from "@/lib/utils";
 import type { Assignment } from "@/lib/api/worker-types";
 import { useResource } from "@/lib/api/use-resource";
@@ -51,7 +51,7 @@ export function TasksView() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted capitalize">
-                      {task.role}
+                      {taskType(task.role)}
                     </p>
                     <h2 className="mt-1 font-display text-lg font-semibold text-navy">
                       {task.order.matter_name || caseTypeLabel[task.order.case_type]}

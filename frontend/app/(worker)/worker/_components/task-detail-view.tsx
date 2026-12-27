@@ -9,7 +9,7 @@ import { ErrorState, InlineError, LoadingCard } from "@/components/ui/states";
 import { TermList } from "@/features/editor/glossary-panel";
 import { errorMessage, notifyAssignmentsChanged, workerApi } from "@/lib/api/worker";
 import type { Assignment } from "@/lib/api/worker-types";
-import { caseTypeLabel, dueFmt, statusMeta, transcriptTypeLabel } from "@/lib/worker-labels";
+import { caseTypeLabel, dueFmt, statusMeta, transcriptTypeLabel, taskType } from "@/lib/worker-labels";
 import { formatCurrency, formatDuration } from "@/lib/utils";
 import { useResource } from "@/lib/api/use-resource";
 
@@ -58,13 +58,13 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-muted capitalize">
-              {data.role}
+              {taskType(data.role)}
             </p>
             <h1 className="font-display text-2xl font-bold text-navy">
               {data.order.matter_name || caseTypeLabel[data.order.case_type]}
             </h1>
             <p className="mt-1 text-sm text-muted">
-              {caseTypeLabel[data.order.case_type]} {data.role === "proofreader" ? "proofreading" : data.role} task
+              {caseTypeLabel[data.order.case_type]} {taskType(data.role).toLowerCase()} task
             </p>
           </div>
           <Badge tone={statusMeta[data.status].tone}>

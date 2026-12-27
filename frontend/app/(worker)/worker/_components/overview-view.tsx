@@ -61,7 +61,7 @@ export function OverviewView() {
       )}
 
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi icon={FileAudio} label="Active Jobs" value={String(data.active_jobs)} note={`${data.offers} new offer(s)`} />
+        <Kpi icon={FileAudio} label="Active Jobs" value={String(data.active_jobs)} note={`${data.offers} available to start`} />
         <Kpi icon={Clock} label="Audio Submitted" value={formatDuration(data.audio_seconds_7d)} note="Last 7 days" />
         <Kpi
           icon={ShieldCheck}
@@ -96,9 +96,14 @@ export function OverviewView() {
             </Link>
           }
         >
-          My Assignments
+          Tasks
         </CardTitle>
-        <AssignmentsTable rows={data.assignments} onChange={onChange} />
+        <AssignmentsTable
+          rows={data.assignments}
+          onChange={onChange}
+          emptyTitle="No tasks available yet"
+          emptyDescription="New tasks appear here when an administrator publishes them."
+        />
       </Card>
     </>
   );

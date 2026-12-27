@@ -46,7 +46,7 @@ export function WalletView() {
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="bg-skeleton text-navy">
                 <tr>
-                  {["When", "Type", "Order", "Amount", "Note"].map((h) => (
+                  {["When", "Type", "Task", "Amount", "Note"].map((h) => (
                     <th key={h} className="px-5 py-3 font-semibold">
                       {h}
                     </th>

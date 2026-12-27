@@ -25,7 +25,7 @@ from app.schemas.production import (
     UploadIn,
 )
 from app.security.rbac import CurrentAdmin, CurrentUser, CurrentWorker, DbSession
-from app.services import delivery, intake, uploads
+from app.services import delivery, intake, stages, uploads
 
 router = APIRouter(tags=["production"])
 
@@ -255,7 +255,7 @@ def worker_agreement(worker: CurrentWorker, db: DbSession):
 
     note = db.scalar(
         select(ResourceNote)
-        .where(ResourceNote.category == "nda", ResourceNote.is_published == True)
+        .where(ResourceNote.category == "nda", ResourceNote.is_published == True, ResourceNote.audience == "worker")
         .order_by(ResourceNote.created_at.desc())
         .limit(1)
     )
@@ -327,7 +327,7 @@ def orders(user: CurrentUser, db: DbSession):
     if user.role != UserRole.SUPER_ADMIN:
         require_client(user)
         query = query.where(Order.client_id == user.id)
-    return [intake.order_out(db, o) for o in db.scalars(query)]
+    return [intake.order_out(db, o) for o in db.scalars(query) if not intake.hidden_admin_draft(db, o)]
 
 
 @router.post("/client/orders", status_code=201)
@@ -339,7 +339,7 @@ def new_order(body: IntakeIn, user: CurrentUser, db: DbSession):
 def order_detail(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
     order = intake.owned_order(db, user, order_id)
     result = intake.order_out(db, order, include_intake=True)
-    result["deliveries"] = intake.deliveries_out(db, order)
+    result["deliveries"] = intake.deliveries_out(db, order, pushed_only=user.role == UserRole.CLIENT) if stages.client_can_open(db, order) else []
     result["timeline"] = intake.client_timeline(db, order)
     result["revisions"] = [
         {"id": str(r.id), "reason": r.reason, "status": r.status, "decision_notes": r.decision_notes}
@@ -415,11 +415,16 @@ def download(
     db: DbSession,
     redacted: bool = False,
     volume: int | None = None,
+    view: bool = False,
 ):
     order = intake.owned_order(db, user, order_id)
     version = db.get(DeliveryVersion, version_id)
     if not version or version.order_id != order.id or format not in {"pdf", "docx"}:
         raise NotFound("Delivery not found")
+    if user.role == UserRole.CLIENT and version.pushed_at is None:
+        raise NotFound("Delivery not found")
+    if user.role == UserRole.CLIENT and not stages.client_can_open(db, order):
+        raise Conflict("You can download this once the order is finalised.", code="NOT_FINALISED")
     source = version
     if volume is not None:
         source = db.scalar(
@@ -433,7 +438,7 @@ def download(
     audit.record(
         db,
         actor_id=user.id,
-        action="delivery.downloaded",
+        action="delivery.viewed" if view else "delivery.downloaded",
         entity_type="delivery_version",
         entity_id=version.id,
         meta={"format": format, "redacted": redacted, "volume": volume},
@@ -475,6 +480,24 @@ def issue_quote(order_id: uuid.UUID, body: QuoteDecision, admin: CurrentAdmin, d
     return intake.quote_out(
         intake.issue_quote(db, admin, intake.owned_order(db, admin, order_id, lock=True), body)
     )
+
+
+class StageIn(BaseModel):
+    stage: Literal["pending", "review", "accepted", "in_progress", "qa", "completed", "awaiting_payment", "finalised"]
+
+
+@router.put("/admin/orders/{order_id}/stage")
+def set_order_stage(order_id: uuid.UUID, body: StageIn, admin: CurrentAdmin, db: DbSession):
+    order = intake.owned_order(db, admin, order_id, lock=True)
+    stages.set_stage(db, admin, order, body.stage)
+    return intake.order_out(db, order)
+
+
+@router.post("/admin/orders/{order_id}/push")
+def push_to_client(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
+    order = intake.owned_order(db, admin, order_id, lock=True)
+    stages.push(db, admin, order)
+    return intake.order_out(db, order)
 
 
 @router.post("/admin/orders/{order_id}/approve-intake")

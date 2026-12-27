@@ -42,18 +42,34 @@ VISIBLE_STATUSES = (
 )
 
 
-def to_out(db: Session, rows: Sequence[Assignment]) -> list[AssignmentOut]:
+def to_out(db: Session, rows: Sequence[Assignment], viewer: User | None = None) -> list[AssignmentOut]:
+    """viewer: whose claims decide between "Claim" and "Waiting" on open tasks. Others' claims stay private."""
     from app.rules import format_profile
+
+    claimed = assignments_repo.claimed_task_ids(db, viewer.id) if viewer else set()
+
+    def is_open(a: Assignment) -> bool:
+        return a.worker_id is None and a.status in (AssignmentStatus.OFFERED, AssignmentStatus.WAITING_APPROVAL)
+
+    def status_for_viewer(a: Assignment) -> AssignmentStatus:
+        if not is_open(a):
+            return a.status
+        return AssignmentStatus.WAITING_APPROVAL if a.id in claimed else AssignmentStatus.OFFERED
 
     order_ids = list({a.order_id for a in rows})
     audio = orders_repo.audio_seconds(db, order_ids)
     low = transcripts_repo.low_confidence_counts(db, order_ids, get_settings().ai_confidence_threshold)
-    sensitive = transcripts_repo.orders_with_tags(db, order_ids)
+    sensitive = set(transcripts_repo.orders_with_tags(db, order_ids))
+    if order_ids:
+        from app.models.production import OrderIntake
+        for record in db.scalars(select(OrderIntake).where(OrderIntake.order_id.in_(order_ids))):
+            if record.details.get("contains_sensitive") is True:
+                sensitive.add(record.order_id)
     return [
         AssignmentOut(
             id=a.id,
             role=a.role,
-            status=a.status,
+            status=status_for_viewer(a),
             due_at=a.due_at,
             accepted_at=a.accepted_at,
             submitted_at=a.submitted_at,
@@ -64,7 +80,7 @@ def to_out(db: Session, rows: Sequence[Assignment]) -> list[AssignmentOut]:
             contains_sensitive=a.order_id in sensitive,
             estimated_pay=float(a.estimated_pay or 0),
             pay_currency=a.pay_currency,
-            available_to_claim=a.worker_id is None and a.status == AssignmentStatus.OFFERED,
+            available_to_claim=is_open(a) and a.id not in claimed,
             format_profile=format_profile(
                 a.order.transcript_type,
                 verbatim_mode=str(getattr(a.order.verbatim_mode, "value", a.order.verbatim_mode)),
@@ -78,6 +94,14 @@ def list_for_worker(
     db: Session, worker: User, statuses: Sequence[AssignmentStatus] = VISIBLE_STATUSES
 ) -> list[Assignment]:
     return assignments_repo.for_worker(db, worker.id, statuses)
+
+
+def task_board(db: Session, worker: User) -> list[Assignment]:
+    """The worker Tasks page and dashboard: open tasks plus the worker's own. Super admins see every task."""
+    # Compare by value so reload / StrEnum identity quirks never hide the board.
+    if str(getattr(worker.role, "value", worker.role)) == "super_admin":
+        return assignments_repo.all_tasks(db)
+    return assignments_repo.tasks_for_worker(db, worker.id)
 
 
 def get_scoped(db: Session, worker: User, assignment_id: uuid.UUID) -> Assignment:

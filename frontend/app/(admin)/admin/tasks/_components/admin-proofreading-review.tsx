@@ -46,7 +46,7 @@ export function AdminProofreadingReview({ taskId }: { taskId: string }) {
         <h1 className="mt-1 font-display text-2xl font-semibold text-navy">
           Final review · {data.assignment.order.matter_name || data.assignment.order.reference}
         </h1>
-        <p className="mt-1 text-sm text-muted">Review the proofread transcript and audio before releasing it to the client.</p>
+        <p className="mt-1 text-sm text-muted">Review the proofread transcript and audio before approving it. You push it to the client from the task afterwards.</p>
       </header>
 
       <InlineError message={message} />
@@ -81,7 +81,7 @@ export function AdminProofreadingReview({ taskId }: { taskId: string }) {
           Return to proofreading
         </Button>
         <Button disabled={busy} onClick={() => void finalize(true)}>
-          {busy ? "Saving…" : "Approve & send to client"}
+          {busy ? "Saving…" : "Approve transcript"}
         </Button>
       </div>
     </div>

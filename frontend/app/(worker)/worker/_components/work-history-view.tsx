@@ -5,7 +5,7 @@ import { Badge, Card, EmptyState } from "@/components/ui/primitives";
 import { workerApi } from "@/lib/api/worker";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
-import { dateFmt, statusMeta, SUBMITTED_RECENT_DAYS } from "@/lib/worker-labels";
+import { dateFmt, statusMeta, SUBMITTED_RECENT_DAYS, taskType } from "@/lib/worker-labels";
 import type { AssignmentStatus } from "@/lib/api/worker-types";
 
 export function WorkHistoryView() {
@@ -36,7 +36,7 @@ export function WorkHistoryView() {
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead className="bg-skeleton text-navy">
               <tr>
-                {["Order", "Matter", "Role", "Format", "Status", "Submitted"].map((h) => (
+                {["Task", "Matter", "Task type", "Format", "Status", "Submitted"].map((h) => (
                   <th key={h} className="px-5 py-3 font-semibold">
                     {h}
                   </th>
@@ -51,7 +51,7 @@ export function WorkHistoryView() {
                   <tr key={r.id} className="border-t border-line-neutral text-navy">
                     <td className="px-5 py-3 font-mono text-[13px]">{r.order_reference ?? "—"}</td>
                     <td className="px-5 py-3">{r.matter_name ?? "—"}</td>
-                    <td className="px-5 py-3 capitalize">{r.role ?? "—"}</td>
+                    <td className="px-5 py-3 capitalize">{taskType(r.role)}</td>
                     <td className="px-5 py-3">{r.transcript_type ?? "—"}</td>
                     <td className="px-5 py-3">
                       <Badge tone={meta.tone}>{meta.label}</Badge>

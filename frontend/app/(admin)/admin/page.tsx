@@ -10,6 +10,7 @@ import { operationsApi } from "@/lib/api/operations";
 import { useResource } from "@/lib/api/use-resource";
 import { dateTime, money, ORDER_STATUS, words } from "@/lib/order-labels";
 import { cn } from "@/lib/utils";
+import { taskType } from "@/lib/worker-labels";
 
 export default function AdminOverviewPage() {
   const { data, error, loading, reload } = useResource(operationsApi.overview);
@@ -79,7 +80,7 @@ export default function AdminOverviewPage() {
             {data.deadlines.map((d) => (
               <tr key={`${d.order_id}-${d.role}-${d.due_at}`}>
                 <td><Link href={`/admin/orders/${d.order_id}`} className="font-semibold text-violet">{d.reference}</Link></td>
-                <td>{words(d.role)}</td>
+                <td>{taskType(d.role)}</td>
                 <td>{d.worker ?? "Unassigned"}</td>
                 <td>{dateTime(d.due_at)}</td>
                 <td><Badge tone={d.overdue ? "error" : "warning"}>{d.overdue ? "Overdue" : "Due soon"}</Badge></td>

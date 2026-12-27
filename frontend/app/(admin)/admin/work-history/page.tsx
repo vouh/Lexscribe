@@ -5,6 +5,7 @@ import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { History } from "lucide-react";
+import { taskType } from "@/lib/worker-labels";
 
 export default function AdminWorkHistoryPage() {
   const { data, error, loading, reload } = useResource(() => adminApi.workHistory());
@@ -24,7 +25,7 @@ export default function AdminWorkHistoryPage() {
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="bg-skeleton text-navy">
                 <tr>
-                  {["Order", "Matter", "Role", "Status", "Submitted"].map((h) => (
+                  {["Order", "Matter", "Task type", "Status", "Submitted"].map((h) => (
                     <th key={h} className="px-5 py-3 font-semibold">
                       {h}
                     </th>
@@ -36,7 +37,7 @@ export default function AdminWorkHistoryPage() {
                   <tr key={r.id} className="border-t border-line-neutral text-navy">
                     <td className="px-5 py-3 font-mono text-[13px]">{r.order_reference ?? "—"}</td>
                     <td className="px-5 py-3">{r.matter_name ?? "—"}</td>
-                    <td className="px-5 py-3 capitalize">{r.role ?? "—"}</td>
+                    <td className="px-5 py-3 capitalize">{taskType(r.role)}</td>
                     <td className="px-5 py-3">
                       <Badge tone="neutral">{r.status ?? "—"}</Badge>
                     </td>

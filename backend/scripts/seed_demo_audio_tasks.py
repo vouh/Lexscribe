@@ -1,4 +1,4 @@
-"""Download 3 public-domain speech samples and seed them as editable worker tasks.
+"""Download a public-domain speech sample and seed it as one editable worker task.
 
 Sources (LibriSpeech / DeepSpeech test clips — public-domain book readings):
   https://github.com/mozilla/DeepSpeech/tree/master/audio
@@ -65,55 +65,20 @@ AUDIO_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "audio"
 _BASE = "https://raw.githubusercontent.com/njetty/audio.cpp/8a985333f86748d18f4e839153bd72c219af1cc7/assets/asr_validation/librispeech"
 SAMPLES = [
     {
-        "file": "demo_librispeech_6930_0000.wav",
-        "url": f"{_BASE}/librispeech_test_clean_6930-75918-0000.wav",
+        "file": "demo_librispeech_6930_0001.wav",
+        "url": f"{_BASE}/librispeech_test_clean_6930-75918-0001.wav",
         "reference": "LS-DEMO-0001",
-        "matter": "Demo — Civil deposition excerpt",
+        "matter": "Demo — Alvarez v. Brightwater Holdings",
         "case_type": CaseType.CIVIL,
         "transcript_type": TranscriptType.TEXAS_UFM,
         "pay": Decimal("45.00"),
         "glossary": [
-            ("Nguyen", "Witness — spell Quyen Nguyen", "name"),
-            ("Exhibit 14A", "Contract packet", "exhibit"),
-            ("Guadalupe", "Street name near courthouse", "place"),
+            ("Alvarez", "Plaintiff", "name"),
+            ("Brightwater Holdings", "Defendant company", "name"),
         ],
         "draft": [
-            (0, 2500, "A", "The examination and testimony of the experts enabled the Commission to conclude."),
-            (2500, 5500, "A", "Five shots may have been fired, according to the report."),
-        ],
-    },
-    {
-        "file": "demo_librispeech_6930_0001.wav",
-        "url": f"{_BASE}/librispeech_test_clean_6930-75918-0001.wav",
-        "reference": "LS-DEMO-0002",
-        "matter": "Demo — Criminal appeal oral argument",
-        "case_type": CaseType.CRIMINAL_APPEAL,
-        "transcript_type": TranscriptType.FEDERAL,
-        "pay": Decimal("55.00"),
-        "glossary": [
-            ("Rodriguez", "Appellant counsel", "name"),
-            ("Brady", "Brady material discussion", "legal"),
-        ],
-        "draft": [
-            (0, 3000, "A", "May it please the Court, counsel for the appellant."),
-            (3000, 6500, "B", "Your Honor, the record shows the motion was timely filed."),
-        ],
-    },
-    {
-        "file": "demo_librispeech_7902_0000.wav",
-        "url": f"{_BASE}/librispeech_test_other_7902-96591-0000.wav",
-        "reference": "LS-DEMO-0003",
-        "matter": "Demo — Plain verbatim interview",
-        "case_type": CaseType.NON_COURT,
-        "transcript_type": TranscriptType.PLAIN_VERBATIM,
-        "pay": Decimal("35.00"),
-        "glossary": [
-            ("Acme Holdings", "Client company name", "name"),
-            ("Series B", "Funding round referenced", "legal"),
-        ],
-        "draft": [
-            (0, 2800, "A", "So, um, we started the Series B conversations in March."),
-            (2800, 6000, "B", "Right — and Acme Holdings signed the term sheet that week."),
+            (0, 7600, "A", "The English forwarded to the French baskets of flowers, of which they had made a plentiful provision to greet the arrival of the young princess."),
+            (7600, 14200, "A", "The French in return invited the English to a supper which was to be given the next day."),
         ],
     },
 ]
@@ -330,8 +295,63 @@ def _seed_one(db, worker: User, client: User, sample: dict) -> None:
     print(f"  created {ref} → task {assignment.id} ({duration}s audio)")
 
 
+def _seed_invoice_and_transcript(db, order: Order) -> None:
+    """An unpaid invoice and a finished file, so every order stage can be tried. Safe to run twice."""
+    from app.documents.export import export_docx, export_pdf
+    from app.documents.layout import paginate
+    from app.models.enums import ADMIN_ROLES
+    from app.models.production import DeliveryVersion, Quote
+
+    if not db.scalar(select(Quote.id).where(Quote.order_id == order.id)):
+        db.add(
+            Quote(
+                order_id=order.id,
+                amount=Decimal("75.00"),
+                currency="USD",
+                breakdown={"note": "Demo invoice"},
+                expires_at=datetime.now(UTC) + timedelta(days=30),
+                payment_status="unpaid",
+                payment_plan="full",
+            )
+        )
+    admin = db.scalar(select(User).where(User.role.in_(ADMIN_ROLES)).order_by(User.created_at))
+    if admin and not db.scalar(select(DeliveryVersion.id).where(DeliveryVersion.order_id == order.id)):
+        segments = list(
+            db.scalars(
+                select(TranscriptSegment)
+                .where(TranscriptSegment.order_id == order.id)
+                .order_by(TranscriptSegment.segment_index)
+            )
+        )
+        names = {
+            sp.id: sp.display_name or f"Speaker {sp.label}"
+            for sp in db.scalars(select(Speaker).where(Speaker.order_id == order.id))
+        }
+        layout = paginate(order, segments, names)
+        db.add(
+            DeliveryVersion(
+                order_id=order.id,
+                version=1,
+                source_hash="demo",
+                snapshot={
+                    "matter_name": order.matter_name,
+                    "transcript": [
+                        {"start_ms": seg.start_ms, "speaker": names.get(seg.speaker_id), "text": seg.text}
+                        for seg in segments
+                    ],
+                },
+                artifacts={},
+                pdf=export_pdf(layout, order.reference),
+                docx=export_docx(layout, order.reference),
+                approved_by=admin.id,
+            )
+        )
+    db.commit()
+    print(f"  {order.reference}: demo invoice and transcript ready")
+
+
 def main() -> None:
-    p = argparse.ArgumentParser(description="Seed 3 demo audio transcription tasks")
+    p = argparse.ArgumentParser(description="Seed one demo audio transcription task")
     p.add_argument("--worker-email", default="worker@lexscribe.local")
     p.add_argument("--password", default="LexScribe1!")
     args = p.parse_args()
@@ -346,11 +366,12 @@ def main() -> None:
         print("Seeding orders / media / drafts / glossary / assignments…")
         for sample in SAMPLES:
             _seed_one(db, worker, client, sample)
+            _seed_invoice_and_transcript(db, db.scalar(select(Order).where(Order.reference == sample["reference"])))
 
     print()
     print("Done. Test in the site:")
     print(f"  1. Sign in at /login as {args.worker_email} / {args.password}")
-    print("  2. Open Worker → Tasks (3 demo jobs: LS-DEMO-0001 … 0003)")
+    print("  2. Open Worker → Tasks (one demo job: LS-DEMO-0001)")
     print("  3. Learn more → see Matter glossary → Open transcript editor")
     print("  4. Play audio (served from /dev/media/…), edit pending AI-style segments")
     print()

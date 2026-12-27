@@ -1,0 +1,26 @@
+# Scanner for the backend running directly on Windows. No database or application containers.
+# Start: docker compose -f docker-compose.scanner.yml up -d
+name: lexscribe-scanner
+
+services:
+  scanner:
+    image: clamav/clamav:stable
+    ports:
+      - "127.0.0.1:13310:3310"
+    volumes:
+      - signatures:/var/lib/clamav
+      - ./infrastructure/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+    environment:
+      FRESHCLAM_CONF_TestDatabases: "no"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "clamdscan", "--config-file=/etc/clamav/clamd.conf", "--ping=1"]
+      interval: 30s
+      timeout: 10s
+      start_period: 120s
+      retries: 5
+    mem_limit: 1600m
+    memswap_limit: 2800m
+
+volumes:
+  signatures:

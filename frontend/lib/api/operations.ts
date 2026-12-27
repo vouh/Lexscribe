@@ -37,6 +37,7 @@ export type RuleSpec = { transcript_type: string; version: number; label: string
 export type AccountProfile = { email: string; full_name: string; username: string; role: string; created_at: string };
 export type NotificationFeed = {
   unread: number;
+  has_more?: boolean;
   items: { id: string; kind: string; title: string; body: string; href: string | null; created_at: string; read: boolean }[];
 };
 
@@ -46,6 +47,8 @@ export const operationsApi = {
   order: (id: string) => api<AdminOrder>(`/admin/orders/${id}`),
   issueQuote: (id: string, body: { amount: string; reason: string; payment_plan: string }) =>
     api(`/admin/orders/${id}/quote`, json("POST", body)),
+  setStage: (id: string, stage: string) => api<Order>(`/admin/orders/${id}/stage`, json("PUT", { stage })),
+  pushToClient: (id: string) => api<Order>(`/admin/orders/${id}/push`, json("POST")),
   approveIntake: (id: string) => api(`/admin/orders/${id}/approve-intake`, json("POST")),
   protectIdentities: (id: string, protected_identities: Record<string, string>) =>
     api(`/admin/tasks/orders/${id}`, json("PATCH", { protected_identities })),
@@ -67,7 +70,7 @@ export const operationsApi = {
 export const accountApi = {
   profile: () => api<AccountProfile>("/account/profile"),
   updateProfile: (body: { full_name: string; username: string }) => api<AccountProfile>("/account/profile", json("PATCH", body)),
-  notifications: () => api<NotificationFeed>("/account/notifications"),
+  notifications: (limit = 20, offset = 0) => api<NotificationFeed>(`/account/notifications?limit=${limit}&offset=${offset}`),
   read: (id: string) => api(`/account/notifications/${id}/read`, json("POST")),
   readAll: () => api("/account/notifications/read-all", json("POST")),
 };

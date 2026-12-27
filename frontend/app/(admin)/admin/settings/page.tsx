@@ -1,13 +1,27 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
+import { UserCog } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { useResource } from "@/lib/api/use-resource";
 import { Button, Card } from "@/components/ui/primitives";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
+import { EmailNotificationSettings } from "@/components/support/notification-settings";
+import { DashboardModal } from "@/components/ui/dashboard-modal";
+import { UserManagement } from "@/components/admin/user-management";
 
 type Readiness = { checks: { name: string; configured: boolean }[]; automatic_deletion_enabled: boolean; note: string };
 export default function SettingsPage() {
+  const [rolesOpen, setRolesOpen] = useState(false);
+  return <div className="space-y-5">
+    <div className="flex justify-end"><Button onClick={() => setRolesOpen(true)}><UserCog className="size-4" />Roles</Button></div>
+    <EmailNotificationSettings /><ProductionReadiness />
+    {rolesOpen && <DashboardModal title="Accounts & roles" onClose={() => setRolesOpen(false)} wide><UserManagement initialTab="all" compact /></DashboardModal>}
+  </div>;
+}
+
+function ProductionReadiness() {
   const { data, error, loading, reload } = useResource(() => api<Readiness>("/admin/production-readiness"));
   if (loading && !data) return <LoadingCard rows={4} />;
   if (error) return <ErrorCard error={error} onRetry={reload} />;

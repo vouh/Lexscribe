@@ -38,6 +38,7 @@ from app.schemas.assessments import (
 )
 from app.schemas.leaderboard import LeaderboardRowOut
 from app.schemas.worker import GlossaryTermOut, OrderSummary, WorkspaceOut
+from app.schemas.resources import ResourceNoteIn, ResourceNotePatch, ResourceUploadIn
 from app.security.rbac import CurrentAdmin, DbSession
 from app.services import ai_controls, assessments, command_intel, commercial_settings, leaderboard, payment_tiers, tasks, transcripts, wallets, work_history
 from app.repositories import assignments as assignments_repo
@@ -86,6 +87,14 @@ class TaskCreateIn(BaseModel):
     pay_currency: str = Field(default="USD", min_length=3, max_length=3)
 
 
+class TaskAssignIn(BaseModel):
+    worker_id: uuid.UUID
+
+
+class TaskPublishedIn(BaseModel):
+    published: bool
+
+
 class ProofreadingFinalizeIn(BaseModel):
     approve: bool
 
@@ -118,8 +127,17 @@ class GlossaryTermIn(BaseModel):
     category: str | None = Field(default=None, max_length=40)
 
 
-def _task_out(task) -> dict:
+def _task_out(task, db=None) -> dict:
+    client = None
+    if db is not None:
+        from app.models import User
+        from app.services import intake, stages
+        quote = stages.quote_for(db, task.order)
+        client = db.get(User, task.order.client_id)
     return {
+        **({"client_id": str(task.order.client_id), "client_name": client.full_name if client else None,
+            "stage": stages.current(db, task.order, quote), "payment_status": quote.payment_status if quote else None,
+            "deliveries": intake.deliveries_out(db, task.order)} if db is not None else {}),
         "id": str(task.id),
         "role": task.role.value,
         "status": task.status.value,
@@ -130,22 +148,33 @@ def _task_out(task) -> dict:
         "worker_email": task.worker.email if task.worker else None,
         "estimated_pay": float(task.estimated_pay or 0),
         "pay_currency": task.pay_currency,
+        "published": task.published,
+        "claim_count": len(assignments_repo.claims(db, task.id)) if db is not None and task.worker_id is None else 0,
     }
 
 
 @router.get("/tasks/orders")
 def task_orders(_: CurrentAdmin, db: DbSession) -> list[dict]:
-    return [OrderSummary.model_validate(order).model_dump(mode="json") for order in tasks.list_orders(db)]
+    from app.models import User
+
+    result = []
+    for order in tasks.list_orders(db):
+        client = db.get(User, order.client_id)
+        result.append({
+            **OrderSummary.model_validate(order).model_dump(mode="json"),
+            "client_name": client.full_name if client else None,
+        })
+    return result
 
 
 @router.get("/tasks")
 def admin_tasks(_: CurrentAdmin, db: DbSession) -> list[dict]:
-    return [_task_out(task) for task in tasks.list_tasks(db)]
+    return [_task_out(task, db) for task in tasks.list_tasks(db)]
 
 
 @router.get("/tasks/claims")
 def task_claims(_: CurrentAdmin, db: DbSession) -> list[dict]:
-    return [_task_out(task) for task in tasks.list_tasks(db, claims_only=True)]
+    return [_task_out(task, db) for task in tasks.list_tasks(db, claims_only=True)]
 
 
 @router.post("/tasks", status_code=201)
@@ -163,14 +192,34 @@ def create_task(body: TaskCreateIn, admin: CurrentAdmin, db: DbSession) -> dict:
     return _task_out(task)
 
 
-@router.post("/tasks/{task_id}/approve-claim")
-def approve_task_claim(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
-    return _task_out(tasks.approve_claim(db, admin, task_id))
+@router.put("/tasks/{task_id}/published")
+def set_task_published(task_id: uuid.UUID, body: TaskPublishedIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return _task_out(tasks.set_published(db, admin, task_id, body.published), db)
 
 
-@router.post("/tasks/{task_id}/reject-claim")
-def reject_task_claim(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
-    return _task_out(tasks.reject_claim(db, admin, task_id))
+@router.get("/tasks/{task_id}/people")
+def task_people(task_id: uuid.UUID, _: CurrentAdmin, db: DbSession) -> dict:
+    return tasks.people_for_task(db, task_id)
+
+
+@router.post("/tasks/{task_id}/assign")
+def assign_task(task_id: uuid.UUID, body: TaskAssignIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return _task_out(tasks.assign_task(db, admin, task_id, body.worker_id), db)
+
+
+@router.post("/tasks/{task_id}/open")
+def open_task(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return _task_out(tasks.open_task(db, admin, task_id), db)
+
+
+@router.post("/tasks/{task_id}/claims/{worker_id}/approve")
+def approve_task_claim(task_id: uuid.UUID, worker_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return _task_out(tasks.approve_claim(db, admin, task_id, worker_id), db)
+
+
+@router.post("/tasks/{task_id}/claims/{worker_id}/reject")
+def reject_task_claim(task_id: uuid.UUID, worker_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return _task_out(tasks.reject_claim(db, admin, task_id, worker_id), db)
 
 
 @router.get("/tasks/{task_id}/workspace", response_model=WorkspaceOut)
@@ -465,19 +514,17 @@ def list_resources(_: CurrentAdmin, db: DbSession) -> list:
 
 
 @router.post("/resources", status_code=201)
-def create_resource(body: dict, admin: CurrentAdmin, db: DbSession):
-    from app.schemas.resources import ResourceNoteIn
+def create_resource(body: ResourceNoteIn, admin: CurrentAdmin, db: DbSession):
     from app.services import resources
 
-    return resources.create(db, admin, ResourceNoteIn.model_validate(body))
+    return resources.create(db, admin, body)
 
 
 @router.patch("/resources/{note_id}")
-def update_resource(note_id: uuid.UUID, body: dict, admin: CurrentAdmin, db: DbSession):
-    from app.schemas.resources import ResourceNotePatch
+def update_resource(note_id: uuid.UUID, body: ResourceNotePatch, admin: CurrentAdmin, db: DbSession):
     from app.services import resources
 
-    return resources.update(db, admin, note_id, ResourceNotePatch.model_validate(body))
+    return resources.update(db, admin, note_id, body)
 
 
 @router.delete("/resources/{note_id}")
@@ -485,3 +532,24 @@ def delete_resource(note_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> d
     from app.services import resources
 
     return resources.delete(db, admin, note_id)
+
+
+@router.post("/resources/{note_id}/upload")
+def resource_upload(note_id: uuid.UUID, body: ResourceUploadIn, admin: CurrentAdmin, db: DbSession):
+    from app.services import resources
+
+    return resources.start_upload(db, admin, note_id, body)
+
+
+@router.post("/resources/{note_id}/upload/complete")
+def resource_upload_complete(note_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
+    from app.services import resources
+
+    return resources.finish_upload(db, admin, note_id)
+
+
+@router.get("/resources/{note_id}/file")
+def resource_file(note_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
+    from app.services import resources
+
+    return resources.file_url(db, admin, note_id)

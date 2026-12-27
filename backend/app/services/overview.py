@@ -20,7 +20,9 @@ def _aware(dt: datetime) -> datetime:
 
 def overview(db: Session, worker: User) -> OverviewOut:
     now = datetime.now(UTC)
-    rows = assignments.list_for_worker(db, worker)
+    rows = assignments.list_for_worker(db, worker)  # the worker's own jobs, for the figures
+    board = [a for a in assignments.task_board(db, worker) if a.status in OPEN]  # same list as the Tasks page
+    board_out = assignments.to_out(db, board, worker)
     out = assignments.to_out(db, rows)
     by_id = {a.id: a for a in out}
 
@@ -36,14 +38,14 @@ def overview(db: Session, worker: User) -> OverviewOut:
     return OverviewOut(
         full_name=worker.full_name,
         active_jobs=sum(1 for a in rows if a.status in ACTIVE),
-        offers=sum(1 for a in rows if a.status == AssignmentStatus.OFFERED),
+        offers=sum(1 for a in board_out if a.status == AssignmentStatus.OFFERED),
         audio_seconds_7d=sum(per_day.values()),
         quality=reviews.quality_for(db, worker),
         earnings_this_month=earnings_summary.this_month,
         earnings_currency=earnings_summary.currency,
         status_counts=dict(Counter(a.status.value for a in rows)),
         daily_output=[DailyOutput(date=d.isoformat(), audio_minutes=round(s / 60, 1)) for d, s in per_day.items()],
-        assignments=[by_id[a.id] for a in rows if a.status in OPEN],
+        assignments=board_out,
         latest_reviews=reviews.reviews_for_worker(db, worker, limit=3),
         clearance_level=profile.clearance_level if profile else None,
         csr_eligible=bool(profile and profile.csr_eligible),

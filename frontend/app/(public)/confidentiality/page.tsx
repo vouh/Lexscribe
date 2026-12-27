@@ -19,7 +19,6 @@ export default function ConfidentialityPage() {
     <PublicPage
       eyebrow="Confidentiality"
       title="Built for privileged legal evidence."
-      description="How LexScribe Solutions protects your confidential recordings, transcripts, and sensitive information."
     >
       <div className="ls-grid3">
         {items.map(([title, body]) => (

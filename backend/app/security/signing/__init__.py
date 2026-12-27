@@ -7,6 +7,7 @@ work without Cloudflare R2.
 from functools import lru_cache
 
 import boto3
+from botocore.config import Config
 
 from app.core.config import get_settings
 
@@ -21,7 +22,8 @@ def _r2_client():
         endpoint_url=s.r2_endpoint_url,
         aws_access_key_id=s.r2_access_key_id,
         aws_secret_access_key=s.r2_secret_access_key,
-        region_name="auto",
+        region_name=s.r2_region,
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path" if s.r2_force_path_style else "auto"}),
     )
 
 

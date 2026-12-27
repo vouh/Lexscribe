@@ -4,7 +4,7 @@ import hashlib
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, true
 
 from app import audit
 from app.core.errors import Conflict
@@ -23,10 +23,13 @@ from app.repositories.orders import original_recordings
 from app.services.redaction_workflow import current_hash
 
 
-def latest(db, order_id):
+def latest(db, order_id, *, pushed_only=False):
     return db.scalar(
         select(DeliveryVersion)
-        .where(DeliveryVersion.order_id == order_id)
+        .where(
+            DeliveryVersion.order_id == order_id,
+            DeliveryVersion.pushed_at.is_not(None) if pushed_only else true(),
+        )
         .order_by(DeliveryVersion.version.desc())
         .limit(1)
     )

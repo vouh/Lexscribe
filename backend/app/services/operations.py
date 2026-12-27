@@ -8,8 +8,8 @@ from decimal import Decimal
 
 from sqlalchemy import func, or_, select
 
-from app.models import Assignment, AuditLog, ContactMessage, Order, PayrollRecord, RedactionRequest, User
-from app.models.enums import AssignmentStatus, OrderStatus, PayrollStatus, RedactionStatus, UserStatus
+from app.models import Assignment, AuditLog, ContactMessage, Order, PayrollRecord, User
+from app.models.enums import AssignmentStatus, OrderStatus, PayrollStatus, UserStatus
 from app.models.production import DeliveryVersion, PaymentEvent, Quote, RevisionRequest
 from app.services import intake
 
@@ -35,7 +35,6 @@ def overview(db, now: datetime | None = None) -> dict:
         ("Orders ready to assign", by_status.get(OrderStatus.ELIGIBILITY_CHECK, 0), "/admin/tasks"),
         ("Task claims to approve", _count(db, Assignment, Assignment.status == AssignmentStatus.WAITING_APPROVAL), "/admin/tasks"),
         ("Transcripts ready for release", pending_release, "/admin/tasks"),
-        ("Redaction decisions", _count(db, RedactionRequest, RedactionRequest.status.in_((RedactionStatus.PENDING_APPROVAL, RedactionStatus.PENDING_REVIEW))), "/admin/redactions"),
         ("Revision requests", _count(db, RevisionRequest, RevisionRequest.status == "requested"), "/admin/orders"),
         ("Accounts to approve", _count(db, User, User.status == UserStatus.PENDING), "/admin/users"),
         ("New contact messages", _count(db, ContactMessage, ContactMessage.status == "new"), "/admin/contact-messages"),

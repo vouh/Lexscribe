@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Badge, Button, Card, CardTitle } from "@/components/ui/primitives";
@@ -12,6 +13,9 @@ import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
 import { dateTime, money, ORDER_STATUS, PAYMENT_LABEL, words } from "@/lib/order-labels";
 import { formatDuration } from "@/lib/utils";
+import { taskType } from "@/lib/worker-labels";
+import { OrderStageControl } from "@/components/production/order-stage-control";
+import { PushToClient } from "@/components/production/push-to-client";
 
 const PROTECTED_CASES = ["juvenile", "termination", "parental_rights"];
 
@@ -65,8 +69,8 @@ export default function AdminOrderPage() {
   return (
     <div className="space-y-6">
       <div>
-        <Link href="/admin/orders" className="text-sm font-semibold text-violet">Back to orders</Link>
-        <div className="mt-2 flex flex-wrap items-center gap-3">
+        <Link href="/admin/orders" className="inline-flex items-center gap-2 rounded-btn bg-amber px-5 py-3 text-sm font-semibold text-on-accent shadow-sm transition-colors hover:bg-amber-hover"><ArrowLeft className="size-4" aria-hidden /> Back to orders</Link>
+        <div className="mt-5 flex flex-wrap items-center gap-3">
           <h1 className="font-display text-2xl font-bold break-words text-navy">{order.matter_name}</h1>
           <Badge tone={status?.tone ?? "neutral"}>{status?.staff ?? words(order.status)}</Badge>
         </div>
@@ -74,6 +78,16 @@ export default function AdminOrderPage() {
       </div>
       <InlineError message={failure} />
       {notice && <p role="status" className="rounded-btn bg-success-tint px-4 py-3 text-sm text-success-ink">{notice}</p>}
+
+      {order.deliveries?.[0] && <Card>
+        <CardTitle>Finished transcript</CardTitle>
+        <PushToClient orderId={order.id} reference={order.reference} title={order.matter_name} latest={order.deliveries[0]} payment={order.quote?.payment_status} onChanged={reload} />
+      </Card>}
+
+      <Card>
+        <CardTitle>Stage</CardTitle>
+        <OrderStageControl orderId={order.id} stage={order.stage} payment={order.quote?.payment_status} onChanged={reload} />
+      </Card>
 
       <div className="grid gap-6 xl:grid-cols-2">
         <Card>
@@ -117,9 +131,9 @@ export default function AdminOrderPage() {
       <Card>
         <CardTitle action={<Link href="/admin/tasks" className="text-sm font-semibold text-violet">Manage tasks</Link>}>Tasks</CardTitle>
         {order.tasks.length === 0 ? <p className="text-sm text-muted">No tasks created yet.</p> : (
-          <DataTable headers={["Role", "Worker", "Status", "Due", "Pay"]}>
+          <DataTable headers={["Task type", "Worker", "Status", "Due", "Pay"]}>
             {order.tasks.map((t) => (
-              <tr key={t.id}><td>{words(t.role)}</td><td>{t.worker ?? "Open"}</td><td>{words(t.status)}</td><td>{dateTime(t.due_at)}</td><td>{money(t.pay, t.currency)}</td></tr>
+              <tr key={t.id}><td>{taskType(t.role)}</td><td>{t.worker ?? "Open"}</td><td>{words(t.status)}</td><td>{dateTime(t.due_at)}</td><td>{money(t.pay, t.currency)}</td></tr>
             ))}
           </DataTable>
         )}

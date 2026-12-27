@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, Uuid
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, Uuid, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, IdMixin, TimestampMixin, enum_column
@@ -31,9 +31,25 @@ class Assignment(IdMixin, TimestampMixin, Base):
     decline_reason: Mapped[str | None] = mapped_column(Text)
     estimated_pay: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     pay_currency: Mapped[str] = mapped_column(String(3), default="USD")
+    # Admin switch: an unpublished task is hidden from workers and cannot be opened; saved work is kept.
+    published: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
     order: Mapped[Order] = relationship()
     worker: Mapped[User | None] = relationship()
+
+
+class TaskClaim(IdMixin, TimestampMixin, Base):
+    """A worker's request for an open task. pending, approved, rejected, or withdrawn (taken back after starting)."""
+
+    __tablename__ = "task_claims"
+    __table_args__ = (UniqueConstraint("assignment_id", "worker_id", name="uq_task_claim_worker"),)
+
+    assignment_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("assignments.id"), index=True)
+    worker_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    worker: Mapped[User] = relationship()
 
 
 class QaReview(IdMixin, TimestampMixin, Base):

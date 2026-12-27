@@ -9,7 +9,6 @@ export default function RedactionPage() {
     <PublicPage
       eyebrow="Redaction & QA"
       title="Controlled Redaction & QA"
-      description="Inline sensitive-data tagging, affirmative sensitive-data indexing, approval controls, and independent QA review."
     >
       <div className="ls-grid3">
         <section className="ls-panel">

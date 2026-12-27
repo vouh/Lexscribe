@@ -86,3 +86,8 @@ export const dueFmt = new Intl.DateTimeFormat("en-US", {
 });
 
 export const dateFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+const TASK_TYPES: Record<string, string> = { transcriber: "Transcription", proofreader: "Proofreading", certifier: "Certification" };
+
+/** The kind of work a task is. The API stores the worker role that does it. */
+export const taskType = (role?: string | null) => (role ? (TASK_TYPES[role] ?? role) : "—");

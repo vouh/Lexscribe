@@ -4,7 +4,7 @@ import { Wallet } from "lucide-react";
 import { Badge, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
 import { formatCurrency } from "@/lib/utils";
 import { workerApi } from "@/lib/api/worker";
-import { dateFmt, payrollMeta } from "@/lib/worker-labels";
+import { dateFmt, payrollMeta, taskType } from "@/lib/worker-labels";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { useResource } from "@/lib/api/use-resource";
 
@@ -46,7 +46,7 @@ export function EarningsView() {
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="bg-skeleton text-navy">
                 <tr>
-                  {["Role", "Recorded", "Amount", "Retained", "Release", "Status"].map((h) => (
+                  {["Task type", "Recorded", "Amount", "Retained", "Release", "Status"].map((h) => (
                     <th key={h} scope="col" className="px-5 py-3 font-semibold">
                       {h}
                     </th>
@@ -56,7 +56,7 @@ export function EarningsView() {
               <tbody>
                 {records.map((r) => (
                   <tr key={r.id} className="border-t border-line-neutral text-navy">
-                    <td className="px-5 py-3 capitalize">{r.role}</td>
+                    <td className="px-5 py-3 capitalize">{taskType(r.role)}</td>
                     <td className="px-5 py-3">{dateFmt.format(new Date(r.created_at))}</td>
                     <td className="px-5 py-3 font-semibold">{formatCurrency(r.calculated_amount, r.currency)}</td>
                     <td className="px-5 py-3">{formatCurrency(r.retained_amount, r.currency)}</td>

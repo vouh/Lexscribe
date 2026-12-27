@@ -9,7 +9,6 @@ export default function DeliveryPage() {
     <PublicPage
       eyebrow="Delivery"
       title="Reviewed, unsigned transcript delivery"
-      description="Download immutable originals and approved redacted derivatives in DOCX and PDF, verified against 25-line rules."
       image="/landing/law-recreated.webp"
     >
       <div className="ls-grid2">

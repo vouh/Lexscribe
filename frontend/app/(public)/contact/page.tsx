@@ -14,7 +14,6 @@ export default function ContactPage() {
     <PublicPage
       eyebrow="Contact Us"
       title="Contact LexScribe Solutions"
-      description="Tell us about your transcription or proofreading needs, or ask a question about an existing order."
       image="/landing/team-recreated.webp"
     >
       <div className="ls-contactGrid">

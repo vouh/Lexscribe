@@ -46,10 +46,18 @@ def test_super_admin_creates_worker_with_unverified_profile(client, db):
     assert dup.status_code == 409
 
 
-def test_super_admin_role_cannot_be_granted(client, db):
+def test_only_super_admin_can_grant_super_admin_role(client, db):
     boss = make_worker(db, role=UserRole.SUPER_ADMIN)
+    admin = make_worker(db, role=UserRole.ADMIN)
+    denied = client.post("/api/v1/admin/users", json={**NEW_WORKER, "role": "super_admin"}, headers=token_for(admin))
+    assert denied.status_code == 403
     r = client.post("/api/v1/admin/users", json={**NEW_WORKER, "role": "super_admin"}, headers=token_for(boss))
-    assert r.status_code == 403
+    assert r.status_code == 201 and r.json()["role"] == "super_admin"
+    target = make_worker(db)
+    path = f"/api/v1/admin/users/{target.id}"
+    assert client.patch(path, json={"role": "super_admin"}, headers=token_for(admin)).status_code == 403
+    promoted = client.patch(path, json={"role": "super_admin"}, headers=token_for(boss))
+    assert promoted.status_code == 200 and promoted.json()["role"] == "super_admin"
 
 
 def test_role_and_status_changes(client, db):

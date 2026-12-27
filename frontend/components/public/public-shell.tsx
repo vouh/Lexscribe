@@ -11,6 +11,7 @@ import { SplitLoginCard } from "@/components/auth/split-login-card";
 import { SignInFailure, signInError } from "@/components/auth/role-gate";
 import { publicApi } from "@/lib/api/public";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
+import { PillBand } from "./pill-band";
 import { SpectreCredit } from "./spectre-credit";
 
 const nav = [
@@ -90,6 +91,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
     <LoginContext.Provider value={openLogin}>
       <div className="ls-page">
         {children}
+        <PillBand />
         <footer className="ls-footer">
           <div className="ls-container">
             <div className="ls-footerTop">
@@ -226,8 +228,8 @@ export function PublicHeader() {
   );
 }
 
-export function PublicPage({ eyebrow, title, description, image = "/landing/library-recreated.webp", children }: {
-  eyebrow: string; title: string; description: string; image?: string; children: ReactNode;
+export function PublicPage({ eyebrow, title, image = "/landing/library-recreated.webp", children }: {
+  eyebrow: string; title: string; image?: string; children: ReactNode;
 }) {
   return (
     <PublicShell>
@@ -240,7 +242,6 @@ export function PublicPage({ eyebrow, title, description, image = "/landing/libr
             <Link href="/">Home</Link><span aria-hidden>/</span><span>{eyebrow}</span>
           </nav>
           <h1>{title}</h1>
-          <p>{description}</p>
         </div>
       </section>
       <main className="ls-container ls-submain">{children}</main>

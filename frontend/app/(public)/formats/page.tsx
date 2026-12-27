@@ -13,7 +13,6 @@ export default function FormatsPage() {
     <PublicPage
       eyebrow="Formats"
       title="Texas UFM, Federal & Plain Verbatim"
-      description="Every deliverable is generated from versioned formatting rules and linted before release."
     >
       <div className="ls-grid3">
         {formats.map((f) => (

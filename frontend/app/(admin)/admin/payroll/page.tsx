@@ -11,6 +11,7 @@ import { downloadFile } from "@/lib/api/production";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
 import { dateOnly, money, words } from "@/lib/order-labels";
+import { taskType } from "@/lib/worker-labels";
 
 const TONES: Record<string, BadgeTone> = { paid: "success", payable: "info", disputed: "error" };
 
@@ -42,12 +43,12 @@ export default function PayrollPage() {
       </div>
       <InlineError message={failure} />
       {rows.length === 0 ? <EmptyState icon={Wallet} title="No payroll records" description="Records are created when an order is delivered." /> : (
-        <DataTable headers={["Worker", "Order", "Role", "Amount", "Retained", "Status", "Retention ends"]} minWidth={860}>
+        <DataTable headers={["Worker", "Order", "Task type", "Amount", "Retained", "Status", "Retention ends"]} minWidth={860}>
           {rows.map((r) => (
             <tr key={r.id}>
               <td className="font-semibold">{r.worker}</td>
               <td><Link href={`/admin/orders/${r.order_id}`} className="text-violet">{r.reference}</Link></td>
-              <td>{words(r.role)}</td>
+              <td>{taskType(r.role)}</td>
               <td className="tabular-nums">{money(r.amount, r.currency)}</td>
               <td className="tabular-nums">{money(r.retained, r.currency)}</td>
               <td><Badge tone={TONES[r.status] ?? "neutral"}>{words(r.status)}</Badge></td>

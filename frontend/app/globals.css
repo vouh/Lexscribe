@@ -980,3 +980,24 @@ body {
     0 0 calc(4px * var(--power)) rgb(240 164 1 / calc(.75 * var(--power))),
     0 0 calc(14px * var(--power)) rgb(240 164 1 / calc(.6 * var(--power)));
 }
+
+/* Public site: tilted pills before the footer */
+.ls-pillBand { margin-top: 88px; overflow: hidden; text-align: center; }
+.ls-pillBand h2 { max-width: 640px; margin: 0 auto 26px; padding-inline: 16px; color: var(--color-navy); font-size: clamp(30px, 4vw, 48px); font-weight: 600; line-height: 1.12; text-wrap: balance; }
+.ls-pillBand h2 span { color: var(--color-amber); }
+.ls-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px 16px; max-width: 1040px; margin: 40px auto 0; padding: 0 16px 56px; list-style: none; }
+.ls-pills li { transform: rotate(-9deg); }
+.ls-pills li:nth-child(3n+2) { transform: translateY(10px) rotate(12deg); }
+.ls-pills li:nth-child(4n+3) { transform: translateY(-6px) rotate(3deg); }
+.ls-pills li:nth-child(5n) { transform: translateY(8px) rotate(-16deg); }
+.ls-pills a { display: block; padding: 9px 20px; border: 1px solid var(--color-line); border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-navy); font-size: 15px; font-weight: 600; white-space: nowrap; transition: transform .2s; }
+.ls-pills li:nth-child(even) a { border-color: var(--color-amber); background: var(--color-amber); color: var(--color-on-accent); }
+.ls-pills a:hover { transform: translateY(-4px); }
+.ls-pillBand + .ls-footer { margin-top: 0; }
+@media (max-width: 640px) {
+  .ls-pillBand { margin-top: 56px; }
+  .ls-pills a { padding: 7px 14px; font-size: 13px; }
+}
+
+/* Word documents in the viewer: separate white pages, like the PDF. */
+.document-word section { margin: 0 auto 1rem; background: #fff; box-shadow: 0 2px 10px rgb(0 0 0 / 0.18); }

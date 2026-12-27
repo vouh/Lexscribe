@@ -1,5 +1,70 @@
 # LexScribe Development and Operations
 
+## Client order entry
+
+Clients create orders from **My Orders → New order**. The modal keeps the intake fields and includes recordings, source transcripts and optional reference uploads, followed by delivery settings and review. The recording count comes from selected files. Uploads start after the order is saved and use the existing private storage and scanning workflow; progress and results stay inside the modal. Retrying an upload uses the saved order and skips files already checked. Rejected files can be replaced inside the modal before retrying. Files and quote cards are omitted from the order details page; invoices remain in the separate Invoices page.
+
+The separate New Order navigation item has been removed. Existing `/client/new-order` bookmarks redirect to `/client/orders?new=1`, which opens the same modal. Closing an unfinished modal before saving discards its local draft; an order already saved remains in My Orders.
+
+## Private support and notification forwarding
+
+Clients and workers use `/client/support` and `/worker/support`. Each account has one private, saved conversation with the admin team. Admins use `/admin/support` to search conversations, reply, or start a conversation with a specific active client or worker. The chat refreshes every five seconds while the page is visible and supports older message history, unread counts and safe retries after a failed send.
+
+Notifications are separate pages: `/client/notifications`, `/worker/notifications` and `/admin/notification-inbox`. The existing `/admin/notifications` page still manages notification templates.
+
+In **Admin → Settings → Notification emails**, add up to 20 recipient addresses and click **Save emails**. These addresses receive support messages/replies and forwarded admin alerts. Admin replies also email the person who owns the conversation. Support email copies contain the message text; only add authorized team addresses. Chat messages remain available in the dashboard if email is unavailable.
+
+Migration `0019` adds support threads, messages and the persistent email outbox. Back up the database and run `alembic upgrade head` before deploying. The local database was backed up and migrated to `0019` on December 27, 2026. No live-server deployment is included in this change.
+
+Email delivery uses the existing `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `APP_BASE_URL` and Redis settings. Configure the provider in the backend's private environment file; no secrets are entered in the notification-recipient form. The Settings page shows whether the provider is configured and the number of queued emails. The Windows environment currently has no email-provider key configured.
+
+Run the existing Celery worker and scheduler alongside the API. From `backend`, use separate terminals:
+
+```powershell
+.\.venv\Scripts\python.exe -m celery -A app.workers.celery_app:celery_app worker --pool=solo --loglevel=info
+.\.venv\Scripts\python.exe -m celery -A app.workers.celery_app:celery_app beat --loglevel=info
+```
+
+The scheduler retries saved emails every minute; provider failures use increasing retry delays up to one hour. A stopped worker or unavailable broker leaves emails in the database for the next run. Email delivery is at least once, so an interrupted worker may retry an email already accepted by the provider. Normal automatic file deletion remains disabled.
+
+## Client resource library
+
+The client dashboard Resources link opens `/client/resources`. In Admin → Resources, select **Client resources** to add/edit guides, notes, related links and downloadable files, then publish them to signed-in clients. Select **Worker resources** for the separate worker library. Existing worker notes retain their audience; neither library is exposed through the public website.
+
+Resource attachments support PDF, DOCX, PNG, JPEG and WebP up to 10 MB. Actual file uploads require the existing private R2 settings and `CLAMAV_HOST`/`CLAMAV_PORT`. Files remain hidden until server-side scanning succeeds; administrators can retry verification or upload a replacement. Notes and related links do not require file-storage configuration. File downloads require an authorized dashboard session before a short-lived private link is issued. Resource deletion removes the library entry; stored objects are retained while automatic deletion remains disabled.
+
+Database migration `0016` adds the audience and attachment metadata, preserving existing resources as worker-only. It follows `0015`; run `alembic upgrade head` after a database backup when deploying.
+
+### Windows private storage and scanning
+
+Local development now uses a dedicated RustFS S3-compatible store and ClamAV containers. No cloud account is needed for this local setup. Cloudflare R2 production settings remain separate.
+
+- Private bucket: `lexscribe-private`, with anonymous downloads denied.
+- Storage API: `http://127.0.0.1:19000`; optional storage console: `http://127.0.0.1:19001`.
+- Scanner: `127.0.0.1:13310`, accessible only from this computer.
+- Browser uploads allow localhost and 127.0.0.1 on development ports 3000 and 3001.
+- Credentials are generated in the ignored `.env.private-storage` file and copied into the ignored `backend/.env.local`. Do not commit or share these files.
+
+With Docker Desktop running, start these services from the project root using:
+
+```powershell
+.\backend\scripts\start-local-storage.ps1
+```
+
+The script preserves existing generated credentials and bucket contents. Restart the backend after changing its environment settings. The backend runs on 8001; use the existing frontend on 3000 or an available development port 3001. Persisted Docker volumes retain local files and scanner signatures across container restarts. Automatic deletion remains disabled. This local disk is not an offsite backup.
+
+To repeat the live local integration check from `backend`:
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe scripts/setup_local_storage.py check
+.\.venv\Scripts\python.exe scripts/verify_local_resources.py
+```
+
+The check uses synthetic PDF bytes and isolated test accounts, exercises actual storage and ClamAV through the resource API, checks browser CORS, verifies anonymous rejection and matching download bytes, and checks detection with the harmless EICAR antivirus test string sent in memory. It creates only synthetic storage objects, without adding resources to real client accounts.
+
+See the provider's [local container guide](https://docs.rustfs.com/en/developer/integration/database/duckdb), [browser origin controls](https://docs.rustfs.com/en/administration/cors), and [official ClamAV container instructions](https://docs.clamav.net/manual/Installing/Docker.html). These local containers are not a live-server deployment.
+
 Local setup, repository structure, developer responsibilities, development plans, testing, deployment, and operations.
 
 This is an internal project document. It preserves the original sections, including earlier plans and versions. Where earlier requirements conflict with later product decisions, follow the current decisions recorded in [Functional specification integration audit](Product_Requirements.md#docs-functional-specification-integration-audit).

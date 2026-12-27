@@ -5,6 +5,14 @@ from app.repositories.session import get_sessionmaker
 from app.workers.celery_app import celery_app
 
 
+@celery_app.task(name="notify.flush_outbox", ignore_result=True)
+def flush_email_outbox() -> None:
+    from app.services.email_outbox import flush
+
+    with get_sessionmaker()() as db:
+        flush(db)
+
+
 @celery_app.task(name="notify.email", ignore_result=True, max_retries=3, default_retry_delay=60, bind=True)
 def send_notification_email(self, message: dict) -> None:
     from app.services.notify import render_email

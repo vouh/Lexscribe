@@ -9,7 +9,7 @@ import { workerApi } from "@/lib/api/worker";
 import { useResource } from "@/lib/api/use-resource";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
-import { navByRole, profileHrefByRole, roleMeta, type Role } from "./nav-config";
+import { activeNavHref, navByRole, profileHrefByRole, type Role } from "./nav-config";
 
 type SidebarProps = {
   role: Role;
@@ -37,8 +37,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
     return () => window.removeEventListener("worker:assignments-updated", refreshAssignments);
   }, []);
 
-  const isActive = (href: string) =>
-    href === roleMeta[role].home ? pathname === href : pathname.startsWith(href);
+  const activeHref = activeNavHref(pathname, role);
 
   return (
     <aside
@@ -66,7 +65,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
             </p>
             <ul className="space-y-1">
               {section.items.map(({ label, href, icon: Icon }) => {
-                const active = isActive(href);
+                const active = href === activeHref;
                 const showContinueCount = role === "worker" && href === "/worker/tasks" && continueCount > 0;
                 return (
                   <li

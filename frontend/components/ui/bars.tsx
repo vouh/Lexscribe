@@ -1,6 +1,6 @@
 /** Labelled horizontal bars: one hue, every value written out, so no legend or colour key is needed. */
-export function Bars({ items, empty = "Nothing to show yet." }: { items: { label: string; value: number; display?: string }[]; empty?: string }) {
-  const max = Math.max(...items.map((i) => i.value), 0);
+export function Bars({ items, empty = "Nothing to show yet.", max: fixedMax }: { items: { label: string; value: number; display?: string }[]; empty?: string; /** Full bar length, such as 100 for scores. Defaults to the largest value. */ max?: number }) {
+  const max = fixedMax ?? Math.max(...items.map((i) => i.value), 0);
   if (!max) return <p className="text-sm text-muted">{empty}</p>;
   return (
     <ul className="space-y-2.5">

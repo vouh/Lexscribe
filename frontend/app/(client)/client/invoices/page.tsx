@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useState } from "react";
 import { Receipt } from "lucide-react";
-import { Button, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
-import { ErrorCard, LoadingCard } from "@/components/ui/states";
+import { Button, Card, EmptyState } from "@/components/ui/primitives";
+import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { DataTable } from "@/components/ui/data-table";
 import { productionApi } from "@/lib/api/production";
 import { useResource } from "@/lib/api/use-resource";
+import { errorMessage } from "@/lib/api/worker";
 import { dateOnly, money, PAYMENT_LABEL, words } from "@/lib/order-labels";
 
 export default function InvoicesPage() {
@@ -22,8 +24,7 @@ function Invoices() {
   const orders = data.filter((o) => o.quote);
   return (
     <Card>
-      <CardTitle>Invoices and receipts</CardTitle>
-      {orders.length === 0 ? <EmptyState icon={Receipt} title="No invoices yet" description="An invoice appears here once an order has a quote." /> : (
+      {orders.length === 0 ? <EmptyState icon={Receipt} title="No invoices yet" description="" /> : (
         <DataTable headers={["Order", "Date", "Amount", "Status", ""]}>
           {orders.map((o) => (
             <tr key={o.id}>
@@ -41,6 +42,14 @@ function Invoices() {
 
 function Invoice({ id }: { id: string }) {
   const { data, error, loading, reload } = useResource(() => productionApi.invoice(id), [id]);
+  const [paying, setPaying] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  async function pay() {
+    setPaying(true); setFailure(null);
+    try { window.location.assign((await productionApi.checkout(id)).url); }
+    catch (e) { setFailure(errorMessage(e)); setPaying(false); }
+  }
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const { quote } = data;
@@ -61,7 +70,11 @@ function Invoice({ id }: { id: string }) {
         {items.length > 0 && <ul className="border-t border-line-neutral py-3 text-sm text-navy">{items.map((i) => <li key={i.label} className="flex justify-between py-1"><span>{i.label}</span><span className="tabular-nums">{money(i.rate, quote.currency)} per minute</span></li>)}</ul>}
         <p className="flex justify-between border-t border-line pt-4 font-display text-xl font-bold text-navy"><span>Total</span><span>{money(quote.amount, quote.currency)}</span></p>
       </Card>
-      <Button className="print:hidden" onClick={() => window.print()}>Print or save as PDF</Button>
+      <InlineError message={failure} />
+      <div className="flex flex-wrap gap-3 print:hidden">
+        {!["paid", "secured"].includes(quote.payment_status) && <Button disabled={paying} onClick={() => void pay()}>{paying ? "Opening payment…" : quote.payment_status === "deposit_paid" ? "Authorize the balance" : quote.payment_plan === "bespoke" ? "Pay 50% deposit" : "Pay invoice"}</Button>}
+        <Button variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>
+      </div>
     </div>
   );
 }

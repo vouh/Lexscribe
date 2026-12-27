@@ -26,6 +26,8 @@ _PENDING = "pending_notification_emails"
 
 # kind: (audience, title, body, email by default). Placeholders: {reference}, {detail}.
 DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
+    "support_message": ("Admin", "New support message", "Open Support to read and reply.", False),
+    "support_reply": ("Client and worker", "Support replied", "You have a new reply in Support.", False),
     "order_new": ("Admin", "New order {reference}", "A client submitted a new order for intake review.", True),
     "payment_received_admin": ("Admin", "Payment confirmed for {reference}", "The order can move to intake approval.", False),
     "claim_requested": ("Admin", "Task claim on {reference}", "A worker asked to take an open task.", False),
@@ -42,12 +44,17 @@ DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
     "payment_received": ("Client", "Payment received for {reference}", "Thank you. Your receipt is in your account.", True),
     "order_in_production": ("Client", "{reference} is in production", "Your order was approved and is being prepared.", True),
     "delivery_ready": ("Client", "Your transcript for {reference} is ready", "Sign in to download the approved files.", True),
+    "payment_due": ("Client", "Your transcript for {reference} is complete", "Pay the invoice to open and download it.", True),
+    "order_stage": ("Client", "{reference}: {detail}", "Your order moved to a new stage. Open it to see the progress.", False),
     "revision_decided": ("Client", "Update on your revision for {reference}", "Your revision request was {detail}.", True),
     "upload_rejected": ("Client", "A file on {reference} was rejected", "It did not pass our security scan. Upload a clean copy.", True),
     "account_approved": ("Client and worker", "Your account is approved", "You can now sign in to LexScribe Solutions.", True),
     "task_offered": ("Worker", "New task: {reference}", "A task was assigned to you. Open it to start.", True),
+    "task_withdrawn": ("Worker", "No longer assigned to you: {reference}", "An admin moved this task. Check Tasks for other open work.", True),
+    "task_paused": ("Worker", "Task on hold: {reference}", "An admin took this task off your list for now. Your saved work is kept.", False),
+    "task_resumed": ("Worker", "Task back on your list: {reference}", "You can carry on with this task.", False),
     "claim_approved": ("Worker", "Claim approved: {reference}", "You can start the task now.", True),
-    "claim_rejected": ("Worker", "Claim not approved: {reference}", "The task went back to the open list.", False),
+    "claim_rejected": ("Worker", "Claim not approved: {reference}", "This task went to someone else or is still under review. Check Tasks for other open work.", False),
     "review_passed": ("Worker", "Review passed: {reference}", "Your transcript passed quality review.", False),
     "rework_required": ("Worker", "Changes needed: {reference}", "Open the task to see the review notes.", True),
     "task_due_soon": ("Worker", "Due soon: {reference}", "Your {detail} task is due within 24 hours.", True),
@@ -114,13 +121,15 @@ def admins(db: Session) -> list[User]:
     return list(db.scalars(select(User).where(User.role.in_(ADMIN_ROLES), User.status == UserStatus.ACTIVE)))
 
 
-def send(db: Session, users, kind: str, *, reference="", detail="", href=None, actor_id=None, dedupe=None) -> None:
+def send(db: Session, users, kind: str, *, reference="", detail="", href=None, actor_id=None, dedupe=None, forward=True) -> None:
     """Add one notification per active recipient to the caller's transaction."""
     _, title, body, email = DEFAULTS[kind]
     custom = _overrides(db).get(kind, {})
     values = {"reference": reference, "detail": detail}
     title = _fill(custom.get("title", title), values)[:200]
     body = _fill(custom.get("body", body), values)
+    admin_notified = False
+    emailed = set()
     for user in users:
         if user is None or user.status != UserStatus.ACTIVE or user.id == actor_id:
             continue
@@ -129,10 +138,19 @@ def send(db: Session, users, kind: str, *, reference="", detail="", href=None, a
         ):
             continue
         db.add(Notification(user_id=user.id, kind=kind, title=title, body=body, href=href, dedupe_key=dedupe))
+        admin_notified = admin_notified or user.role in ADMIN_ROLES
         if custom.get("email", email):
+            emailed.add(user.email.lower())
             db.info.setdefault(_PENDING, []).append(
                 {"to": user.email, "name": user.full_name, "title": title, "body": body, "href": href, "kind": kind}
             )
+    if forward and admin_notified:
+        from app.services.email_outbox import enqueue
+
+        setting = db.get(OperationalSetting, "notification_forwarding_emails")
+        for address in (setting.value if setting else []):
+            if address.lower() not in emailed:
+                enqueue(db, to=address, title=title, body=body, href=href or "/admin/notification-inbox", kind=kind)
 
 
 def on_audit(db: Session, *, action: str, entity_id: str, actor_id, meta: dict) -> None:
@@ -153,7 +171,8 @@ def _admins(db, order, kind, actor, detail="", href=None):
 
 def _worker(db, task, kind, actor, worker_id=None, detail=""):
     send(db, [db.get(User, worker_id or task.worker_id)] if (worker_id or task.worker_id) else [], kind,
-         reference=task.order.reference, detail=detail, href=f"/worker/tasks/{task.id}", actor_id=actor)  # fmt: skip
+         reference=task.order.reference, detail=detail, href=f"/worker/tasks/{task.id}" if task.published and task.worker_id == (worker_id or task.worker_id)
+         else "/worker/tasks", actor_id=actor)  # fmt: skip
 
 
 def _order_event(*steps):
@@ -181,6 +200,27 @@ def _task_event(audience, kind):
     return handle
 
 
+def _on_released(db, entity_id, actor, meta):
+    from app.services.stages import quote_for
+
+    order = db.get(Order, entity_id)
+    if order:
+        quote = quote_for(db, order)
+        _client(db, order, "delivery_ready" if quote is None or quote.payment_status == "paid" else "payment_due", actor)
+
+
+def _on_stage(db, entity_id, actor, meta):
+    order = db.get(Order, entity_id)
+    if order is None:
+        return
+    if meta.get("stage") == "Finalised":
+        _client(db, order, "delivery_ready", actor)
+    elif meta.get("stage") == "Awaiting payment" and meta.get("payment") not in {"none", "paid"}:
+        _client(db, order, "payment_due", actor)
+    else:
+        _client(db, order, "order_stage", actor, detail=str(meta.get("stage", "")))
+
+
 def _on_payment(db, entity_id, actor, meta):
     quote = db.get(Quote, entity_id)
     order = db.get(Order, quote.order_id) if quote else None
@@ -189,10 +229,15 @@ def _on_payment(db, entity_id, actor, meta):
         _admins(db, order, "payment_received_admin", actor)
 
 
-def _on_claim_rejected(db, entity_id, actor, meta):
-    task = db.get(Assignment, entity_id)
-    if task and meta.get("worker_id"):
-        _worker(db, task, "claim_rejected", actor, worker_id=uuid.UUID(meta["worker_id"]))
+def _on_worker_removed(kind):
+    """For a worker who does not hold the task (any more)."""
+
+    def handle(db, entity_id, actor, meta):
+        task = db.get(Assignment, entity_id)
+        if task and meta.get("worker_id"):
+            _worker(db, task, kind, actor, worker_id=uuid.UUID(meta["worker_id"]))
+
+    return handle
 
 
 def _on_review(db, entity_id, actor, meta):
@@ -242,14 +287,19 @@ _HANDLERS = {
     "order.intake_created": _order_event((_admins, "order_new")),
     "quote.issued": _order_event((_client, "quote_ready")),
     "order.intake_approved": _order_event((_client, "order_in_production")),
-    "delivery.frozen": _order_event((_client, "delivery_ready")),
+    "delivery.pushed": _on_released,
+    "order.stage_updated": _on_stage,
     "revision.requested": _order_event((_admins, "revision_requested")),
     "redaction.requested": _order_event((_admins, "redaction_requested")),
     "payment.confirmed": _on_payment,
     "task.published": _task_event(_worker, "task_offered"),
+    "task.unpublished": _task_event(_worker, "task_paused"),
+    "task.republished": _task_event(_worker, "task_resumed"),
     "task.claim_requested": _task_event(_admins, "claim_requested"),
     "task.claim_approved": _task_event(_worker, "claim_approved"),
-    "task.claim_rejected": _on_claim_rejected,
+    "task.claim_rejected": _on_worker_removed("claim_rejected"),
+    "task.withdrawn": _on_worker_removed("task_withdrawn"),
+    "task.assigned": _task_event(_worker, "task_offered"),
     "assignment.declined": _task_event(_admins, "task_declined"),
     "transcript.submitted": _task_event(_admins, "transcript_submitted"),
     "proofreading.returned_for_rework": _task_event(_worker, "rework_required"),
@@ -267,7 +317,7 @@ def run_reminders(db: Session, now: datetime | None = None) -> dict[str, int]:
     now = now or datetime.now(UTC)
     soon = now + timedelta(hours=24)
     active = (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED)
-    tasks = list(db.scalars(select(Assignment).where(Assignment.status.in_(active), Assignment.due_at <= soon)))
+    tasks = list(db.scalars(select(Assignment).where(Assignment.status.in_(active), Assignment.published, Assignment.due_at <= soon)))
     for task in tasks:
         due = task.due_at if task.due_at.tzinfo else task.due_at.replace(tzinfo=UTC)
         overdue = due <= now

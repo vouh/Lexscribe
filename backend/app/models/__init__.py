@@ -1,13 +1,14 @@
 """ORM models. Importing this package registers every table on Base.metadata (used by Alembic)."""
 
 from .assessments import McqAssessmentSet, McqQuestion, McqResult, McqResultAnswer
-from .assignments import Assignment, QaReview
+from .assignments import Assignment, QaReview, TaskClaim
 from .audit import AuditLog
 from .base import Base
 from .contact import ContactMessage
 from .finance import PaymentTier, RateTableEntry, Wallet, WalletTransaction
 from .identity import User, WorkerProfile
 from .notifications import Notification
+from .support import EmailOutbox, SupportMessage, SupportThread
 from .orders import MediaFile, Order
 from .payroll import PayrollRecord
 from .resources import ResourceNote
@@ -19,6 +20,7 @@ from .production import OrderIntake, Quote, PaymentEvent, DeliveryVersion, Deliv
 
 __all__ = [
     "Assignment",
+    "TaskClaim",
     "AuditLog",
     "Base",
     "ContactMessage",
@@ -29,6 +31,9 @@ __all__ = [
     "McqResultAnswer",
     "MediaFile",
     "Notification",
+    "EmailOutbox",
+    "SupportMessage",
+    "SupportThread",
     "Order",
     "OperationalSetting",
     "PaymentTier",

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 from app import audit
 from app.core import orchestration
 from app.core.errors import Conflict, DomainError, EligibilityError, NotFound
-from app.models import Assignment, GlossaryTerm, Order, User
+from app.models import Assignment, GlossaryTerm, Order, TaskClaim, User
 from app.models.enums import (
     WORKER_ROLES,
     AssignmentRole,
@@ -25,6 +25,16 @@ from app.models.enums import (
 from app.repositories import assignments as assignments_repo
 from app.repositories import transcripts as transcripts_repo
 from app.services import eligibility
+
+
+PUBLISHABLE = (
+    AssignmentStatus.OFFERED,
+    AssignmentStatus.WAITING_APPROVAL,
+    AssignmentStatus.IN_PROGRESS,
+    AssignmentStatus.RETURNED,
+)
+
+MOVABLE = (AssignmentStatus.OFFERED, AssignmentStatus.WAITING_APPROVAL, AssignmentStatus.IN_PROGRESS)
 
 
 def list_orders(db: Session) -> list[Order]:
@@ -121,6 +131,7 @@ def create_task(
         task.due_at = due_at
         task.estimated_pay = estimated_pay
         task.pay_currency = pay_currency.upper()
+        task.published = True
     db.add(task)
     db.flush()
     audit.record(
@@ -135,6 +146,21 @@ def create_task(
     return assignments_repo.get_task(db, task.id) or task
 
 
+def set_published(db: Session, admin: User, task_id: uuid.UUID, published: bool) -> Assignment:
+    """Show a task to workers or take it off their lists. Nothing the worker saved is lost."""
+    task = assignments_repo.get_task(db, task_id, lock=True)
+    if task is None:
+        raise NotFound("Task not found")
+    if task.status not in PUBLISHABLE:
+        raise Conflict("This task is already submitted or closed, so it can't be published or unpublished")
+    if task.published != published:
+        task.published = published
+        action = "task.republished" if published else "task.unpublished"
+        audit.record(db, actor_id=admin.id, action=action, entity_type="assignment", entity_id=task.id)
+        db.commit()
+    return assignments_repo.get_task(db, task.id) or task
+
+
 def get_worker_task(db: Session, worker: User, task_id: uuid.UUID) -> Assignment:
     task = assignments_repo.get_task(db, task_id)
     if task is None:
@@ -142,52 +168,161 @@ def get_worker_task(db: Session, worker: User, task_id: uuid.UUID) -> Assignment
     # Super admins may open any task for oversight / local testing.
     if str(getattr(worker.role, "value", worker.role)) == "super_admin":
         return task
-    if task.worker_id is not None and task.worker_id != worker.id:
+    if not task.published or (task.worker_id is not None and task.worker_id != worker.id):
         raise NotFound("Task not found")
     return task
 
 
 def claim_task(db: Session, worker: User, task_id: uuid.UUID) -> Assignment:
+    """Ask for an open task. Any number of workers may ask; the admin accepts one."""
     task = assignments_repo.get_task(db, task_id, lock=True)
-    if task is None or task.worker_id is not None:
+    if task is None or task.worker_id is not None or not task.published:
         raise NotFound("Open task not found")
-    if task.status != AssignmentStatus.OFFERED:
+    if task.status not in (AssignmentStatus.OFFERED, AssignmentStatus.WAITING_APPROVAL):
         raise Conflict("This task is no longer open")
+    claim = assignments_repo.claim_by(db, task.id, worker.id)
+    if claim and claim.status == "pending":
+        raise Conflict("You already claimed this task. An admin will review it.")
     reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=task.order, role=task.role)
     if reasons:
         raise EligibilityError(reasons)
-    task.worker_id = worker.id
+    if claim is None:
+        claim = TaskClaim(assignment_id=task.id, worker_id=worker.id)
+        db.add(claim)
+    claim.status, claim.claimed_at = "pending", datetime.now(UTC)
     task.status = AssignmentStatus.WAITING_APPROVAL
     audit.record(db, actor_id=worker.id, action="task.claim_requested", entity_type="assignment", entity_id=task.id)
     db.commit()
     return assignments_repo.get_task(db, task.id) or task
 
 
-def approve_claim(db: Session, admin: User, task_id: uuid.UUID) -> Assignment:
-    """Approve a claim request. Worker stays assigned and must Start task next (accept)."""
+def _movable(db: Session, task_id: uuid.UUID) -> Assignment:
     task = assignments_repo.get_task(db, task_id, lock=True)
-    if task is None or task.status != AssignmentStatus.WAITING_APPROVAL or task.worker_id is None:
-        raise Conflict("This task has no pending claim")
-    # Back to offered with worker_id set — not claimable; UI shows Start task until accept().
-    task.status = AssignmentStatus.OFFERED
-    task.accepted_at = None
-    audit.record(db, actor_id=admin.id, action="task.claim_approved", entity_type="assignment", entity_id=task.id)
-    db.commit()
-    return assignments_repo.get_task(db, task.id) or task
+    if task is None:
+        raise NotFound("Task not found")
+    if task.status not in MOVABLE:
+        raise Conflict("This task was already submitted, returned for changes or closed, so it stays with its worker")
+    return task
 
 
-def reject_claim(db: Session, admin: User, task_id: uuid.UUID) -> Assignment:
-    task = assignments_repo.get_task(db, task_id, lock=True)
-    if task is None or task.status != AssignmentStatus.WAITING_APPROVAL or task.worker_id is None:
-        raise Conflict("This task has no pending claim")
-    claimant = task.worker_id
+def _take_back(db: Session, admin: User, task: Assignment) -> None:
+    """Remove the current worker. The transcript belongs to the order, so nothing saved is lost."""
+    previous = task.worker_id
+    if previous is None:
+        return
+    if task.status == AssignmentStatus.IN_PROGRESS:
+        # Remembered so they cannot later proofread work they started.
+        claim = assignments_repo.claim_by(db, task.id, previous)
+        if claim is None:
+            claim = TaskClaim(assignment_id=task.id, worker_id=previous, claimed_at=datetime.now(UTC))
+            db.add(claim)
+        claim.status = "withdrawn"
     task.worker_id = None
+    task.accepted_at = None
+    task.status = AssignmentStatus.OFFERED
+    audit.record(db, actor_id=admin.id, action="task.withdrawn", entity_type="assignment", entity_id=task.id,
+                 meta={"worker_id": str(previous)})
+
+
+def _give(db: Session, admin: User, task: Assignment, worker_id: uuid.UUID, action: str) -> Assignment:
+    """Hand the task to one worker, who must press Start next. Everyone else who claimed it is turned down."""
+    task.worker_id = worker_id
+    task.published = True  # they are told to start, so they must be able to see it
     task.status = AssignmentStatus.OFFERED
     task.accepted_at = None
-    audit.record(db, actor_id=admin.id, action="task.claim_rejected", entity_type="assignment", entity_id=task.id,
-                 meta={"worker_id": str(claimant)})
+    for claim in assignments_repo.claims(db, task.id):
+        claim.status = "approved" if claim.worker_id == worker_id else "rejected"
+        if claim.status == "rejected":
+            audit.record(db, actor_id=admin.id, action="task.claim_rejected", entity_type="assignment",
+                         entity_id=task.id, meta={"worker_id": str(claim.worker_id)})
+    audit.record(db, actor_id=admin.id, action=action, entity_type="assignment", entity_id=task.id,
+                 meta={"worker_id": str(worker_id)})
     db.commit()
     return assignments_repo.get_task(db, task.id) or task
+
+
+def assign_task(db: Session, admin: User, task_id: uuid.UUID, worker_id: uuid.UUID) -> Assignment:
+    task = _movable(db, task_id)
+    if task.worker_id == worker_id:
+        raise Conflict("This worker already has the task")
+    worker = db.get(User, worker_id)
+    if worker is None or worker.role not in WORKER_ROLES or worker.status != UserStatus.ACTIVE:
+        raise NotFound("Active worker not found")
+    reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=task.order, role=task.role)
+    if reasons:
+        raise EligibilityError(reasons)
+    _take_back(db, admin, task)
+    return _give(db, admin, task, worker_id, "task.assigned")
+
+
+def open_task(db: Session, admin: User, task_id: uuid.UUID) -> Assignment:
+    """Put the task on every worker's list for anyone eligible to claim."""
+    task = _movable(db, task_id)
+    if task.worker_id is None and task.published:
+        raise Conflict("This task is already open to all workers")
+    _take_back(db, admin, task)
+    task.published = True
+    audit.record(db, actor_id=admin.id, action="task.opened", entity_type="assignment", entity_id=task.id)
+    db.commit()
+    return assignments_repo.get_task(db, task.id) or task
+
+
+def _pending_claim(db: Session, task_id: uuid.UUID, worker_id: uuid.UUID) -> tuple[Assignment, TaskClaim]:
+    task = assignments_repo.get_task(db, task_id, lock=True)
+    claim = assignments_repo.claim_by(db, task_id, worker_id)
+    if task is None or task.worker_id is not None or claim is None or claim.status != "pending":
+        raise Conflict("This claim was already answered")
+    return task, claim
+
+
+def approve_claim(db: Session, admin: User, task_id: uuid.UUID, worker_id: uuid.UUID) -> Assignment:
+    task, _ = _pending_claim(db, task_id, worker_id)
+    return _give(db, admin, task, worker_id, "task.claim_approved")
+
+
+def reject_claim(db: Session, admin: User, task_id: uuid.UUID, worker_id: uuid.UUID) -> Assignment:
+    task, claim = _pending_claim(db, task_id, worker_id)
+    claim.status = "rejected"
+    db.flush()
+    if not assignments_repo.claims(db, task.id):
+        task.status = AssignmentStatus.OFFERED
+    audit.record(db, actor_id=admin.id, action="task.claim_rejected", entity_type="assignment", entity_id=task.id,
+                 meta={"worker_id": str(worker_id)})
+    db.commit()
+    return assignments_repo.get_task(db, task.id) or task
+
+
+def people_for_task(db: Session, task_id: uuid.UUID) -> dict:
+    """Who claimed the task, and every worker with what still stops them from taking it."""
+    from app.services import reviews
+
+    task = assignments_repo.get_task(db, task_id)
+    if task is None:
+        raise NotFound("Task not found")
+
+    def person(user: User) -> dict:
+        quality = reviews.quality_for(db, user)
+        active = assignments_repo.for_worker(db, user.id, (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED))
+        return {"id": str(user.id), "name": user.full_name, "email": user.email, "quality": quality.index,
+                "scored_jobs": quality.scored_jobs, "active_tasks": len(active)}  # fmt: skip
+
+    workers = db.scalars(
+        select(User).where(User.role.in_(WORKER_ROLES), User.status == UserStatus.ACTIVE).order_by(User.full_name)
+    )
+    return {
+        "claims": [person(c.worker) | {"claimed_at": c.claimed_at} for c in assignments_repo.claims(db, task.id)],
+        "workers": [
+            person(w)
+            | {
+                # Written for the worker; reworded for the admin reading it.
+                "blockers": [
+                    r.replace("Your profile", "Profile").replace("You transcribed", "Transcribed")
+                    for r in eligibility.check(db, worker=w, profile=w.worker_profile, order=task.order, role=task.role)
+                ]
+            }
+            for w in workers
+        ],
+    }
 
 
 def finalize_proofreading(db: Session, admin: User, task_id: uuid.UUID, *, approve: bool) -> Assignment:

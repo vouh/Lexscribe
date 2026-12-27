@@ -1,0 +1,29 @@
+# Windows development only. Secrets are generated in the ignored .env.private-storage file.
+name: lexscribe-private-storage
+
+services:
+  storage:
+    image: rustfs/rustfs@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
+    environment:
+      RUSTFS_ACCESS_KEY: ${LEXSCRIBE_APP_USER:?Run setup_local_storage.py prepare first}
+      RUSTFS_SECRET_KEY: ${LEXSCRIBE_APP_PASSWORD:?Run setup_local_storage.py prepare first}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: ":9000"
+      RUSTFS_CONSOLE_ADDRESS: ":9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_CORS_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001
+      RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS: http://127.0.0.1:19001,http://localhost:19001
+    ports:
+      - "127.0.0.1:19000:9000"
+      - "127.0.0.1:19001:9001"
+    volumes:
+      - files:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  files:

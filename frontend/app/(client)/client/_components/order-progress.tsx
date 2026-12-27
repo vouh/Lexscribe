@@ -1,21 +1,69 @@
-import { Check } from "lucide-react";
-import { CLIENT_STEPS, clientStatus } from "@/lib/order-labels";
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Check, Route, X } from "lucide-react";
+import { ErrorState, LoadingRows } from "@/components/ui/states";
+import { productionApi, type Order } from "@/lib/api/production";
+import { useResource } from "@/lib/api/use-resource";
+import { dateTime, STAGES } from "@/lib/order-labels";
 import { cn } from "@/lib/utils";
 
-/** The four stages a client sees, with the current one marked. */
-export function OrderProgress({ status }: { status: string }) {
-  const { step } = clientStatus(status);
-  const done = step === CLIENT_STEPS.length - 1;
+/** Opens an order's progress in a dialog, so pages can lead with its details. */
+export function TrackButton({ order, className }: { order: Pick<Order, "id" | "reference" | "matter_name">; className?: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <ol className="grid gap-3 sm:grid-cols-4" aria-label="Order progress">
-      {CLIENT_STEPS.map((label, i) => {
-        const complete = i < step || done;
-        return (
-          <li key={label} aria-current={i === step ? "step" : undefined} className={cn("border-t-4 pt-2 text-sm", complete ? "border-success text-navy" : i === step ? "border-amber font-semibold text-navy" : "border-line text-muted")}>
-            <span className="flex items-center gap-1.5">{complete && <Check className="size-4 text-success" aria-label="Complete" />}{label}</span>
-          </li>
-        );
-      })}
-    </ol>
+    <>
+      <button type="button" aria-label={`Track ${order.matter_name || order.reference}`} onClick={() => setOpen(true)}
+        className={cn("inline-flex items-center justify-center gap-1.5 rounded-btn bg-amber px-3 py-1.5 text-xs font-semibold text-on-accent hover:bg-amber-hover", className)}>
+        <Route className="size-4" aria-hidden />Track
+      </button>
+      {open && <TrackDialog order={order} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+function TrackDialog({ order, onClose }: { order: Pick<Order, "id" | "reference" | "matter_name">; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  // Fetched on opening, so the stage is current even if the page has been open a while.
+  const { data, error, loading, reload } = useResource(() => productionApi.order(order.id), [order.id]);
+  useEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
+  const at = STAGES.findIndex((s) => s.key === data?.stage);
+  const finished = at === STAGES.length - 1;
+  return (
+    <dialog ref={ref} aria-labelledby="track-title" onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      className="fixed inset-0 m-auto max-h-[88dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-card border border-line bg-surface p-0 text-left text-navy shadow-xl backdrop:bg-black/45">
+      <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface px-5 py-4">
+        <div className="min-w-0"><h2 id="track-title" className="font-display text-xl font-semibold">Order progress</h2><p className="mt-0.5 text-sm break-words whitespace-normal text-muted">{order.matter_name || order.reference}</p></div>
+        <button type="button" aria-label="Close progress" onClick={onClose} className="rounded-btn p-2 text-muted hover:bg-cream"><X className="size-5" /></button>
+      </div>
+      <div className="p-5 whitespace-normal">
+        {loading && !data ? <LoadingRows rows={6} /> : error || !data ? <ErrorState error={error} onRetry={reload} /> : <>
+          <ol aria-label="Stages">
+            {STAGES.map(({ key, label }, i) => {
+              const done = i < at || finished;
+              const now = i === at && !finished;
+              return (
+                <li key={key} aria-current={i === at ? "step" : undefined} className="relative flex gap-3 pb-5 last:pb-0">
+                  {i < STAGES.length - 1 && <span aria-hidden className={cn("absolute top-7 bottom-0 left-3.5 w-0.5 -translate-x-1/2", i < at ? "bg-success" : "bg-line")} />}
+                  <span aria-hidden className={cn("grid size-7 shrink-0 place-items-center rounded-full border-2 text-xs font-bold tabular-nums", done ? "border-success bg-success text-white" : now ? "border-amber bg-amber text-on-accent" : "border-line text-muted")}>{done ? <Check className="size-4" /> : i + 1}</span>
+                  <span className={cn("pt-1 text-sm", now ? "font-bold" : done ? "font-medium" : "text-muted")}>{label}{now && <span className="ml-2 font-normal text-muted">Now</span>}{done && <span className="sr-only"> (done)</span>}</span>
+                </li>
+              );
+            })}
+          </ol>
+          {!!data.timeline?.length && (
+            <details className="mt-5 border-t border-line-neutral pt-4 text-sm">
+              <summary className="w-fit cursor-pointer font-semibold">History</summary>
+              <ol className="mt-3 space-y-2">{data.timeline.map((event, i) => <li key={i}>{event.label}<span className="block text-xs text-muted">{dateTime(event.at)}</span></li>)}</ol>
+            </details>
+          )}
+        </>}
+      </div>
+    </dialog>
   );
 }

@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     r2_bucket: str = "lexscribe-private"
     r2_access_key_id: str = ""
     r2_secret_access_key: str = ""
+    r2_region: str = "auto"
+    r2_force_path_style: bool = False
     presigned_url_ttl_seconds: int = 900
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""

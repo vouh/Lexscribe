@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import select
+from sqlalchemy import select, true
 
 from app import audit
 from app.core.errors import Conflict, DomainError, Forbidden, NotFound
@@ -14,6 +14,13 @@ from app.models.production import DeliveryVersion, DeliveryVolume, OrderIntake, 
 from app.services.commercial_settings import client_audio_minute_rate, quote_rules
 
 
+def hidden_admin_draft(db, order):
+    if order.status != OrderStatus.ORDER_RECEIVED or order.consent_version != "admin-task-v1":
+        return False
+    record = db.scalar(select(OrderIntake).where(OrderIntake.order_id == order.id))
+    return bool(record and record.details.get("created_by_admin") is True)
+
+
 def owned_order(db, user, order_id, *, lock=False):
     query = select(Order).where(Order.id == order_id)
     if user.role == UserRole.CLIENT:
@@ -21,7 +28,7 @@ def owned_order(db, user, order_id, *, lock=False):
     elif user.role not in {UserRole.ADMIN, UserRole.SUPER_ADMIN}:
         raise Forbidden("Client or administrator access required")
     order = db.scalar(query.with_for_update() if lock else query)
-    if order is None:
+    if order is None or (user.role == UserRole.CLIENT and hidden_admin_draft(db, order)):
         raise NotFound("Order not found")
     return order
 
@@ -165,6 +172,8 @@ def quote_out(q):
 
 
 def order_out(db, order, *, include_intake=False):
+    from app.services import stages
+
     q = db.get(Quote, order.accepted_quote_id) if order.accepted_quote_id else latest_quote(db, order.id)
     media = list(
         db.scalars(
@@ -178,6 +187,7 @@ def order_out(db, order, *, include_intake=False):
         "reference": order.reference,
         "matter_name": order.matter_name,
         "status": order.status.value,
+        "stage": stages.current(db, order, q),
         "quote": quote_out(q),
         "created_at": order.created_at,
         "transcript_type": order.transcript_type.value,
@@ -203,7 +213,7 @@ def order_out(db, order, *, include_intake=False):
     return data
 
 
-def deliveries_out(db, order):
+def deliveries_out(db, order, *, pushed_only=False):
     volumes = {}
     for v in db.execute(
         select(
@@ -223,6 +233,7 @@ def deliveries_out(db, order):
             "version": v.version,
             "created_at": v.created_at,
             "redacted": v.redacted,
+            "pushed_at": v.pushed_at,
             "volumes": volumes.get(v.id, []),
         }
         for v in db.execute(
@@ -230,9 +241,13 @@ def deliveries_out(db, order):
                 DeliveryVersion.id,
                 DeliveryVersion.version,
                 DeliveryVersion.created_at,
+                DeliveryVersion.pushed_at,
                 DeliveryVersion.redacted_pdf.is_not(None).label("redacted"),
             )
-            .where(DeliveryVersion.order_id == order.id)
+            .where(
+                DeliveryVersion.order_id == order.id,
+                DeliveryVersion.pushed_at.is_not(None) if pushed_only else true(),
+            )
             .order_by(DeliveryVersion.version.desc())
         )
     ]
@@ -247,9 +262,10 @@ _CLIENT_EVENTS = {
     "payment.balance_captured": "Balance paid",
     "order.intake_approved": "Order approved for production",
     "transcript.submitted": "Transcript in quality review",
-    "delivery.frozen": "Transcript delivered",
+    "delivery.pushed": "Transcript sent to you",
     "revision.requested": "Revision requested",
     "revision.decided": "Revision reviewed",
+    "order.stage_updated": "Stage changed",
 }
 
 
@@ -257,7 +273,15 @@ def client_timeline(db, order):
     from app.services.operations import order_audit_query
 
     query = order_audit_query(db, order).where(AuditLog.action.in_(_CLIENT_EVENTS))
-    return [{"label": _CLIENT_EVENTS[row.action], "at": row.created_at} for row, _ in db.execute(query)]
+    return [
+        {
+            "label": f"Stage changed to {row.meta['stage']}"
+            if row.action == "order.stage_updated"
+            else _CLIENT_EVENTS[row.action],
+            "at": row.created_at,
+        }
+        for row, _ in db.execute(query)
+    ]
 
 
 def require_payment(db, order):

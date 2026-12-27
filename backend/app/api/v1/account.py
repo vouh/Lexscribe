@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 
@@ -22,14 +22,17 @@ class AccountIn(BaseModel):
 
 
 @router.get("/notifications")
-def notifications(user: CurrentUser, db: DbSession, limit: int = 20) -> dict:
+def notifications(user: CurrentUser, db: DbSession, limit: int = Query(default=20, ge=1, le=100),
+                  offset: int = Query(default=0, ge=0)) -> dict:
     mine = Notification.user_id == user.id
     rows = db.scalars(
-        select(Notification).where(mine).order_by(Notification.created_at.desc()).limit(max(1, min(limit, 100)))
-    )
+        select(Notification).where(mine).order_by(Notification.created_at.desc(), Notification.id.desc())
+        .offset(offset).limit(limit + 1)
+    ).all()
     unread = db.scalar(select(func.count()).select_from(Notification).where(mine, Notification.read_at.is_(None)))
     return {
         "unread": unread or 0,
+        "has_more": len(rows) > limit,
         "items": [
             {
                 "id": str(n.id),
@@ -40,7 +43,7 @@ def notifications(user: CurrentUser, db: DbSession, limit: int = 20) -> dict:
                 "created_at": n.created_at,
                 "read": n.read_at is not None,
             }
-            for n in rows
+            for n in rows[:limit]
         ],
     }
 

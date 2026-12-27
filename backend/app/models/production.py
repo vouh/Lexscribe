@@ -61,6 +61,7 @@ class DeliveryVersion(IdMixin, TimestampMixin, Base):
     docx: Mapped[bytes] = mapped_column(LargeBinary)
     redacted_pdf: Mapped[bytes | None] = mapped_column(LargeBinary)
     redacted_docx: Mapped[bytes | None] = mapped_column(LargeBinary)
+    pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # hidden from the client until set
     approved_by: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
 
 

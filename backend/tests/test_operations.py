@@ -50,11 +50,67 @@ def test_rolled_back_action_sends_nothing(db, outbox):
     assert outbox == [] and db.scalar(select(Notification)) is None
 
 
-def test_rejected_claim_tells_the_worker_who_asked(client, db):
-    worker, admin = make_worker(db), make_worker(db, role=UserRole.ADMIN)
-    task = make_assignment(db, worker, make_order(db), status=AssignmentStatus.WAITING_APPROVAL)
-    post(client, admin, f"/admin/tasks/{task.id}/reject-claim")
-    assert kinds(db, worker) == ["claim_rejected"] and task.worker_id is None
+def test_many_claims_one_accepted_and_the_rest_told(client, db):
+    first, second, third = (make_worker(db) for _ in range(3))
+    admin = make_worker(db, role=UserRole.ADMIN)
+    task = make_assignment(db, first, make_order(db), status=AssignmentStatus.OFFERED)
+    task.worker_id = None
+    db.commit()
+    for w in (first, second, third):
+        r = post(client, w, f"/worker/tasks/{task.id}/claim")
+        assert r["status"] == "waiting_approval" and not r["available_to_claim"]
+    again = client.post(f"/api/v1/worker/tasks/{task.id}/claim", headers=token_for(first))
+    assert again.status_code == 409
+    # Another worker still sees it as open, and never learns who else asked.
+    fresh = make_worker(db)
+    seen = get(client, fresh, "/worker/tasks").json()[0]
+    assert seen["status"] == "offered" and seen["available_to_claim"]
+    people = get(client, admin, f"/admin/tasks/{task.id}/people").json()
+    assert [c["id"] for c in people["claims"]] == [str(w.id) for w in (first, second, third)]
+
+    base = f"/admin/tasks/{task.id}/claims"
+    assert post(client, admin, f"{base}/{first.id}/reject")["claim_count"] == 2
+    given = post(client, admin, f"{base}/{third.id}/approve")
+    assert given["worker_id"] == str(third.id) and given["status"] == "offered" and given["claim_count"] == 0
+    assert kinds(db, third) == ["claim_approved"]
+    assert kinds(db, first) == kinds(db, second) == ["claim_rejected"]
+    assert get(client, second, "/worker/tasks").json() == []
+    assert client.post(f"/api/v1/worker/assignments/{task.id}/accept", headers=token_for(second)).status_code == 404
+    late = client.post(f"/api/v1/admin/tasks/{task.id}/claims/{second.id}/approve", headers=token_for(admin))
+    assert late.status_code == 409
+    post(client, third, f"/worker/assignments/{task.id}/accept")
+
+
+def test_admin_moves_a_started_task(client, db):
+    from app.repositories.assignments import has_transcribed
+
+    old, new, admin = make_worker(db), make_worker(db), make_worker(db, role=UserRole.ADMIN)
+    unfit = make_worker(db, eligible=False)
+    order = make_order(db)
+    task = make_assignment(db, old, order, status=AssignmentStatus.OFFERED)
+    post(client, old, f"/worker/assignments/{task.id}/accept")
+    url = f"/api/v1/admin/tasks/{task.id}"
+    assert client.post(f"{url}/assign", json={"worker_id": str(unfit.id)}, headers=token_for(admin)).status_code == 422
+    assert task.worker_id == old.id
+    workers = {w["id"]: w["blockers"] for w in get(client, admin, f"/admin/tasks/{task.id}/people").json()["workers"]}
+    assert workers[str(new.id)] == [] and workers[str(unfit.id)]
+    assert client.post(f"{url}/assign", json={"worker_id": str(new.id)}, headers=token_for(old)).status_code == 403
+
+    task.published = False
+    db.commit()
+    r = client.post(f"{url}/assign", json={"worker_id": str(new.id)}, headers=token_for(admin))
+    assert r.json()["published"], "an assigned worker must be able to see the task"
+    assert r.status_code == 200 and r.json()["worker_id"] == str(new.id) and r.json()["status"] == "offered"
+    assert kinds(db, old) == ["task_withdrawn"] and kinds(db, new) == ["task_offered"]
+    assert has_transcribed(db, old.id, order.id), "the first transcriber must not proofread this order"
+    post(client, new, f"/worker/assignments/{task.id}/accept")
+
+    opened = post(client, admin, f"/admin/tasks/{task.id}/open")
+    assert opened["worker_id"] is None and opened["status"] == "offered"
+    assert client.post(f"{url}/open", headers=token_for(admin)).status_code == 409
+    task.status = AssignmentStatus.SUBMITTED_QA
+    db.commit()
+    assert client.post(f"{url}/open", headers=token_for(admin)).status_code == 409
 
 
 def test_templates_can_be_edited_and_restored(client, db, outbox):
@@ -243,9 +299,11 @@ def test_volumes_continue_page_numbers_and_split_the_index(db):
 def test_volume_download_is_scoped_to_the_client(client, db):
     from app.models.production import DeliveryVersion, DeliveryVolume
 
-    order, admin = make_order(db), make_worker(db, role=UserRole.ADMIN)
+    from app.models.enums import OrderStatus
+
+    order, admin = make_order(db, status=OrderStatus.DELIVERED), make_worker(db, role=UserRole.ADMIN)
     version = DeliveryVersion(order_id=order.id, version=1, source_hash="x", snapshot={}, artifacts={},
-                              pdf=b"whole", docx=b"d", approved_by=admin.id)  # fmt: skip
+                              pdf=b"whole", docx=b"d", approved_by=admin.id, pushed_at=datetime.now(UTC))  # fmt: skip
     db.add(version)
     db.flush()
     db.add(DeliveryVolume(delivery_id=version.id, number=2, first_page=3, last_page=4, pdf=b"second", docx=b"d"))
@@ -291,7 +349,7 @@ def test_delivered_orders_settle_after_seven_clear_days(client, db):
         order = make_order(db, status=OrderStatus.DELIVERED, client_id=owner.id)
         when = now - timedelta(days=days)
         db.add(DeliveryVersion(order_id=order.id, version=1, source_hash="x", snapshot={}, artifacts={},
-                               pdf=b"", docx=b"", approved_by=owner.id, created_at=when))  # fmt: skip
+                               pdf=b"", docx=b"", approved_by=owner.id, created_at=when, pushed_at=when))  # fmt: skip
         db.add(PayrollRecord(
             order_id=order.id, worker_id=make_worker(db).id, role=AssignmentRole.TRANSCRIBER, currency="USD",
             base_amount=6, surcharge_amount=0, share_pct=0, calculated_amount=6, retained_amount=0,
@@ -316,3 +374,59 @@ def test_clients_never_see_or_set_ai_choices(client, db):
     order = db.get(Order, oid)
     assert not order.ai_authorized and not order.external_ai_authorized
     assert "ai_authorized" not in get(client, customer, f"/client/orders/{oid}").text
+
+
+def test_stages_follow_the_work_and_admin_can_change_them(client, db):
+    from app.models.enums import OrderStatus
+    from app.models.production import DeliveryVersion
+    from app.services import stages
+
+    owner, admin, oid = setup_order(client, db)
+    order = db.get(Order, oid)
+    seen = lambda: get(client, owner, f"/client/orders/{oid}").json()
+    put = lambda stage, user=admin: client.put(
+        f"/api/v1/admin/orders/{oid}/stage", json={"stage": stage}, headers=token_for(user)
+    )
+    assert seen()["stage"] == "pending"
+    assert put("review", owner).status_code == 403 and put("nonsense").status_code == 422
+    assert put("review").json()["stage"] == "review" == seen()["stage"]
+    assert kinds(db, owner)[-1] == "order_stage"
+    assert "Stage changed to Review" in [e["label"] for e in seen()["timeline"]]
+    # The real work moving on replaces the admin's choice.
+    order.status = OrderStatus.INDEPENDENT_QA
+    db.commit()
+    assert seen()["stage"] == "qa"
+    assert put("finalised").json()["code"] == "NO_TRANSCRIPT"
+
+    order.status = OrderStatus.DELIVERED
+    version = DeliveryVersion(order_id=oid, version=1, source_hash="x", snapshot={"transcript": []}, artifacts={},
+                              pdf=b"%PDF", docx=b"x", approved_by=admin.id)
+    db.add(version)
+    db.commit()
+    pdf = f"/api/v1/client/orders/{oid}/deliveries/{version.id}/pdf"
+    # Finished work stays with us until an admin pushes it.
+    assert seen()["stage"] == "completed" and seen()["deliveries"] == []
+    assert client.get(pdf, headers=token_for(owner)).status_code == 404
+    assert client.get(pdf + "?view=true", headers=token_for(admin)).status_code == 200
+    push = f"/api/v1/admin/orders/{oid}/push"
+    assert client.post(push, headers=token_for(owner)).status_code == 403
+    assert client.post(push, headers=token_for(admin)).json()["stage"] == "awaiting_payment"
+    assert kinds(db, owner)[-1] == "payment_due"
+    assert client.post(push, headers=token_for(admin)).json()["code"] == "ALREADY_PUSHED"
+    assert seen()["stage"] == "awaiting_payment" and seen()["deliveries"] == []
+    assert client.get(pdf, headers=token_for(owner)).status_code == 409
+    assert get(client, owner, "/client/deliveries").json() == []
+    # Finished work can still be paid for, even when the original quote date has passed.
+    quote = stages.quote_for(db, order)
+    quote.expires_at = datetime.now(UTC) - timedelta(days=1)
+    order.commercial_gate_required = False
+    db.commit()
+    pay = client.post(f"/api/v1/client/orders/{oid}/checkout", headers=token_for(owner))
+    assert pay.json()["code"] == "PAYMENTS_NOT_CONFIGURED"
+    paid(db, oid)
+    assert seen()["stage"] == "finalised" and len(seen()["deliveries"]) == 1
+    assert client.get(pdf, headers=token_for(owner)).status_code == 200
+    assert put("completed").status_code == 200
+    assert client.get(pdf, headers=token_for(owner)).status_code == 409
+    assert put("finalised").status_code == 200 and len(get(client, owner, "/client/deliveries").json()) == 1
+    assert set(stages.LABELS) == set(stages._BY_STATUS.values()) | {"awaiting_payment", "finalised"}

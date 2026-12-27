@@ -6,7 +6,7 @@ import { Inbox, ShieldAlert } from "lucide-react";
 import { Badge, EmptyState } from "@/components/ui/primitives";
 import { formatDuration } from "@/lib/utils";
 import { errorMessage, notifyAssignmentsChanged, workerApi } from "@/lib/api/worker";
-import { caseTypeLabel, dueFmt, statusMeta, transcriptTypeLabel } from "@/lib/worker-labels";
+import { caseTypeLabel, dueFmt, statusMeta, transcriptTypeLabel, taskType } from "@/lib/worker-labels";
 import { InlineError } from "@/components/ui/states";
 import type { Assignment } from "@/lib/api/worker-types";
 
@@ -34,7 +34,7 @@ export function AssignmentsTable({
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="bg-skeleton text-navy">
             <tr>
-              {["Matter", "Case / Format", "Role", "Audio", "Low-conf.", "Status", "Due (CT)", ""].map((h) => (
+              {["Matter", "Case / Format", "Task type", "Audio", "Low-conf.", "Status", "Due (CT)", ""].map((h) => (
                 <th key={h} scope="col" className="px-5 py-3 font-semibold">
                   {h}
                 </th>
@@ -59,7 +59,7 @@ export function AssignmentsTable({
                     {a.order.certification_required && " · Certified"}
                   </span>
                 </td>
-                <td className="px-5 py-3 capitalize">{a.role}</td>
+                <td className="px-5 py-3 capitalize">{taskType(a.role)}</td>
                 <td className="px-5 py-3">{formatDuration(a.audio_seconds)}</td>
                 <td className="px-5 py-3">
                   <span className={a.low_confidence_segments > 15 ? "font-semibold text-terracotta" : ""}>
@@ -107,6 +107,15 @@ function AssignmentAction({
     } finally {
       setBusy(false);
     }
+  }
+
+  // Open to every qualified worker: claiming asks the admin for approval.
+  if (a.available_to_claim) {
+    return (
+      <button type="button" className={cls} disabled={busy} onClick={() => run(() => workerApi.claimTask(a.id))}>
+        {busy ? "Claiming…" : "Claim"}
+      </button>
+    );
   }
 
   switch (a.status) {

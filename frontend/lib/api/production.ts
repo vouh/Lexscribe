@@ -6,9 +6,9 @@ export type Quote = {
 };
 export type Intake = Record<string, string | number | boolean | null | unknown[] | Record<string, unknown>>;
 export type Volume = { number: number; first_page: number; last_page: number };
-export type Delivery = { id: string; version: number; created_at: string; redacted: boolean; volumes: Volume[] };
+export type Delivery = { id: string; version: number; created_at: string; redacted: boolean; volumes: Volume[]; pushed_at: string | null };
 export type Order = {
-  id: string; reference: string; matter_name: string; status: string; created_at: string;
+  id: string; reference: string; matter_name: string; status: string; stage: string; created_at: string;
   transcript_type: string; delivery_tier: string;
   commercial_gate_required: boolean; quote: Quote | null; intake?: Intake | null;
   media: { id: string; kind: string; mime_type: string; scan_status: string; duration_seconds: number | null; size_bytes: number }[];
@@ -22,6 +22,7 @@ export type Estimate = {
 };
 export type Invoice = { reference: string; client: string; receipt: boolean; quote: Quote };
 export type UploadKind = "recording" | "reference" | "transcript";
+export type SignedOrderUpload = { id: string; url: string; headers: Record<string, string> };
 
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
@@ -39,7 +40,7 @@ export function uploadMime(file: File): string {
 }
 
 /** fetch() can't report upload progress, so the file itself goes through XMLHttpRequest. */
-function put(url: string, headers: Record<string, string>, file: File, onProgress: (percent: number) => void) {
+export function putUpload(url: string, headers: Record<string, string>, file: File, onProgress: (percent: number) => void) {
   return new Promise<void>((resolve, reject) => {
     const failed = () => reject(new Error("The upload failed. Check your connection and try again."));
     const request = new XMLHttpRequest();
@@ -60,12 +61,13 @@ export const productionApi = {
   checkout: (id: string) => api<{ url: string }>(`/client/orders/${id}/checkout`, { method: "POST" }),
   revision: (id: string, reason: string) => api(`/client/orders/${id}/revisions`, { method: "POST", ...json({ reason }) }),
   invoice: (id: string) => api<Invoice>(`/client/orders/${id}/invoice`),
-  verifyUpload: (id: string, mediaId: string) => api(`/client/orders/${id}/uploads/${mediaId}/complete`, { method: "POST" }),
+  verifyUpload: (id: string, mediaId: string) => api<{ scan_status: string; duration_seconds?: number | null }>(`/client/orders/${id}/uploads/${mediaId}/complete`, { method: "POST" }),
   removeUpload: (id: string, mediaId: string) => api(`/client/orders/${id}/uploads/${mediaId}`, { method: "DELETE" }),
+  startUpload: (id: string, file: File, kind: UploadKind) => api<SignedOrderUpload>(`/client/orders/${id}/uploads`,
+    { method: "POST", ...json({ filename: file.name, mime_type: uploadMime(file), size_bytes: file.size, kind }) }),
   upload: async (id: string, file: File, kind: UploadKind, onProgress: (percent: number) => void) => {
-    const signed = await api<{ id: string; url: string; headers: Record<string, string> }>(`/client/orders/${id}/uploads`,
-      { method: "POST", ...json({ filename: file.name, mime_type: uploadMime(file), size_bytes: file.size, kind }) });
-    await put(signed.url, signed.headers, file, onProgress);
+    const signed = await productionApi.startUpload(id, file, kind);
+    await putUpload(signed.url, signed.headers, file, onProgress);
     return productionApi.verifyUpload(id, signed.id);
   },
 };
@@ -82,7 +84,14 @@ export async function downloadFile(path: string, fallbackName: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function downloadDelivery(orderId: string, reference: string, delivery: Delivery, format: "pdf" | "docx", redacted = false, volume?: number) {
+/** The file itself, for showing on screen. Recorded as viewed, not downloaded. */
+export async function deliveryFile(orderId: string, deliveryId: string, format: "pdf" | "docx"): Promise<ArrayBuffer> {
+  const response = await fetch(`${API_URL}/api/v1/client/orders/${orderId}/deliveries/${deliveryId}/${format}?view=true`, { credentials: "include" });
+  if (!response.ok) throw new Error("The document couldn't be opened. Refresh the page and try again.");
+  return response.arrayBuffer();
+}
+
+export function downloadDelivery(orderId: string, reference: string, delivery: Pick<Delivery, "id" | "version">, format: "pdf" | "docx", redacted = false, volume?: number) {
   const query = `redacted=${redacted}${volume ? `&volume=${volume}` : ""}`;
   // The header is hidden from scripts across origins, so build the same name here as well.
   const name = `${reference}-v${delivery.version}${volume ? `-vol${volume}` : ""}${redacted ? "-redacted" : ""}.${format}`;

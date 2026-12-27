@@ -209,3 +209,67 @@ def test_overview_and_earnings_start_empty(client, db):
     assert o["active_jobs"] == 0 and o["assignments"] == [] and len(o["daily_output"]) == 7
     e = client.get("/api/v1/worker/earnings", headers=token_for(w)).json()
     assert e["records"] == [] and e["summary"]["paid"] == 0
+
+
+def test_dashboard_shows_the_same_tasks_as_the_tasks_page(client, db):
+    w, other = make_worker(db), make_worker(db)
+    published = make_assignment(db, w, make_order(db), status=AssignmentStatus.OFFERED)
+    published.worker_id = None
+    mine = make_assignment(db, w, make_order(db), status=AssignmentStatus.IN_PROGRESS)
+    theirs = make_assignment(db, other, make_order(db), status=AssignmentStatus.IN_PROGRESS)
+    db.commit()
+    board = {t["id"] for t in client.get("/api/v1/worker/tasks", headers=token_for(w)).json()}
+    dash = client.get("/api/v1/worker/overview", headers=token_for(w)).json()
+    assert {t["id"] for t in dash["assignments"]} == board == {str(published.id), str(mine.id)}
+    assert str(theirs.id) not in board and dash["offers"] == 1 and dash["active_jobs"] == 1
+    # Orders belong to admins (and the client who placed them).
+    for path in ("/admin/orders", "/client/orders"):
+        assert client.get("/api/v1" + path, headers=token_for(w)).status_code == 403
+
+
+def test_admin_unpublishes_and_republishes_a_task(client, db):
+    w, admin = make_worker(db), make_worker(db, role=UserRole.ADMIN)
+    open_task = make_assignment(db, w, make_order(db), status=AssignmentStatus.OFFERED)
+    open_task.worker_id = None
+    started = make_assignment(db, w, make_order(db), status=AssignmentStatus.IN_PROGRESS)
+    done = make_assignment(db, w, make_order(db), status=AssignmentStatus.SUBMITTED_QA)
+    db.commit()
+
+    def switch(task, on, who=admin):
+        return client.put(f"/api/v1/admin/tasks/{task.id}/published", json={"published": on}, headers=token_for(who))
+
+    def seen():
+        return {t["id"] for t in client.get("/api/v1/worker/tasks", headers=token_for(w)).json()}
+
+    assert switch(open_task, False, w).status_code == 403
+    assert switch(done, False).status_code == 409
+    for task in (open_task, started):
+        r = switch(task, False)
+        assert r.status_code == 200 and r.json()["published"] is False
+    assert seen() == {str(done.id)}
+    # Hidden means unreachable by link too, not just missing from the list.
+    worker = "/api/v1/worker"
+    assert client.get(f"{worker}/tasks/{open_task.id}", headers=token_for(w)).status_code == 404
+    assert client.post(f"{worker}/tasks/{open_task.id}/claim", headers=token_for(w)).status_code == 404
+    assert client.get(f"{worker}/assignments/{started.id}/workspace", headers=token_for(w)).status_code == 404
+    assert {t["id"]: t["published"] for t in client.get("/api/v1/admin/tasks", headers=token_for(admin)).json()}[
+        str(started.id)
+    ] is False
+    assert switch(open_task, True).status_code == switch(started, True).status_code == 200
+    assert seen() == {str(open_task.id), str(started.id), str(done.id)}
+    assert client.get(f"{worker}/assignments/{started.id}/workspace", headers=token_for(w)).status_code == 200
+    actions = [a.action for a in db.scalars(select(AuditLog)) if a.action.startswith("task.")]
+    assert actions.count("task.unpublished") == actions.count("task.republished") == 2
+
+
+def test_task_lock_is_valid_on_postgresql():
+    """The suite runs on SQLite, which ignores row locks; PostgreSQL rejects locking an outer-joined table."""
+    from types import SimpleNamespace
+
+    from sqlalchemy.dialects import postgresql
+
+    from app.repositories import assignments
+
+    seen = []
+    assignments.get_task(SimpleNamespace(scalar=seen.append), None, lock=True)
+    assert str(seen[0].compile(dialect=postgresql.dialect())).endswith("FOR UPDATE OF assignments")

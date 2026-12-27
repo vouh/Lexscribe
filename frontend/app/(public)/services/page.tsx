@@ -15,7 +15,7 @@ const services = [
 
 export default function ServicesPage() {
   return (
-    <PublicPage eyebrow="Services" title="Transcription and proofreading for Texas legal work" description="Every transcript is checked against the original recording by a second reviewer before you receive it." image="/landing/verify-recreated.webp">
+    <PublicPage eyebrow="Services" title="Transcription and proofreading for Texas legal work" image="/landing/verify-recreated.webp">
       <div className="ls-grid3">
         {services.map((s) => (
           <article className="ls-panel ls-flexPanel" key={s.title}><h2>{s.title}</h2><p>{s.body}</p><Link href={s.href} className="ls-more">{s.link}</Link></article>

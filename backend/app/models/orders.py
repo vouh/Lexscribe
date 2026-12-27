@@ -50,6 +50,9 @@ class Order(IdMixin, TimestampMixin, Base):
     external_ai_authorized: Mapped[bool] = mapped_column(Boolean, default=False)
     consent_version: Mapped[str | None] = mapped_column(String(20))
     status: Mapped[OrderStatus] = mapped_column(enum_column(OrderStatus), default=OrderStatus.ORDER_RECEIVED)
+    # Stage an admin picked, and the status and payment it was picked for (services/stages.py).
+    stage_override: Mapped[str | None] = mapped_column(String(20))
+    stage_override_for: Mapped[str | None] = mapped_column(String(80))
     accepted_quote_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     commercial_gate_required: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # Admin-configurable AI re-run budget for this order (worker dashboard decision 17).

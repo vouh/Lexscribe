@@ -4,7 +4,8 @@ import { useState, type FormEvent } from "react";
 import { Users } from "lucide-react";
 import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
-import { inputClass } from "@/components/ui/data-table";
+import { DashboardModal } from "@/components/ui/dashboard-modal";
+import { DataTable, inputClass } from "@/components/ui/data-table";
 import { api } from "@/lib/api/client";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
@@ -18,14 +19,30 @@ type Worker = {
 export default function WorkersPage() {
   const { data, error, loading, reload } = useResource(() => api<Worker[]>("/admin/workers"));
   const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState<Worker | null>(null);
   if (loading && !data) return <LoadingCard rows={6} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const workers = data.filter((w) => `${w.name} ${w.email}`.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="space-y-4">
       <label className="block max-w-md text-sm text-navy">Search workers<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} className={inputClass} /></label>
-      {workers.length === 0 && <Card><EmptyState icon={Users} title="No workers found" description="Workers appear after their account is created or approved." /></Card>}
-      {workers.map((w) => <WorkerCard key={w.id} worker={w} onSaved={reload} />)}
+      <Card>
+        {workers.length === 0 ? <EmptyState icon={Users} title="No workers found" description="" /> :
+          <DataTable headers={["Worker", "Role", "Verification", "NDA", "Onboarding", "Clearance", ""]} minWidth={850}>
+            {workers.map((worker) => <tr key={worker.id}>
+              <td><span className="block font-semibold">{worker.name}</span><span className="text-xs text-muted">{worker.email}</span></td>
+              <td>{words(worker.role)}</td>
+              <td><Badge tone={worker.verification_status === "verified" ? "success" : worker.verification_status === "rejected" ? "error" : "warning"}>{words(worker.verification_status)}</Badge></td>
+              <td><Badge tone={worker.nda_signed ? "success" : "warning"}>{worker.nda_signed ? "Signed" : "Required"}</Badge></td>
+              <td><Badge tone={worker.onboarding_passed ? "success" : "warning"}>{worker.onboarding_passed ? "Passed" : "Required"}</Badge></td>
+              <td>{words(worker.clearance_level)}</td>
+              <td><Button variant="secondary" className="px-3 py-1.5" onClick={() => setSelected(worker)} aria-label={`Details for ${worker.name}`}>Details</Button></td>
+            </tr>)}
+          </DataTable>}
+      </Card>
+      {selected && <DashboardModal title={selected.name} onClose={() => setSelected(null)}>
+        <WorkerCard worker={selected} onSaved={() => { reload(); setSelected(null); }} />
+      </DashboardModal>}
     </div>
   );
 }
@@ -58,7 +75,7 @@ function WorkerCard({ worker, onSaved }: { worker: Worker; onSaved: () => void }
   return (
     <Card>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="mr-2 font-semibold text-navy">{worker.name}<span className="block text-xs font-normal text-muted">{words(worker.role)} · {worker.email}</span></h2>
+        <p className="mr-2 text-sm text-muted">{words(worker.role)} · {worker.email}</p>
         <Badge tone={worker.nda_signed ? "success" : "warning"}>{worker.nda_signed ? "NDA signed" : "NDA required"}</Badge>
         <Badge tone={worker.onboarding_passed ? "success" : "warning"}>{worker.onboarding_passed ? "Onboarding passed" : "Onboarding required"}</Badge>
         {worker.csr_number && <Badge tone={worker.csr_eligible ? "success" : "neutral"}>CSR {worker.csr_number} {worker.csr_eligible ? "verified" : "not verified"}</Badge>}

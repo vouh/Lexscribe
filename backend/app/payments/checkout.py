@@ -83,10 +83,13 @@ def checkout(db, user, order_id):
     if q.payment_status == "paid":
         raise Conflict("This quote is already paid")
     balance = q.payment_plan == "bespoke" and q.payment_status in {"deposit_paid", "secured"}
-    if not balance and order.status not in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW}:
+    from app.services import stages
+
+    due = stages.current(db, order, q) == "awaiting_payment"
+    if not balance and not due and order.status not in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW}:
         raise Conflict("This order is already in production")
     expires = q.expires_at.replace(tzinfo=UTC) if q.expires_at.tzinfo is None else q.expires_at
-    if expires <= datetime.now(UTC) and q.accepted_at is None:
+    if expires <= datetime.now(UTC) and q.accepted_at is None and not due:
         raise Conflict("This quote expired. Request a new quote.", code="QUOTE_EXPIRED")
     if order.commercial_gate_required:
         from app.services.intake import require_recordings

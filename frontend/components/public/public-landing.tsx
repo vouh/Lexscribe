@@ -46,11 +46,6 @@ export function PublicLanding() {
         <div className={"ls-heroContent"}>
           <p className={"ls-heroEyebrow"}><PublicIcon name="scroll" className="size-4" />Texas Legal Transcription & Proofreading</p>
           <h1>Court-ready<br /> legal transcripts<br /> for your firm.</h1>
-          <p className={"ls-heroDescription"}>
-            Precision transcription and proofreading in Texas UFM, Federal, and Plain Verbatim formats, combining
-            vetted legal transcribers, automated 25-line linting, and auditable
-            redaction.
-          </p>
           <div className={"ls-heroActions"}>
             <LoginButton>
               <PublicIcon name="order" className="size-4" /> Order a Transcript
@@ -144,7 +139,7 @@ export function PublicLanding() {
               <p className={"ls-eyebrow"}>Security & Confidentiality</p>
               <h2>Built for privileged legal evidence.</h2>
               <p>
-                Presigned Cloudflare R2 uploads, ClamAV scanning, assignment-scoped RBAC,
+                Encrypted uploads, virus scanning, access limited to the people assigned to your order,
                 and approved redacted copies that preserve your original transcript unchanged.
               </p>
               <Link href="/confidentiality" className="ls-more">Read about confidentiality <PublicIcon name="confidential" className="size-4" /></Link>

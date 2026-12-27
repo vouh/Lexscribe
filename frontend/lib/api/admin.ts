@@ -2,6 +2,7 @@
  * Admin API client for Dev 2 engines (assessments, leaderboard, command intel).
  */
 
+import type { Delivery } from "./production";
 import { api } from "@/lib/api/client";
 import type { AssignmentRole, AssignmentStatus, LeaderboardRow, OrderSummary, WorkHistoryRow, Workspace } from "@/lib/api/worker-types";
 
@@ -36,25 +37,6 @@ export type GradeLedgerRow = {
   completed_at: string | null;
 };
 
-export type CommandIntel = {
-  active_roster: number;
-  assignments_in_progress: number;
-  assignments_in_qa: number;
-  assignments_offered: number;
-  assignments_completed: number;
-  workers_verified: number;
-  workers_pending_verification: number;
-  avg_quality_index: number | null;
-  orders_total: number;
-  top_workers: {
-    rank: number;
-    display_name: string;
-    composite: number;
-    qa_index: number | null;
-    assessment_score: number | null;
-  }[];
-  alarms: { severity: string; code: string; message: string }[];
-};
 
 /** Account managed by a super admin (GET/POST/PATCH /api/v1/admin/users). */
 export type ManagedUser = {
@@ -94,9 +76,25 @@ export type AdminTask = {
   worker_email: string | null;
   estimated_pay: number;
   pay_currency: string;
+  /** Off: hidden from workers. */
+  published: boolean;
+  client_id?: string;
+  client_name?: string | null;
+  /** Client-facing stage of the order. */
+  stage?: string;
+  payment_status?: string | null;
+  /** Finished transcripts, newest first. */
+  deliveries?: Delivery[];
+  /** Workers waiting for an answer on an open task. */
+  claim_count: number;
 };
 
-export type AssignableRole = "admin" | "transcriber" | "proofreader" | "certifier" | "client";
+export type TaskPerson = {
+  id: string; name: string; email: string; quality: number | null; scored_jobs: number; active_tasks: number; claimed_at?: string;
+};
+export type TaskPeople = { claims: TaskPerson[]; workers: (TaskPerson & { blockers: string[] })[] };
+
+export type AssignableRole = "super_admin" | "admin" | "transcriber" | "proofreader" | "certifier" | "client";
 
 export const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super Admin",
@@ -145,7 +143,6 @@ export const adminApi = {
   ) => api(`/admin/assessments/${setId}/questions`, { method: "POST", ...json(body) }),
   questions: (setId: string) => api(`/admin/assessments/${setId}/questions`),
   leaderboard: () => api<LeaderboardRow[]>("/admin/leaderboard"),
-  commandIntel: () => api<CommandIntel>("/admin/command-intel"),
   workHistory: (limit = 100, offset = 0) =>
     api<WorkHistoryRow[]>(`/admin/work-history?limit=${limit}&offset=${offset}`),
 
@@ -179,8 +176,13 @@ export const adminApi = {
     ),
   deleteOrderGlossary: (orderId: string, termId: string) =>
     api<{ ok: boolean }>(`/admin/tasks/orders/${orderId}/glossary/${termId}`, { method: "DELETE" }),
-  approveTaskClaim: (id: string) => api<AdminTask>(`/admin/tasks/${id}/approve-claim`, { method: "POST" }),
-  rejectTaskClaim: (id: string) => api<AdminTask>(`/admin/tasks/${id}/reject-claim`, { method: "POST" }),
+  setTaskPublished: (id: string, published: boolean) =>
+    api<AdminTask>(`/admin/tasks/${id}/published`, { method: "PUT", ...json({ published }) }),
+  taskPeople: (id: string) => api<TaskPeople>(`/admin/tasks/${id}/people`),
+  assignTask: (id: string, workerId: string) => api<AdminTask>(`/admin/tasks/${id}/assign`, { method: "POST", ...json({ worker_id: workerId }) }),
+  openTask: (id: string) => api<AdminTask>(`/admin/tasks/${id}/open`, { method: "POST" }),
+  approveTaskClaim: (id: string, workerId: string) => api<AdminTask>(`/admin/tasks/${id}/claims/${workerId}/approve`, { method: "POST" }),
+  rejectTaskClaim: (id: string, workerId: string) => api<AdminTask>(`/admin/tasks/${id}/claims/${workerId}/reject`, { method: "POST" }),
 
   paymentTiers: (activeOnly = false) =>
     api<PaymentTier[]>(`/admin/payment-tiers?active_only=${activeOnly}`),

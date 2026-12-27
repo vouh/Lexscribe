@@ -15,13 +15,18 @@ export const ORDER_STATUS: Record<string, { staff: string; client: string; tone:
   settlement_eligible: { staff: "Settlement eligible", client: "Delivered", tone: "success", step: 3 },
 };
 
-export const CLIENT_STEPS = ["Order and payment", "Production", "Quality review", "Delivered"];
-
-export function clientStatus(status: string): { label: string; tone: BadgeTone; step: number } {
-  const s = ORDER_STATUS[status];
-  // Rework is an internal quality step, so clients see it as part of the review.
-  return s ? { label: s.client, tone: s.tone === "error" ? "info" : s.tone, step: s.step } : { label: words(status), tone: "neutral", step: 0 };
-}
+/** The stages clients and admins see, in order. The server decides which one an order is at. */
+export const STAGES: { key: string; label: string; tone: BadgeTone }[] = [
+  { key: "pending", label: "Pending", tone: "warning" },
+  { key: "review", label: "Review", tone: "info" },
+  { key: "accepted", label: "Accepted", tone: "info" },
+  { key: "in_progress", label: "In progress", tone: "info" },
+  { key: "qa", label: "QA", tone: "info" },
+  { key: "completed", label: "Completed", tone: "success" },
+  { key: "awaiting_payment", label: "Awaiting payment", tone: "warning" },
+  { key: "finalised", label: "Finalised", tone: "success" },
+];
+export const stageInfo = (key: string) => STAGES.find((s) => s.key === key) ?? STAGES[0];
 
 export const PAYMENT_LABEL: Record<string, string> = {
   unpaid: "Unpaid",

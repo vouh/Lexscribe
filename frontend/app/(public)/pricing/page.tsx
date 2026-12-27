@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Pricing" };
 
 export default function PricingPage() {
   return (
-    <PublicPage eyebrow="Pricing" title="Priced by the audio minute" description="You see the full price before you pay, and it does not change once you accept it." image="/landing/law-recreated.webp">
+    <PublicPage eyebrow="Pricing" title="Priced by the audio minute" image="/landing/law-recreated.webp">
       <PriceTable />
       <section className="ls-block ls-grid2">
         <div className="ls-panel"><h2>Standard orders</h2><p>Paid in full before work starts. If your recording turns out to be a different length, we send a new quote before you pay.</p></div>

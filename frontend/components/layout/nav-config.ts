@@ -11,12 +11,9 @@ import {
   Home,
   Inbox,
   type LucideIcon,
-  LayoutDashboard,
   Settings,
-  ShieldCheck,
   Tag,
   Trophy,
-  Upload,
   Users,
   Wallet,
   MessageSquareText,
@@ -38,7 +35,11 @@ export const roleMeta: Record<Role, { label: string; home: string; eyebrow: stri
 /** Shared System section for client (settings are admin-only). */
 const clientSystem: NavSection = {
   title: "System",
-  items: [{ label: "Resources", href: "/formats", icon: Library }],
+  items: [
+    { label: "Resources", href: "/client/resources", icon: Library },
+    { label: "Support", href: "/client/support", icon: MessageSquareText },
+    { label: "Notifications", href: "/client/notifications", icon: Bell },
+  ],
 };
 
 // Sidebar navigation per role. Worker routes match SDD Area 3 / Dev 2 plan.
@@ -64,7 +65,11 @@ export const navByRole: Record<Role, NavSection[]> = {
     },
     {
       title: "System",
-      items: [{ label: "Resources", href: "/worker/resources", icon: Library }],
+      items: [
+        { label: "Resources", href: "/worker/resources", icon: Library },
+        { label: "Support", href: "/worker/support", icon: MessageSquareText },
+        { label: "Notifications", href: "/worker/notifications", icon: Bell },
+      ],
     },
   ],
   admin: [
@@ -72,11 +77,10 @@ export const navByRole: Record<Role, NavSection[]> = {
       title: "Workspace",
       items: [
         { label: "Overview", href: "/admin", icon: Home },
-        { label: "Command Center", href: "/admin/command", icon: LayoutDashboard },
         { label: "Tasks", href: "/admin/tasks", icon: ClipboardList },
         { label: "Orders", href: "/admin/orders", icon: ClipboardList },
-        { label: "Worker Qualifications", href: "/admin/workers", icon: Users },
-        { label: "Redaction Approvals", href: "/admin/redactions", icon: ShieldCheck },
+        { label: "Workers", href: "/admin/workers", icon: Users },
+        { label: "Clients", href: "/admin/clients", icon: Users },
         { label: "QA Analytics", href: "/admin/qa", icon: BarChart3 },
         { label: "Leaderboard", href: "/admin/leaderboard", icon: Trophy },
         { label: "Work History", href: "/admin/work-history", icon: History },
@@ -102,6 +106,8 @@ export const navByRole: Record<Role, NavSection[]> = {
       title: "Management",
       items: [
         { label: "Contact Messages", href: "/admin/contact-messages", icon: Inbox },
+        { label: "Support", href: "/admin/support", icon: MessageSquareText },
+        { label: "Notifications", href: "/admin/notification-inbox", icon: Bell },
         { label: "Users & Roles", href: "/admin/users", icon: UserCog },
         { label: "Resources", href: "/admin/resources", icon: Library },
         { label: "Format Rules", href: "/admin/rules", icon: FileText },
@@ -119,14 +125,21 @@ export const navByRole: Record<Role, NavSection[]> = {
       title: "Workspace",
       items: [
         { label: "Overview", href: "/client", icon: Home },
-        { label: "New Order", href: "/client/new-order", icon: Upload },
         { label: "My Orders", href: "/client/orders", icon: ClipboardList },
+        { label: "Delivered Transcripts", href: "/client/transcripts", icon: FileText },
         { label: "Invoices", href: "/client/invoices", icon: Receipt },
       ],
     },
     clientSystem,
   ],
 };
+
+/** Only the most specific matching sidebar destination is active. */
+export function activeNavHref(pathname: string, role: Role): string | undefined {
+  return navByRole[role].flatMap((section) => section.items)
+    .filter(({ href }) => pathname === href || (href !== roleMeta[role].home && pathname.startsWith(`${href}/`)))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+}
 
 /** Footer "My Profile" destination per role (qualification profile for workers). */
 export const profileHrefByRole: Record<Role, string> = {
