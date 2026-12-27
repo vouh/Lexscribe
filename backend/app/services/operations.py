@@ -36,8 +36,8 @@ def overview(db, now: datetime | None = None) -> dict:
         ("Task claims to approve", _count(db, Assignment, Assignment.status == AssignmentStatus.WAITING_APPROVAL), "/admin/tasks"),
         ("Transcripts ready for release", pending_release, "/admin/tasks"),
         ("Revision requests", _count(db, RevisionRequest, RevisionRequest.status == "requested"), "/admin/orders"),
-        ("Accounts to approve", _count(db, User, User.status == UserStatus.PENDING), "/admin/users"),
-        ("New contact messages", _count(db, ContactMessage, ContactMessage.status == "new"), "/admin/contact-messages"),
+        ("Accounts to approve", _count(db, User, User.status == UserStatus.PENDING), "/admin/settings?tab=users"),
+        ("New enquiries", _count(db, ContactMessage, ContactMessage.status == "new"), "/admin/contact-messages"),
     ]  # fmt: skip
     due = db.scalars(
         select(Assignment)
@@ -65,23 +65,26 @@ def overview(db, now: datetime | None = None) -> dict:
 
 
 def _revenue(db, now: datetime) -> list[dict]:
-    """Confirmed client payments for the last six months. A deposit counts as half until the balance clears."""
+    """Confirmed client payments for the last six months. Each half counts in the month it was paid."""
     months, year, month = [], now.year, now.month
     for _ in range(6):
         months.append((year, month))
         year, month = (year - 1, 12) if month == 1 else (year, month - 1)
     totals = {m: Decimal(0) for m in reversed(months)}
-    first: dict = {}
+    payments: dict = {}
     for quote, paid_at in db.execute(
         select(Quote, PaymentEvent.created_at)
         .join(PaymentEvent, PaymentEvent.quote_id == Quote.id)
         .order_by(PaymentEvent.created_at)
     ):
-        first.setdefault(quote.id, (quote, paid_at))
-    for quote, paid_at in first.values():
-        key = (paid_at.year, paid_at.month)
-        if key in totals:
-            totals[key] += quote.amount if quote.payment_status == "paid" else quote.amount / 2
+        payments.setdefault(quote.id, (quote, []))[1].append((paid_at.year, paid_at.month))
+    for quote, paid_in in payments.values():
+        if quote.payment_status != "paid":
+            paid_in = paid_in[:1]
+        share = quote.amount / (len(paid_in) if quote.payment_status == "paid" else 2)
+        for key in paid_in:
+            if key in totals:
+                totals[key] += share
     return [
         {"month": f"{y}-{m:02d}", "amount": str(intake.money(v)), "currency": "USD"} for (y, m), v in totals.items()
     ]

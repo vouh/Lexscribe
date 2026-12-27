@@ -67,13 +67,43 @@ def initiate(db, user, order, body):
     return {"id": str(media.id), "url": signed, "method": "PUT", "headers": {"Content-Type": body.mime_type}}
 
 
+def require_scanner() -> None:
+    if not get_settings().clamav_host:
+        raise Conflict(
+            "Virus scanning is not configured. The file was not accepted.", code="SCANNER_NOT_CONFIGURED"
+        )
+
+
+def scan(chunks) -> bool:
+    """True when the virus scanner calls the content clean, False when it finds something."""
+    require_scanner()
+    settings = get_settings()
+    result = bytearray()
+    with socket.create_connection((settings.clamav_host, settings.clamav_port), timeout=60) as scanner:
+        scanner.sendall(b"zINSTREAM\0")
+        for chunk in chunks:
+            if chunk:
+                scanner.sendall(struct.pack("!I", len(chunk)) + chunk)
+        scanner.sendall(struct.pack("!I", 0))
+        while len(result) < 4096:
+            chunk = scanner.recv(1024)
+            if not chunk:
+                break
+            result.extend(chunk)
+            if b"\0" in chunk:
+                break
+    status = result.decode("utf-8", "replace").strip("\0\r\n ")
+    if status.endswith("FOUND"):
+        return False
+    if not status.endswith("OK"):
+        raise Conflict("The virus scanner could not complete. The file was not accepted.")
+    return True
+
+
 def verify_object(media):
     """Return a checksum and measured duration only after a real clean scan."""
     settings = get_settings()
-    if not settings.clamav_host:
-        raise Conflict(
-            "Virus scanning is not configured. The file remains quarantined.", code="SCANNER_NOT_CONFIGURED"
-        )
+    require_scanner()
     client = _r2_client()
     response = client.get_object(Bucket=settings.r2_bucket, Key=media.r2_key)
     if response["ContentLength"] != media.size_bytes:
@@ -82,29 +112,18 @@ def verify_object(media):
     etag = response["ETag"]
     digest = hashlib.sha256()
     body = response["Body"]
+
+    def chunks():
+        for chunk in body.iter_chunks(chunk_size=65536):
+            digest.update(chunk)
+            yield chunk
+
     try:
-        with socket.create_connection((settings.clamav_host, settings.clamav_port), timeout=60) as scanner:
-            scanner.sendall(b"zINSTREAM\0")
-            for chunk in body.iter_chunks(chunk_size=65536):
-                if chunk:
-                    digest.update(chunk)
-                    scanner.sendall(struct.pack("!I", len(chunk)) + chunk)
-            scanner.sendall(struct.pack("!I", 0))
-            result = bytearray()
-            while len(result) < 4096:
-                chunk = scanner.recv(1024)
-                if not chunk:
-                    break
-                result.extend(chunk)
-                if b"\0" in chunk:
-                    break
+        clean = scan(chunks())
     finally:
         body.close()
-    status = result.decode("utf-8", "replace").strip("\0\r\n ")
-    if status.endswith("FOUND"):
+    if not clean:
         return digest.hexdigest(), None, False, etag
-    if not status.endswith("OK"):
-        raise Conflict("The virus scanner could not complete. Keep this file quarantined.")
     duration = None
     if media.kind == MediaKind.ORIGINAL:
         try:

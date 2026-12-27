@@ -30,7 +30,7 @@ const formatSummaries = [
 export function PublicLanding() {
   return (
     <PublicShell>
-      <section className={"ls-hero"}>
+      <section className="ls-hero ls-landingHero">
         <Image
           src="/landing/hero-recreated.webp"
           alt=""
@@ -44,8 +44,7 @@ export function PublicLanding() {
         <PublicHeader />
 
         <div className={"ls-heroContent"}>
-          <p className={"ls-heroEyebrow"}><PublicIcon name="scroll" className="size-4" />Texas Legal Transcription & Proofreading</p>
-          <h1>Court-ready<br /> legal transcripts<br /> for your firm.</h1>
+          <h1 className="sr-only">LexScribe Solutions</h1>
           <div className={"ls-heroActions"}>
             <LoginButton>
               <PublicIcon name="order" className="size-4" /> Order a Transcript

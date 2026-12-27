@@ -52,7 +52,7 @@ export default function AdminOrderPage() {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     void act(() => operationsApi.issueQuote(orderId, {
-      amount: String(form.get("amount")), reason: String(form.get("reason")), payment_plan: String(form.get("payment_plan")),
+      amount: String(form.get("amount")), reason: String(form.get("reason")),
     }), "Quote issued.");
   }
   function protect(e: FormEvent<HTMLFormElement>) {
@@ -96,22 +96,19 @@ export default function AdminOrderPage() {
             <p className="text-sm text-navy">
               <strong className="font-display text-2xl">{money(order.quote.amount, order.quote.currency)}</strong>
               <span className="mt-1 block text-muted">
-                {PAYMENT_LABEL[order.quote.payment_status] ?? words(order.quote.payment_status)} · {order.quote.payment_plan === "bespoke" ? "50% deposit" : "Full prepayment"} · valid until {dateTime(order.quote.expires_at)}
+                {PAYMENT_LABEL[order.quote.payment_status] ?? words(order.quote.payment_status)} · {order.quote.payment_plan === "split" ? "50% before, 50% after" : "Paid in full"} · valid until {dateTime(order.quote.expires_at)}
               </span>
             </p>
           ) : <p className="text-sm text-muted">This order needs a reviewed quote.</p>}
           {inIntake && (
             <form onSubmit={issueQuote} className="mt-5 grid gap-3 border-t border-line-neutral pt-4 text-sm text-navy sm:grid-cols-2">
               <label>Agreed amount (USD)<input name="amount" type="number" min=".01" step=".01" required className={inputClass} /></label>
-              <label>Payment terms
-                <select name="payment_plan" className={inputClass}><option value="full">Full prepayment</option><option value="bespoke">50% deposit, balance authorized</option></select>
-              </label>
               <label className="sm:col-span-2">Reason<input name="reason" minLength={5} required className={inputClass} /></label>
               <div className="flex flex-wrap gap-3 sm:col-span-2">
                 <Button variant="secondary" disabled={busy}>Issue reviewed quote</Button>
                 <Button type="button" disabled={busy} onClick={() => void act(() => operationsApi.approveIntake(orderId), "Intake approved. The order can be assigned.")}>Approve intake</Button>
               </div>
-              <p className="text-xs text-muted sm:col-span-2">Approval needs verified payment, scanned recordings and a matching audio duration.</p>
+              <p className="text-xs text-muted sm:col-span-2">The client pays 50% before work starts and 50% when it is finished. Approval needs the first half paid, scanned recordings and a matching audio duration.</p>
             </form>
           )}
         </Card>

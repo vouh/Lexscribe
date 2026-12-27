@@ -6,9 +6,9 @@ import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { Tag } from "lucide-react";
-import { QuoteRulesCard } from "./_quote-rules";
+import { QuoteRulesCard } from "./quote-rules";
 
-export default function PaymentTiersPage() {
+export function PricingView() {
   const { data, error, loading, reload } = useResource(() => adminApi.paymentTiers());
   const pricing = useResource(() => adminApi.clientRate());
   const [name, setName] = useState("");
@@ -86,7 +86,7 @@ export default function PaymentTiersPage() {
         {priceMessage && <p role="status" className="mt-2 text-sm text-navy">{priceMessage}</p>}
       </Card>
       <QuoteRulesCard />
-      <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+      <div className="grid gap-6 *:min-w-0 xl:grid-cols-[1.4fr_1fr]">
         <Card>
           <CardTitle>Worker pay tiers</CardTitle>
           {loading && !data ? (

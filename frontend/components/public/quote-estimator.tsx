@@ -80,7 +80,6 @@ export function QuoteEstimator({ initialFormat = "texas-ufm" }: { initialFormat?
   const [accents, setAccents] = useState(false);
   const [strict, setStrict] = useState(initialFormat !== "plain-verbatim");
   const [timestamps, setTimestamps] = useState(false);
-  const [redacted, setRedacted] = useState(false);
 
   const duration = Number(minutes);
   const speakerCount = Number(speakers);
@@ -118,7 +117,6 @@ export function QuoteEstimator({ initialFormat = "texas-ufm" }: { initialFormat?
     estimate: ready ? money(total) : "",
     minutes: validDuration ? minutes : "",
     turnaround: selectedTier.name,
-    redacted: redacted ? "yes" : "no",
   });
 
   return (
@@ -182,7 +180,6 @@ export function QuoteEstimator({ initialFormat = "texas-ufm" }: { initialFormat?
           <label><input type="checkbox" checked={accents} onChange={(e) => setAccents(e.target.checked)} /> Heavy accents or non-native speakers</label>
           <label><input type="checkbox" checked={strict} disabled={format !== "plain-verbatim"} onChange={(e) => setStrict(e.target.checked)} /> Strict verbatim</label>
           <label><input type="checkbox" checked={timestamps} onChange={(e) => setTimestamps(e.target.checked)} /> Timestamping</label>
-          <label><input type="checkbox" checked={redacted} onChange={(e) => setRedacted(e.target.checked)} /> Redacted filing copy</label>
         </fieldset>
         <p className="ls-note">
           {format === "plain-verbatim"
@@ -228,9 +225,6 @@ export function QuoteEstimator({ initialFormat = "texas-ufm" }: { initialFormat?
                 <strong>{deliveryEstimate(tier)}</strong>
               </div>
             </div>
-            {redacted && (
-              <p className="ls-estimateNote">A redacted filing copy carries a separate flat fee, which will be included in your final quote.</p>
-            )}
             <p className="ls-estimateNote">
               This is an estimate. Your final price and delivery time are confirmed with your order. Business-day estimates exclude weekends; holidays may affect delivery.
             </p>

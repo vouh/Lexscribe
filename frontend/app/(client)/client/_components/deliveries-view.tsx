@@ -5,9 +5,10 @@ import { Download, Eye, FileText } from "lucide-react";
 import { Button, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { api } from "@/lib/api/client";
+import { DeliveryFiles } from "@/components/production/delivery-files";
 import { DocumentViewer } from "@/components/documents/document-viewer";
 import { useResource } from "@/lib/api/use-resource";
-import { downloadDelivery, type Delivery as DeliveredVersion } from "@/lib/api/production";
+import { downloadDelivery, type Attachment, type Delivery as DeliveredVersion } from "@/lib/api/production";
 
 type Delivery = {
   id: string;
@@ -16,6 +17,7 @@ type Delivery = {
   delivered_at: string | null;
   version_id: string;
   version: number;
+  attachments: Attachment[];
 };
 
 const actionClass = "inline-flex items-center justify-center gap-1.5 rounded-btn px-3 py-2 text-xs font-semibold disabled:opacity-50";
@@ -56,6 +58,7 @@ export function DeliveriesView() {
                   <p className="mt-1 text-xs text-muted">
                     {delivery.delivered_at ? new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(delivery.delivered_at)) : "Date unavailable"}
                   </p>
+                  {delivery.attachments.length > 0 && <div className="mt-2"><DeliveryFiles orderId={delivery.id} deliveryId={delivery.version_id} files={delivery.attachments} /></div>}
                 </div>
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={() => setSelected(delivery)}

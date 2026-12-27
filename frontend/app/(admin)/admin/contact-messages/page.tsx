@@ -47,8 +47,8 @@ export default function ContactMessagesPage() {
   return (
     <div className="space-y-4">
       <Card>
-        <CardTitle action={<Button onClick={messages.reload}>Refresh</Button>}>Contact Messages</CardTitle>
-        <p className="text-sm text-muted">Enquiries sent through the public Contact Us page.</p>
+        <CardTitle action={<Button onClick={messages.reload}>Refresh</Button>}>Enquiries</CardTitle>
+        <p className="text-sm text-muted">Messages sent through the public Contact Us page.</p>
       </Card>
       <InlineError message={error} />
       {messages.loading ? (
@@ -56,7 +56,7 @@ export default function ContactMessagesPage() {
       ) : messages.error ? (
         <ErrorCard error={messages.error} onRetry={messages.reload} />
       ) : messages.data?.items.length === 0 ? (
-        <Card><p className="text-sm text-muted">No contact messages yet.</p></Card>
+        <Card><p className="text-sm text-muted">No enquiries yet.</p></Card>
       ) : (
         messages.data?.items.map((message) => (
           <Card key={message.id}>

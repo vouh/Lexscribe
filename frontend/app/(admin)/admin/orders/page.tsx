@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ClipboardList } from "lucide-react";
-import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
+import { Badge, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { DataTable, inputClass } from "@/components/ui/data-table";
 import { operationsApi } from "@/lib/api/operations";
@@ -19,11 +19,17 @@ function StageBadge({ stage }: { stage: string }) {
   return <Badge tone={s.tone}>{s.label}</Badge>;
 }
 
+function OpenOrder({ order }: { order: Order }) {
+  return (
+    <Link href={`/admin/orders/${order.id}`} aria-label={`Open ${order.matter_name || order.reference}`}
+      className="inline-flex rounded-btn border border-line px-4 py-2 text-xs font-semibold text-navy hover:bg-cream">Open</Link>
+  );
+}
+
 export default function AdminOrdersPage() {
   const { data, error, loading, reload } = useResource(operationsApi.orders);
   const [query, setQuery] = useState("");
   const [stage, setStage] = useState("");
-  const [view, setView] = useState<"board" | "table">("board");
   if (loading && !data) return <LoadingCard rows={6} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
 
@@ -45,7 +51,6 @@ export default function AdminOrdersPage() {
             {STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
           </select>
         </label>
-        <Button variant="secondary" onClick={() => setView(view === "board" ? "table" : "board")}>{view === "board" ? "Show as table" : "Show as board"}</Button>
       </div>
 
       {orders.length === 0 ? (
@@ -53,44 +58,34 @@ export default function AdminOrdersPage() {
           <EmptyState icon={ClipboardList} title={data.length ? "No orders match" : "No orders yet"}
             description={data.length ? "Change the search or stage." : "New client orders appear here for intake review."} />
         </Card>
-      ) : view === "board" ? (
-        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {STAGES.map(({ key, label: name }) => {
-            const column = orders.filter((o) => o.stage === key);
-            if (stage && stage !== key) return null;
-            return (
-              <section key={name} aria-label={name} className="rounded-card bg-skeleton p-3">
-                <h2 className="mb-3 flex justify-between px-1 text-sm font-semibold text-navy">{name}<span className="text-muted">{column.length}</span></h2>
-                <ul className="space-y-3">
-                  {column.map((o) => (
-                    <li key={o.id}>
-                      <Link href={`/admin/orders/${o.id}`} className="block rounded-btn border border-line/60 bg-surface p-3 shadow-card hover:border-violet">
-                        <span className="block font-mono text-xs text-muted">{o.reference}</span>
-                        <span className="my-1 block text-sm font-semibold break-words text-navy">{o.matter_name}</span>
-                        <StageBadge stage={o.stage} />
-                        <span className="mt-2 block text-xs text-muted">{quoteLine(o)}</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
-        </div>
       ) : (
         <Card>
-          <DataTable headers={["Order", "Client", "Format", "Stage", "Quote", "Created"]} minWidth={860}>
+          <ul className="divide-y divide-line-neutral md:hidden">
             {orders.map((o) => (
-              <tr key={o.id}>
-                <td><Link href={`/admin/orders/${o.id}`} className="font-semibold text-violet">{o.reference}</Link><span className="block text-xs text-muted">{o.matter_name}</span></td>
-                <td>{String(o.intake?.client_name ?? "—")}</td>
-                <td>{FORMAT_LABEL[o.transcript_type] ?? words(o.transcript_type)}</td>
-                <td><StageBadge stage={o.stage} /></td>
-                <td>{quoteLine(o)}</td>
-                <td>{dateOnly(o.created_at)}</td>
-              </tr>
+              <li key={o.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="min-w-0 text-sm text-navy"><span className="block font-semibold break-words">{o.matter_name}</span><span className="text-xs text-muted">{o.reference} · {dateOnly(o.created_at)}</span></span>
+                  <StageBadge stage={o.stage} />
+                </div>
+                <div className="flex items-center justify-between gap-3"><span className="text-sm text-navy">{quoteLine(o)}</span><OpenOrder order={o} /></div>
+              </li>
             ))}
-          </DataTable>
+          </ul>
+          <div className="hidden md:block">
+            <DataTable headers={["Order", "Client", "Format", "Stage", "Price", "Date", ""]} minWidth={860}>
+              {orders.map((o) => (
+                <tr key={o.id}>
+                  <td className="max-w-sm"><span className="block font-semibold break-words">{o.matter_name}</span><span className="text-xs text-muted">{o.reference}</span></td>
+                  <td>{String(o.intake?.client_name ?? "—")}</td>
+                  <td>{FORMAT_LABEL[o.transcript_type] ?? words(o.transcript_type)}</td>
+                  <td><StageBadge stage={o.stage} /></td>
+                  <td>{quoteLine(o)}</td>
+                  <td className="whitespace-nowrap">{dateOnly(o.created_at)}</td>
+                  <td><span className="flex justify-end"><OpenOrder order={o} /></span></td>
+                </tr>
+              ))}
+            </DataTable>
+          </div>
         </Card>
       )}
     </div>

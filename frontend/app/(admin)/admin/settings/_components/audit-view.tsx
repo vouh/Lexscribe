@@ -29,7 +29,7 @@ function filters(form: FormData): string {
   return query.toString();
 }
 
-export default function AuditPage() {
+export function AuditView() {
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);

@@ -375,11 +375,13 @@ def test_intake_payment_assignment_qa_frozen_delivery_and_revision(client, db):
     )
     tid = task["id"]
     post(client, transcriber, f"/worker/assignments/{tid}/accept")
+    speaker = post(client, transcriber, f"/worker/assignments/{tid}/speakers",
+                   {"label": "A", "display_name": "THE COURT"}, status=201)  # fmt: skip
     segment = post(
         client,
         transcriber,
         f"/worker/assignments/{tid}/segments",
-        {"start_ms": 0, "end_ms": 10000, "text": "The court is on the record."},
+        {"speaker_id": speaker["id"], "start_ms": 0, "end_ms": 10000, "text": "The court is on the record."},
         status=201,
     )["segment"]
     r = client.patch(
@@ -388,7 +390,7 @@ def test_intake_payment_assignment_qa_frozen_delivery_and_revision(client, db):
         json={"version": segment["version"], "verified": True},
     )
     assert r.status_code == 200, r.text
-    post(client, transcriber, f"/worker/assignments/{tid}/submit", {"verification_declared": True})
+    post(client, transcriber, f"/worker/assignments/{tid}/submit", {"verification_declared": True, "gaps_confirmed": True})
     pt = post(
         client,
         admin,
@@ -409,6 +411,7 @@ def test_intake_payment_assignment_qa_frozen_delivery_and_revision(client, db):
         "verification": 100,
         "first_pass": 100,
         "approve": True,
+        "gaps_confirmed": True,
     }
     post(client, reviewer, f"/worker/assignments/{pt['id']}/qa-review", review_data, status=201)
     working = db.get(TranscriptSegment, uuid.UUID(segment["id"]))
@@ -430,11 +433,13 @@ def test_intake_payment_assignment_qa_frozen_delivery_and_revision(client, db):
     assert analytics.status_code == 200, analytics.text
     assert any(w["id"] == str(transcriber.id) and w["score"] == 100 for w in analytics.json()["workers"])
     assert analytics.json()["format_reports"]
+    post(client, admin, f"/admin/orders/{oid}/push")
     url = f"/api/v1/client/orders/{oid}/deliveries/{frozen.id}/pdf"
     original = client.get(url, headers=token_for(customer)).content
     stranger = make_worker(db, role=UserRole.CLIENT)
     assert client.get(url, headers=token_for(stranger)).status_code == 404
     # Frozen delivery never re-renders from mutable working text.
+    assert original.startswith(b"%PDF")
     db.get(TranscriptSegment, uuid.UUID(segment["id"])).text = "Later changed working copy"
     db.commit()
     assert client.get(url, headers=token_for(customer)).content == original
@@ -467,7 +472,7 @@ def test_intake_payment_assignment_qa_frozen_delivery_and_revision(client, db):
         json={"version": r.json()["version"], "verified": True},
     )
     assert r.status_code == 200, r.text
-    post(client, transcriber, f"/worker/assignments/{tid}/submit", {"verification_declared": True})
+    post(client, transcriber, f"/worker/assignments/{tid}/submit", {"verification_declared": True, "gaps_confirmed": True})
     post(client, reviewer, f"/worker/assignments/{pt['id']}/qa-review", review_data, status=201)
     post(client, admin, f"/admin/tasks/{pt['id']}/finalize", {"approve": True})
     versions = list(db.scalars(select(DeliveryVersion).order_by(DeliveryVersion.version)))
@@ -655,68 +660,106 @@ def test_multi_recording_ai_uses_every_source_and_offsets_timestamps(db, monkeyp
     assert len(job.source_result["recordings"]) == 2
 
 
-def test_bespoke_deposit_authorization_and_delivery_capture(db, monkeypatch):
-    from app.core.errors import Conflict
+def test_client_pays_half_before_and_half_after(client, db, monkeypatch):
+    from app.payments import checkout as payments
+
+    customer, admin, oid = setup_order(client, db)
+    scanned(db, oid)
+    order, q = db.get(Order, oid), db.scalar(select(Quote).where(Quote.order_id == oid))
+    q.amount = Decimal("100.01")
+    db.commit()
+    created = []
+
+    def create(params, options):
+        created.append(params)
+        return SimpleNamespace(id=f"cs_{len(created)}", url="https://checkout.example")
+
+    sessions = SimpleNamespace(create=create, retrieve=lambda _: SimpleNamespace(status="complete"))
+    mock = SimpleNamespace(v1=SimpleNamespace(checkout=SimpleNamespace(sessions=sessions)))
+    monkeypatch.setattr(payments, "stripe_client", lambda: mock)
+    real = payments.get_settings()
+    monkeypatch.setattr(payments, "get_settings", lambda: real.model_copy(update={"stripe_secret_key": "sk_test_x"}))
+    url = f"/client/orders/{oid}/checkout"
+    seen = lambda: client.get(f"/api/v1/client/orders/{oid}", headers=token_for(customer)).json()
+
+    def confirm(event_id, status="paid"):
+        sent = created[-1]
+        payments.apply_paid_session(db, {
+            "id": event_id, "type": "checkout.session.completed",
+            "data": {"object": {
+                "id": f"cs_{len(created)}", "currency": "usd", "payment_status": status, "metadata": sent["metadata"],
+                "amount_total": sent["line_items"][0]["price_data"]["unit_amount"], "payment_intent": event_id,
+            }},
+        })  # fmt: skip
+
+    assert seen()["quote"]["next_payment"] == {"stage": "deposit", "amount": "50.01", "later": "50.00", "payable": True}
+    post(client, customer, url)
+    confirm("evt_0", "unpaid")
+    assert q.payment_status == "unpaid"
+    confirm("evt_1")
+    confirm("evt_1")
+    assert q.payment_status == "deposit_paid"
+    # Half is enough to start, and the rest cannot be charged until the work is finished.
+    assert seen()["quote"]["next_payment"] == {"stage": "balance", "amount": "50.00", "later": None, "payable": False}
+    early = client.post("/api/v1" + url, headers=token_for(customer))
+    assert early.status_code == 409 and early.json()["code"] == "BALANCE_NOT_DUE"
+    post(client, admin, f"/admin/orders/{oid}/approve-intake")
+
+    order.status = OrderStatus.DELIVERED
+    version = DeliveryVersion(order_id=oid, version=1, source_hash="x", snapshot={"transcript": []}, artifacts={},
+                              pdf=b"%PDF", docx=b"x", approved_by=admin.id)  # fmt: skip
+    db.add(version)
+    db.commit()
+    post(client, admin, f"/admin/orders/{oid}/push")
+    file = f"/api/v1/client/orders/{oid}/deliveries/{version.id}/pdf"
+    assert seen()["stage"] == "awaiting_payment" and seen()["quote"]["next_payment"]["payable"]
+    assert client.get(file, headers=token_for(customer)).status_code == 409
+    # Asking for a revision must not open an unpaid transcript.
+    asked = client.post(f"/api/v1/client/orders/{oid}/revisions", headers=token_for(customer),
+                        json={"reason": "Please correct page two."})  # fmt: skip
+    assert asked.status_code == 409 and client.get(file, headers=token_for(customer)).status_code == 409
+
+    post(client, customer, url)
+    assert "payment_intent_data" not in created[-1]
+    confirm("evt_2")
+    assert q.payment_status == "paid" and seen()["stage"] == "finalised" and seen()["quote"]["next_payment"] is None
+    assert client.get(file, headers=token_for(customer)).status_code == 200
+    revenue = client.get("/api/v1/admin/overview", headers=token_for(admin)).json()["revenue"]
+    assert revenue[-1]["amount"] == "100.01"
+
+
+def test_older_held_balance_is_still_collected(db, monkeypatch):
     from app.payments import checkout as payments
     from app.services.intake import require_payment
     from tests.conftest import make_order
 
     make_worker(db, role=UserRole.CLIENT)
     order = make_order(db, commercial_gate_required=True)
-    q = Quote(
-        order_id=order.id,
-        amount=Decimal("100.01"),
-        payment_plan="bespoke",
-        breakdown={},
-        expires_at=datetime.now(UTC) + timedelta(hours=24),
-        checkout_session_id="cs_deposit",
-        balance_session_id="cs_balance",
-    )
+    q = Quote(order_id=order.id, amount=Decimal("100.01"), breakdown={}, payment_status="secured",
+              expires_at=datetime.now(UTC), balance_payment_intent_id="pi_balance")  # fmt: skip
     db.add(q)
     db.flush()
     order.accepted_quote_id = q.id
     db.commit()
-    event = lambda stage, sid, cents, eid: {
-        "id": eid,
-        "type": "checkout.session.completed",
-        "data": {
-            "object": {
-                "id": sid,
-                "currency": "usd",
-                "amount_total": cents,
-                "payment_status": "paid" if stage == "deposit" else "unpaid",
-                "metadata": {"quote_id": str(q.id), "stage": stage},
-                "payment_intent": "pi_" + stage,
-            }
-        },
-    }
-    payments.apply_paid_session(db, event("deposit", "cs_deposit", 5001, "evt_deposit"))
-    assert q.payment_status == "deposit_paid"
-    with pytest.raises(Conflict, match="Verified payment"):
-        require_payment(db, order)
     captured = []
-    intent = SimpleNamespace(
-        status="requires_capture", amount_capturable=5000, currency="usd", amount_received=0
-    )
+    intent = SimpleNamespace(status="requires_capture", amount_capturable=5000, currency="usd", amount_received=0)
 
     def capture(*args, **kwargs):
         captured.append(args)
         return SimpleNamespace(status="succeeded", amount_received=5000, currency="usd")
 
-    mock = SimpleNamespace(
-        v1=SimpleNamespace(payment_intents=SimpleNamespace(retrieve=lambda _: intent, capture=capture))
-    )
-    monkeypatch.setattr(payments, "stripe_client", lambda: mock)
-    payments.apply_paid_session(db, event("balance", "cs_balance", 5000, "evt_balance"))
-    assert q.payment_status == "secured"
+    intents = SimpleNamespace(retrieve=lambda _: intent, capture=capture)
+    monkeypatch.setattr(payments, "stripe_client", lambda: SimpleNamespace(v1=SimpleNamespace(payment_intents=intents)))
     require_payment(db, order)
-    intent.status = "canceled"
-    with pytest.raises(Conflict, match="expired"):
-        require_payment(db, order)
-    intent.status = "requires_capture"
     payments.capture_balance(db, q)
     payments.capture_balance(db, q)
     assert q.payment_status == "paid" and len(captured) == 1
+
+
+def test_redacted_copies_are_refused(client, db):
+    customer = make_worker(db, role=UserRole.CLIENT)
+    r = client.post("/api/v1/client/orders", json=body(redacted_copy_required=True), headers=token_for(customer))
+    assert r.status_code == 422
 
 
 def test_standalone_proofreading_imports_client_source_and_releases(client, db, monkeypatch):
@@ -792,7 +835,7 @@ def test_standalone_proofreading_imports_client_source_and_releases(client, db, 
         client,
         reviewer,
         f"/worker/assignments/{task['id']}/qa-review",
-        {"approve": True, "accuracy": 100, "formatting": 100, "verification": 100, "first_pass": 100},
+        {"approve": True, "gaps_confirmed": True, "accuracy": 100, "formatting": 100, "verification": 100, "first_pass": 100},
         status=201,
     )
     post(client, admin, f"/admin/tasks/{task['id']}/finalize", {"approve": True})

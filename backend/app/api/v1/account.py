@@ -91,6 +91,7 @@ def update_profile(body: AccountIn, user: CurrentUser, db: DbSession) -> dict:
     if holder is not None and holder.id != user.id:
         raise Conflict("That username is already taken", code="USERNAME_TAKEN")
     user.full_name, user.username = body.full_name.strip(), username
+    users_repo.flush_account(db)
     audit.record(db, actor_id=user.id, action="account.updated", entity_type="user", entity_id=user.id)
     db.commit()
     return _account(user)

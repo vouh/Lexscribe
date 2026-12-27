@@ -14,7 +14,6 @@ import { caseTypeLabel } from "@/lib/worker-labels";
 const field = "mt-1.5 block w-full rounded-btn border border-line bg-surface px-3 py-2.5 text-sm font-normal text-navy disabled:opacity-60";
 const label = "block text-sm font-medium text-navy";
 const grid = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3";
-const categories = ["SSN", "DL", "PASSPORT", "TAXID", "FINANCIAL", "DOB", "ADDRESS", "MINOR", "OTHER"];
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
 type Glossary = { term: string; expansion: string; category: string };
@@ -102,9 +101,6 @@ export function NewTaskForm({
   const [delivery, setDelivery] = useState<DeliveryTier>("standard");
   const [timestamps, setTimestamps] = useState<"off" | "periodic" | "speaker_change">("speaker_change");
   const [interval, setInterval] = useState(60);
-  const [redacted, setRedacted] = useState(false);
-  const [redactionCategories, setRedactionCategories] = useState(categories.filter((c) => c !== "MINOR"));
-  const [redactionApproved, setRedactionApproved] = useState(false);
   const [ai, setAi] = useState(false);
   const [externalAi, setExternalAi] = useState(false);
   const [maxAiRuns, setMaxAiRuns] = useState(3);
@@ -277,9 +273,6 @@ export function NewTaskForm({
         timestamp_mode: timestamps,
         timestamp_interval_seconds: interval,
         certification_required: false,
-        redacted_copy_required: redacted,
-        redaction_categories: redacted ? redactionCategories : null,
-        redaction_policy_approved: redacted && redactionApproved,
         ai_authorized: ai,
         external_ai_authorized: ai && externalAi,
         max_ai_runs: maxAiRuns,
@@ -387,7 +380,7 @@ export function NewTaskForm({
             <label className={label}>
               Case type
               <select value={caseType} onChange={(e) => {
-                setCaseType(e.target.value as CaseType); setRedactionApproved(false); setIdentitiesConfirmed(false);
+                setCaseType(e.target.value as CaseType); setIdentitiesConfirmed(false);
               }} className={field}>
                 {Object.entries(caseTypeLabel).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
               </select>
@@ -575,11 +568,6 @@ export function NewTaskForm({
               </select>
               <span className="mt-1 block text-xs font-normal text-muted">Certified records are currently unavailable.</span>
             </label>
-            <label className={label}>Redacted copy
-              <select className={field} value={redacted ? "yes" : "no"} onChange={(e) => { setRedacted(e.target.value === "yes"); setRedactionApproved(false); }}>
-                <option value="no">Not required</option><option value="yes">Required</option>
-              </select>
-            </label>
             <label className={label}>AI draft
               <select className={field} value={ai ? "yes" : "no"} onChange={(e) => {
                 setAi(e.target.value === "yes"); if (e.target.value !== "yes") setExternalAi(false);
@@ -596,23 +584,6 @@ export function NewTaskForm({
               <input required className={field} type="number" min={1} max={50} value={maxAiRuns} onChange={(e) => setMaxAiRuns(Number(e.target.value))} />
             </label>}
           </div>
-          {redacted && (
-            <fieldset className="mt-4 space-y-3 rounded-btn border border-line p-3 text-sm">
-              <legend className="px-1 font-semibold">Redaction policy</legend>
-              <div className="flex flex-wrap gap-3">
-                {categories.map((c) => <label key={c} className="flex items-center gap-1.5">
-                  <input type="checkbox" checked={redactionCategories.includes(c)} onChange={(e) => {
-                    setRedactionApproved(false);
-                    setRedactionCategories((rows) => e.target.checked ? [...rows, c] : rows.filter((r) => r !== c));
-                  }} />{c}
-                </label>)}
-              </div>
-              <label className="flex items-center gap-2">
-                <input required type="checkbox" checked={redactionApproved} onChange={(e) => setRedactionApproved(e.target.checked)} />
-                Client instructions reviewed and categories approved
-              </label>
-            </fieldset>
-          )}
           <div className="mt-4 space-y-3 border-t border-line pt-4">
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={sensitive} onChange={(e) => setSensitive(e.target.checked)} />

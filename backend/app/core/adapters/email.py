@@ -23,7 +23,7 @@ def is_valid_email(addr: str) -> bool:
     return bool(_EMAIL_RE.match((addr or "").strip()))
 
 
-def send_email(*, to_email: str, subject: str, html: str, text: str | None = None, template: str = "generic") -> dict[str, Any]:
+def send_email(*, to_email: str, subject: str, html: str, text: str | None = None, template: str = "generic", attachments: list[dict] | None = None) -> dict[str, Any]:
     """Send one email via Resend. Returns {status, id?, error?}."""
     addr = (to_email or "").strip().lower()
     if not is_valid_email(addr):
@@ -48,6 +48,8 @@ def send_email(*, to_email: str, subject: str, html: str, text: str | None = Non
         }
         if text:
             payload["text"] = text
+        if attachments:
+            payload["attachments"] = attachments
         result = resend.Emails.send(payload)
         msg_id = result.get("id") if isinstance(result, dict) else getattr(result, "id", None)
         logger.info("Resend sent template=%s to=%s id=%s", template, addr, msg_id)

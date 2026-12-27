@@ -25,11 +25,13 @@ import type {
   TranscriptionModel,
   Wallet,
   WalletTx,
-  WorkHistoryRow,
   Workspace,
 } from "@/lib/api/worker-types";
 
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
+
+/** A stretch of the recording that no segment covers. */
+export type CoverageGap = { start_ms: number; end_ms: number };
 
 export const workerApi = {
   overview: () => api<Overview>("/worker/overview"),
@@ -46,10 +48,10 @@ export const workerApi = {
   accept: (id: string) => api<Assignment>(`/worker/assignments/${id}/accept`, { method: "POST" }),
   decline: (id: string, reason: string) =>
     api<Assignment>(`/worker/assignments/${id}/decline`, { method: "POST", ...json({ reason }) }),
-  submit: (id: string, verificationDeclared: boolean, includeTimestamps = true) =>
+  submit: (id: string, verificationDeclared: boolean, includeTimestamps = true, gapsConfirmed = false) =>
     api<SubmitResult>(`/worker/assignments/${id}/submit`, {
       method: "POST",
-      ...json({ verification_declared: verificationDeclared, include_timestamps: includeTimestamps }),
+      ...json({ verification_declared: verificationDeclared, include_timestamps: includeTimestamps, gaps_confirmed: gapsConfirmed }),
     }),
 
   workspace: (id: string) => api<Workspace>(`/worker/assignments/${id}/workspace`),
@@ -59,7 +61,8 @@ export const workerApi = {
       lines_per_page: number;
       page_count: number;
       line_count: number;
-      issues: { code: string; message: string; segment_index: number | null; page: number | null; line: number | null }[];
+      issues: { code: string; message: string; segment_index: number | null; page: number | null; line: number | null; blocking: boolean }[];
+      gaps: CoverageGap[];
     }>(`/worker/assignments/${id}/format-lint`),
   preview: (id: string, includeTimestamps = true) =>
     api<{ html: string; page_count: number; lines_per_page: number; include_timestamps: boolean }>(
@@ -107,8 +110,6 @@ export const workerApi = {
   leaderboard: () => api<LeaderboardRow[]>("/worker/leaderboard"),
   leaderboardMe: () => api<LeaderboardRow | null>("/worker/leaderboard/me"),
 
-  workHistory: (limit = 50, offset = 0) =>
-    api<WorkHistoryRow[]>(`/worker/work-history?limit=${limit}&offset=${offset}`),
 
   wallet: () => api<Wallet>("/worker/wallet"),
   walletTransactions: (limit = 200) => api<WalletTx[]>(`/worker/wallet/transactions?limit=${limit}`),
@@ -150,6 +151,8 @@ export function errorMessage(err: unknown): string {
     return detail ?? (err.message || `Request failed (${err.status})`);
   }
   if (err instanceof TypeError) return "Can't reach the LexScribe server. Check your connection and try again.";
+  // Errors we raise ourselves already say what to do.
+  if (err instanceof Error && err.name === "Error" && err.message) return err.message;
   return "Something went wrong. Try again.";
 }
 

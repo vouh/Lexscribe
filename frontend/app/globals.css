@@ -729,15 +729,15 @@ body {
 .ls-photoCard .ls-more { grid-column: 1 / -1; margin-top: 0; }
 .ls-inline { color: var(--color-navy); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 
+.ls-hero.ls-landingHero { min-height: 360px; }
+.ls-landingHero .ls-heroContent { padding-block: 24px; }
 .ls-subhero { min-height: 0; }
 .ls-subheroShade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(29,34,76,.96), rgba(29,34,76,.78)); }
-.ls-subheroContent { width: 100%; max-width: 1440px; margin: 0 auto; padding: 54px 48px 64px; }
-.ls-subheroContent h1 { max-width: 900px; color: #fff; font-size: clamp(36px, 4.5vw, 62px); line-height: 1.08; font-weight: 500; }
-.ls-subheroContent > p { max-width: 680px; margin-top: 20px; color: var(--color-on-navy); font-size: 16px; line-height: 1.7; }
-.ls-breadcrumb { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 22px; color: var(--color-amber); font-size: 13px; font-weight: 600; }
+.ls-subheroContent { width: 100%; max-width: 1440px; margin: 0 auto; padding: 18px 48px 24px; }
+.ls-breadcrumb { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 0; color: var(--color-amber); font-size: 13px; font-weight: 600; }
 .ls-breadcrumb a { color: var(--color-on-navy); }
 .ls-breadcrumb a:hover { color: var(--color-amber); }
-.ls-submain { padding-block: 64px 0; }
+.ls-submain { padding-block: 32px 0; }
 
 .ls-panel {
   min-width: 0;
@@ -851,13 +851,13 @@ body {
   .ls-mobileNav a, .ls-mobileNav button { padding: 10px 14px; text-align: left; color: #fff; font-size: 15px; font-weight: 600; }
 }
 @media (max-width: 900px) {
-  .ls-subheroContent { padding: 36px 24px 44px; }
+  .ls-subheroContent { padding: 16px 24px 20px; }
   .ls-grid3, .ls-estimator { grid-template-columns: 1fr; }
   .ls-grid2, .ls-twoCol, .ls-contactGrid { grid-template-columns: 1fr; }
-  .ls-submain { padding-top: 40px; }
+  .ls-submain { padding-top: 24px; }
 }
 @media (max-width: 600px) {
-  .ls-subheroContent { padding: 30px 20px 36px; }
+  .ls-subheroContent { padding: 14px 20px 18px; }
   .ls-panel, .ls-estimateResult { padding: 22px 18px; }
   .ls-formGrid, .ls-options { grid-template-columns: 1fr; }
   .ls-details > div { grid-template-columns: 1fr; gap: 4px; }

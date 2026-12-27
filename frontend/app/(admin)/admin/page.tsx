@@ -92,7 +92,7 @@ export default function AdminOverviewPage() {
 
       {data.payroll.length > 0 && (
         <Card>
-          <CardTitle action={<Link href="/admin/payroll" className="text-sm font-semibold text-violet">Payroll</Link>}>Worker pay by status</CardTitle>
+          <CardTitle action={<Link href="/admin/finance?tab=payroll" className="text-sm font-semibold text-violet">Payroll</Link>}>Worker pay by status</CardTitle>
           <DataTable headers={["Currency", ...Object.keys(data.payroll[0]).filter((k) => k !== "currency").map(words)]}>
             {data.payroll.map((row) => (
               <tr key={row.currency}>

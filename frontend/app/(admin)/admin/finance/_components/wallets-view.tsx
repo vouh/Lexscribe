@@ -10,7 +10,7 @@ import { errorMessage } from "@/lib/api/worker";
 import { formatCurrency } from "@/lib/utils";
 import { Wallet } from "lucide-react";
 
-export default function AdminWalletsPage() {
+export function WalletsView() {
   const { data, error, loading, reload } = useResource(() => adminApi.wallets());
   const [workerId, setWorkerId] = useState("");
   const [amount, setAmount] = useState("");
@@ -62,7 +62,7 @@ export default function AdminWalletsPage() {
         </Button>
       </div>
 
-      <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
+      <div className="grid gap-6 *:min-w-0 xl:grid-cols-[1.4fr_1fr]">
         <Card>
           <CardTitle>Balances</CardTitle>
           {loading && !data ? (

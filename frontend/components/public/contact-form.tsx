@@ -23,7 +23,6 @@ export function ContactForm() {
     if (minutes) details.push(`Audio length: ${minutes.slice(0, 20)} minutes.`);
     if (turnaround) details.push(`Turnaround: ${turnaround.slice(0, 40)}.`);
     if (estimate) details.push(`Estimated transcription cost: ${estimate.slice(0, 30)} USD.`);
-    if (params.get("redacted") === "yes") details.push("I also need a redacted filing copy.");
     return details.join("\n");
   });
   const [busy, setBusy] = useState(false);

@@ -79,7 +79,9 @@ def format_lint(db: Session, worker: User, assignment_id: uuid.UUID) -> dict:
     from app.services.redaction_workflow import current_hash
     db.add(FormatReport(order_id=a.order_id, worker_id=worker.id, result=result, source_hash=current_hash(db, a.order)))
     db.commit()
-    return result
+    from app.validation.coverage import order_gaps
+
+    return {**result, "gaps": order_gaps(db, a.order_id, segments)}
 
 
 def preview(db: Session, worker: User, assignment_id: uuid.UUID, *, include_timestamps: bool = True) -> dict:

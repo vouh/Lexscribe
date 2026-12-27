@@ -179,6 +179,7 @@ export type QaReviewInput = {
   critical_errors: number;
   notes: string | null;
   approve: boolean;
+  gaps_confirmed: boolean;
 };
 
 export type QaFeedback = { quality: Quality; reviews: QaReview[] };
@@ -328,6 +329,8 @@ export type LeaderboardRow = {
 
 export type WorkHistoryRow = {
   id: string;
+  order_id: string;
+  worker: string | null;
   order_reference: string | null;
   matter_name: string | null;
   role: string | null;

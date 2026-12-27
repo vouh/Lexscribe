@@ -28,7 +28,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
     [role],
   );
   const reloadRef = useRef(reload);
-  reloadRef.current = reload;
+  useEffect(() => { reloadRef.current = reload; }, [reload]);
   const continueCount = assignments?.filter((assignment) => assignment.status === "in_progress" || assignment.status === "returned").length ?? 0;
 
   useEffect(() => {

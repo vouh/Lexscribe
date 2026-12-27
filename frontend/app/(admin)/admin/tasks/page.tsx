@@ -604,14 +604,15 @@ export default function AdminTasksPage() {
                           onChange={(e) => setDetails((d) => ({ ...d, timestamp_interval_seconds: Number(e.target.value) }))}
                           className={fieldClass} />
                       </label>}
-                      <label className="flex items-center gap-2 text-sm font-medium text-navy">
+                      {/* No longer offered. Older orders can only have it switched off. */}
+                      {selected?.redacted_copy_required && <label className="flex items-center gap-2 text-sm font-medium text-navy">
                         <input
                           type="checkbox"
                           checked={Boolean(details.redacted_copy_required)}
                           onChange={(e) => setDetails((d) => ({ ...d, redacted_copy_required: e.target.checked }))}
                         />
-                        Redacted copy required
-                      </label>
+                        Redacted copy required (switch off to release this order)
+                      </label>}
                       <label className="flex items-center gap-2 text-sm font-medium text-navy">
                         <input
                           type="checkbox"

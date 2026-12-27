@@ -1,18 +1,17 @@
 "use client";
 
-import { Card, CardTitle, EmptyState } from "@/components/ui/primitives";
+import { Card, EmptyState } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { Trophy } from "lucide-react";
 
-export default function AdminLeaderboardPage() {
+export function LeaderboardView() {
   const { data, error, loading, reload } = useResource(() => adminApi.leaderboard());
 
   return (
     <>
       <Card>
-        <CardTitle>Workers</CardTitle>
         {loading && !data ? (
           <LoadingCard rows={4} />
         ) : error || !data ? (

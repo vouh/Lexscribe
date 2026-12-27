@@ -10,6 +10,7 @@ from app import audit
 from app.core.config import get_settings
 from app.core.errors import Conflict, DomainError
 from app.models.production import PaymentEvent, Quote
+from app.payments.terms import next_payment, quote_cents
 from app.services.intake import latest_quote, owned_order
 
 
@@ -20,12 +21,8 @@ def stripe_client():
     return stripe.StripeClient(settings.stripe_secret_key)
 
 
-def quote_cents(q, stage):
-    total = int(q.amount * 100)
-    return (total + 1) // 2 if stage == "deposit" else total // 2 if stage == "balance" else total
-
-
 def ensure_balance_authorized(q):
+    """Older orders only: the second half was held on the card before work started."""
     if not q.balance_payment_intent_id:
         raise Conflict(
             "Authorize the remaining balance before production", code="BALANCE_AUTHORIZATION_REQUIRED"
@@ -44,7 +41,8 @@ def ensure_balance_authorized(q):
 
 
 def capture_balance(db, q):
-    if q.payment_plan != "bespoke" or q.payment_status == "paid":
+    """Older orders only: collect a second half that is already held on the card."""
+    if q.payment_status != "secured":
         return
     client = stripe_client()
     if not q.balance_payment_intent_id:
@@ -73,6 +71,9 @@ def capture_balance(db, q):
     audit.record(db, actor_id=None, action="payment.balance_captured", entity_type="quote", entity_id=q.id)
 
 
+_LINE = {"deposit": "first 50%", "balance": "final 50%", "full": "full payment"}
+
+
 def checkout(db, user, order_id):
     order = owned_order(db, user, order_id, lock=True)
     from app.models.enums import OrderStatus
@@ -82,16 +83,23 @@ def checkout(db, user, order_id):
         raise Conflict("An administrator must issue a quote first")
     if q.payment_status == "paid":
         raise Conflict("This quote is already paid")
-    balance = q.payment_plan == "bespoke" and q.payment_status in {"deposit_paid", "secured"}
     from app.services import stages
 
-    due = stages.current(db, order, q) == "awaiting_payment"
-    if not balance and not due and order.status not in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW}:
+    order_stage = stages.current(db, order, q)
+    finished = order_stage == "awaiting_payment"
+    due = next_payment(q, order, order_stage)
+    if due is None:
+        raise Conflict("There is nothing to pay on this order")
+    stage = due["stage"]
+    balance = stage == "balance"
+    if not due["payable"]:
+        if balance:
+            raise Conflict("The second half is due once your transcript is ready.", code="BALANCE_NOT_DUE")
         raise Conflict("This order is already in production")
     expires = q.expires_at.replace(tzinfo=UTC) if q.expires_at.tzinfo is None else q.expires_at
-    if expires <= datetime.now(UTC) and q.accepted_at is None and not due:
+    if expires <= datetime.now(UTC) and q.accepted_at is None and not finished:
         raise Conflict("This quote expired. Request a new quote.", code="QUOTE_EXPIRED")
-    if order.commercial_gate_required:
+    if order.commercial_gate_required and not finished:
         from app.services.intake import require_recordings
 
         require_recordings(db, order)
@@ -99,19 +107,8 @@ def checkout(db, user, order_id):
     if not settings.stripe_secret_key:
         raise Conflict("Card payments are not configured. Contact support.", code="PAYMENTS_NOT_CONFIGURED")
     client = stripe_client()
-    stage = "balance" if balance else "deposit" if q.payment_plan == "bespoke" else "full"
     session_id = q.balance_session_id if balance else q.checkout_session_id
-    renew = False
-    if balance and q.balance_payment_intent_id:
-        intent = client.v1.payment_intents.retrieve(q.balance_payment_intent_id)
-        if intent.status == "requires_capture":
-            raise Conflict("The remaining balance is already authorized")
-        if intent.status == "succeeded":
-            raise Conflict("The balance capture is being finalized")
-        if intent.status != "canceled":
-            raise Conflict("The balance authorization is still processing")
-        renew = True
-    if session_id and not renew:
+    if session_id:
         session = client.v1.checkout.sessions.retrieve(session_id)
         if session.status == "open":
             return {"url": session.url}
@@ -127,7 +124,7 @@ def checkout(db, user, order_id):
                 "price_data": {
                     "currency": q.currency.lower(),
                     "unit_amount": quote_cents(q, stage),
-                    "product_data": {"name": f"Transcript {order.reference} · {stage}"},
+                    "product_data": {"name": f"Transcript {order.reference} · {_LINE[stage]}"},
                 },
                 "quantity": 1,
             }
@@ -135,8 +132,6 @@ def checkout(db, user, order_id):
         "success_url": settings.app_base_url.rstrip("/") + "/client/orders?payment=processing",
         "cancel_url": settings.app_base_url.rstrip("/") + "/client/orders",
     }
-    if balance:
-        params["payment_intent_data"] = {"capture_method": "manual"}
     session = client.v1.checkout.sessions.create(
         params, options={"idempotency_key": f"quote-{q.id}-{stage}-{session_id or 'initial'}"}
     )
@@ -175,23 +170,20 @@ def apply_paid_session(db, event):
         raise DomainError("Payment does not match its checkout session", code="INVALID_PAYMENT")
     if quote_cents(q, stage) != obj.get("amount_total") or q.currency.lower() != obj.get("currency"):
         raise DomainError("Payment amount or currency does not match", code="INVALID_PAYMENT")
-    if q.payment_status == "paid" or (stage == "deposit" and q.payment_status == "secured"):
+    if q.payment_status == "paid" or (stage == "deposit" and q.payment_status in {"deposit_paid", "secured"}):
         db.add(PaymentEvent(provider_id=event["id"], quote_id=q.id))
         db.commit()
         return
+    if obj.get("payment_status") != "paid":
+        return
     if stage == "balance":
-        if q.payment_status not in {"deposit_paid", "secured"} or q.payment_plan != "bespoke":
-            raise DomainError("A paid deposit is required before balance authorization")
+        if q.payment_status != "deposit_paid":
+            raise DomainError("The first half must be paid before the second")
+        q.payment_status = "paid"
         q.balance_payment_intent_id = obj.get("payment_intent")
-        ensure_balance_authorized(q)
-        q.payment_status = "secured"
     else:
-        if obj.get("payment_status") != "paid":
-            return
-        if stage == "deposit" and q.payment_plan != "bespoke":
+        if stage == "deposit" and q.payment_plan != "split":
             raise DomainError("Unexpected deposit payment")
-        if stage == "full" and q.payment_plan != "full":
-            raise DomainError("Unexpected full payment")
         q.payment_status = "deposit_paid" if stage == "deposit" else "paid"
         q.payment_intent_id = obj.get("payment_intent")
     db.add(PaymentEvent(provider_id=event["id"], quote_id=q.id))
@@ -201,6 +193,6 @@ def apply_paid_session(db, event):
         action="payment.confirmed",
         entity_type="quote",
         entity_id=q.id,
-        meta={"event_id": event["id"]},
+        meta={"event_id": event["id"], "stage": stage},
     )
     db.commit()

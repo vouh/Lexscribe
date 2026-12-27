@@ -6,7 +6,7 @@ import { Check as CheckIcon, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { InlineError } from "@/components/ui/states";
 import { inputClass } from "@/components/ui/data-table";
-import { productionApi, putUpload, uploadMime, type Estimate, type Intake, type Order, type SignedOrderUpload, type UploadKind } from "@/lib/api/production";
+import { acceptedFiles, productionApi, putUpload, uploadMime, type Estimate, type Intake, type Order, type SignedOrderUpload, type UploadKind } from "@/lib/api/production";
 import { errorMessage } from "@/lib/api/worker";
 import { money, words } from "@/lib/order-labels";
 import { lengthLabel, recordingLength } from "@/lib/recording-length";
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 const STEPS = ["Matter", "Format", "Recording", "Delivery", "Review"];
 const PROCEEDINGS = ["hearing", "trial", "motion", "deposition", "euo", "sworn_statement"];
-const FLAGS = ["filed_public", "redacted_copy_required", "heavy_accents", "nda_required", "confidentiality_accepted"];
+const FLAGS = ["filed_public", "heavy_accents", "nda_required", "confidentiality_accepted"];
 
 function readIntake(form: HTMLFormElement): Intake {
   const data = new FormData(form);
@@ -56,7 +56,6 @@ type QueuedFile = {
   seconds?: number | null;
   signed?: SignedOrderUpload; signedAt?: number; bytesUploaded?: boolean;
 };
-const acceptedFiles = (kind: UploadKind) => kind === "recording" ? ".mp3,.wav,.m4a,.ogg,.webm,.mp4" : ".pdf,.docx";
 
 export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -284,9 +283,8 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
           )}
           <Field label="Case type"><select name="case_type" value={caseType} onChange={(e) => setCaseType(e.target.value)} className={inputClass}>{["civil", "criminal_appeal", "juvenile", "termination", "non_court"].map((c) => <option key={c} value={c}>{words(c)}</option>)}</select></Field>
           {["juvenile", "termination"].includes(caseType) && <p className="text-sm text-muted md:col-span-2">Protected names will use approved initials from the start.</p>}
-          {input("redaction_decision_maker", "Attorney or person who approves redactions", { required: true, minLength: 2 })}
           {input("standing_protection", "Standing protection instructions (optional)")}
-          <div className="space-y-2 md:col-span-2"><Check name="filed_public" label="This transcript may be filed or made public" /><Check name="redacted_copy_required" label="Also prepare a redacted copy (we review and quote)" /></div>
+          <div className="space-y-2 md:col-span-2"><Check name="filed_public" label="This transcript may be filed or made public" /></div>
         </div>)}
 
         {panel(2, "Tell us about the recording", <div className="grid gap-4 md:grid-cols-2">
@@ -341,7 +339,7 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
             </> : estimate ? <><p className="font-semibold">We&apos;ll review this order and send you a quote.</p><p className="mt-1 text-sm">{estimate.reason}</p></>
               : <p className="text-sm">{failure ? "The price isn't available right now. You can still place the order." : "Calculating your price…"}</p>}
           </div>
-          <p className="text-sm text-muted">Nothing is charged until you accept the quote. We deliver unsigned reference transcripts.</p>
+          <p className="text-sm text-muted">You pay 50% before we start and 50% when your transcript is ready. We deliver unsigned reference transcripts.</p>
           <div className="space-y-2">
             <Check name="nda_required" label="Require a confidentiality agreement for everyone on this order" defaultChecked />
             <Check name="confidentiality_accepted" required label="I accept the confidentiality and data-handling terms" />

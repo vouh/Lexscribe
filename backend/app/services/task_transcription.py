@@ -69,6 +69,16 @@ def run_for_task(
             code="AI_RUN_LIMIT",
         )
 
+    # Segment-first: the worker marks who speaks when, then AI fills in the words.
+    skeleton = list(db.scalars(select(TranscriptSegment).where(
+        TranscriptSegment.order_id == order.id, TranscriptSegment.segment_type == "dialogue",
+        TranscriptSegment.source.in_(("manual", "aligned")))))  # fmt: skip
+    if not skeleton:
+        raise DomainError("Mark the speaker changes first, then run AI to fill in the words.", code="SEGMENTS_REQUIRED")
+    unnamed = sum(s.speaker_id is None for s in skeleton)
+    if unnamed:
+        raise DomainError(f"Choose the speaker for {unnamed} segment(s) before running AI.", code="SPEAKERS_REQUIRED")
+
     # Decision 17B: re-run without confirmation only when the draft was never edited.
     # With overwrite=True (worker confirmed in UI), replace the edited draft.
     has_edits = draft_has_worker_edits(db, order.id)

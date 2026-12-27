@@ -42,6 +42,9 @@ export const publicApi = {
   /** Sign-up step 2: confirm the code; returns the proof the final register call needs. */
   registerVerify: (email: string, code: string) =>
     api<{ email_proof: string }>("/public/register/verify", { method: "POST", ...json({ email, code }) }),
+  /** Sign-up step 3: rejects with 409 when the username is taken (capitals are ignored). */
+  registerUsername: (email: string, username: string, email_proof: string) =>
+    api<{ ok: boolean }>("/public/register/username", { method: "POST", ...json({ email, username, email_proof }) }),
   /** Final sign-up step — pending until admin approval (no session cookie). */
   register: (body: RegisterInput) =>
     api<RegisterResult>("/public/register", {

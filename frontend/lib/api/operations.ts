@@ -32,8 +32,6 @@ export type PayrollRow = {
   retained: string; release_at: string | null; status: string; paid_at: string | null;
 };
 export type QuoteRules = { tier_multipliers: Record<string, string>; surcharges: Record<string, string> };
-export type NotificationTemplate = { kind: string; audience: string; title: string; body: string; email: boolean; customized: boolean };
-export type RuleSpec = { transcript_type: string; version: number; label: string; source: string; rules: Record<string, unknown> };
 export type AccountProfile = { email: string; full_name: string; username: string; role: string; created_at: string };
 export type NotificationFeed = {
   unread: number;
@@ -45,9 +43,16 @@ export const operationsApi = {
   overview: () => api<AdminOverview>("/admin/overview"),
   orders: () => api<Order[]>("/admin/orders"),
   order: (id: string) => api<AdminOrder>(`/admin/orders/${id}`),
-  issueQuote: (id: string, body: { amount: string; reason: string; payment_plan: string }) =>
+  issueQuote: (id: string, body: { amount: string; reason: string }) =>
     api(`/admin/orders/${id}/quote`, json("POST", body)),
   setStage: (id: string, stage: string) => api<Order>(`/admin/orders/${id}/stage`, json("PUT", { stage })),
+  attachFile: (id: string, deliveryId: string, file: File) =>
+    api(`/admin/orders/${id}/deliveries/${deliveryId}/attachments`, {
+      method: "POST", body: file, headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) },
+    }),
+  removeAttachment: (id: string, deliveryId: string, fileId: string) =>
+    api(`/admin/orders/${id}/deliveries/${deliveryId}/attachments/${fileId}`, { method: "DELETE" }),
+  emailFinal: (id: string) => api(`/admin/orders/${id}/email-final`, json("POST")),
   pushToClient: (id: string) => api<Order>(`/admin/orders/${id}/push`, json("POST")),
   approveIntake: (id: string) => api(`/admin/orders/${id}/approve-intake`, json("POST")),
   protectIdentities: (id: string, protected_identities: Record<string, string>) =>
@@ -58,13 +63,8 @@ export const operationsApi = {
   audit: (query: string) => api<{ total: number; items: AuditRow[] }>(`/admin/audit?${query}`),
   payroll: () => api<PayrollRow[]>("/admin/payroll"),
   releaseRetention: () => api("/admin/payroll/release-retention", json("POST")),
-  rules: () => api<RuleSpec[]>("/admin/rules"),
   pricing: () => api<{ quote_rules: QuoteRules }>("/public/pricing"),
   saveQuoteRules: (rules: QuoteRules) => api("/admin/commercial-settings/quote-rules", json("PUT", rules)),
-  templates: () => api<NotificationTemplate[]>("/admin/notification-templates"),
-  saveTemplate: (kind: string, body: { title: string; body: string; email: boolean }) =>
-    api<NotificationTemplate[]>(`/admin/notification-templates/${kind}`, json("PUT", body)),
-  restoreTemplate: (kind: string) => api<NotificationTemplate[]>(`/admin/notification-templates/${kind}`, json("DELETE")),
 };
 
 export const accountApi = {

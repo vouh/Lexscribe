@@ -45,7 +45,7 @@ export const formats = [
       ["Purpose", "Meetings, interviews, examinations under oath, and research"],
       ["Page layout", "Full speaker names and timestamps, without line numbers or a ruled box"],
       ["Certification", "Delivered as an uncertified transcript"],
-      ["Redaction", "Redacted copy available on request"],
+      ["Redaction", "No court redaction rule applies"],
       ["Verbatim style", "Choose true verbatim or clean verbatim"],
     ],
     sample: "[00:00:12]  INTERVIEWER:   Please state your name for the record.\n[00:00:15]  GRACE OTIENO:  Grace Otieno.",

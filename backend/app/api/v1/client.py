@@ -9,7 +9,7 @@ from app.models import Order
 from app.models.enums import UserRole
 from app.models.production import DeliveryVersion
 from app.security.rbac import CurrentUser, DbSession
-from app.services import stages
+from app.services import final_copy, stages
 from app.services.delivery import latest
 
 router = APIRouter(prefix="/client", tags=["client"])
@@ -44,6 +44,7 @@ class ClientDelivery(BaseModel):
     delivered_at: datetime | None
     version_id: uuid.UUID
     version: int
+    attachments: list[dict]
     transcript: list[DeliverySegment]
 
 
@@ -71,6 +72,7 @@ def list_deliveries(user: CurrentUser, db: DbSession) -> list[ClientDelivery]:
                 delivered_at=frozen.pushed_at,
                 version_id=frozen.id,
                 version=frozen.version,
+                attachments=final_copy.listed(db, frozen.id),
                 transcript=[DeliverySegment(**segment) for segment in frozen.snapshot.get("transcript", [])],
             )
         )

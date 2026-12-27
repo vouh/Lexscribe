@@ -77,6 +77,9 @@ def submit_review(db: Session, reviewer: User, assignment_id: uuid.UUID, body: Q
         segs = transcripts_repo.segments_for_order(db, mine.order_id)
         if not segs or any(s.review_status == SegmentReviewStatus.PENDING or s.timing_estimated for s in segs):
             raise Conflict("Verify every edited segment against the audio before approving")
+        from app.validation.coverage import require_confirmed
+
+        require_confirmed(db, mine.order_id, segs, body.gaps_confirmed)
     from app.services.redaction_workflow import current_hash
     # Critical errors block release whatever the arithmetic says (ops plan §06).
     if body.critical_errors > 0:

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button, Card, CardTitle } from "@/components/ui/primitives";
 import { errorMessage, notifyAssignmentsChanged, workerApi } from "@/lib/api/worker";
 import { errorCategoryLabel } from "@/lib/worker-labels";
+import { CoverageGaps } from "@/features/editor/coverage-gaps";
 import { InlineError } from "@/components/ui/states";
 import type { QaReview } from "@/lib/api/worker-types";
 
@@ -17,13 +18,16 @@ const DIMENSIONS = [
 type Dim = (typeof DIMENSIONS)[number]["key"];
 
 /** Proofreader's 100-point rubric (G3 · Reviewed). The final score is computed by the backend. */
-export function QaReviewPanel({ assignmentId, onDone }: { assignmentId: string; onDone: (r: QaReview) => void }) {
+export function QaReviewPanel({ assignmentId, version, onListen, onDone }: { assignmentId: string; version: string; onListen: (ms: number) => void; onDone: (r: QaReview) => void }) {
   const [scores, setScores] = useState<Record<Dim, string>>({ accuracy: "", formatting: "", verification: "", first_pass: "" });
   const [errors, setErrors] = useState<Record<string, number>>({});
   const [critical, setCritical] = useState(0);
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+
+  const [gaps, setGaps] = useState(0);
+  const [gapsConfirmed, setGapsConfirmed] = useState(false);
 
   const num = (v: string) => (v.trim() === "" ? null : Number(v));
 
@@ -40,6 +44,7 @@ export function QaReviewPanel({ assignmentId, onDone }: { assignmentId: string; 
         critical_errors: critical,
         notes: notes.trim() || null,
         approve,
+        gaps_confirmed: gapsConfirmed,
       });
       notifyAssignmentsChanged();
       onDone(review);
@@ -111,12 +116,13 @@ export function QaReviewPanel({ assignmentId, onDone }: { assignmentId: string; 
           className="w-full rounded-btn border border-line bg-surface px-3 py-2"
         />
 
+        <CoverageGaps assignmentId={assignmentId} version={version} confirmed={gapsConfirmed} onConfirm={setGapsConfirmed} onFound={setGaps} onListen={onListen} />
         <InlineError message={message} />
         {critical > 0 && (
           <p className="text-xs font-semibold text-error">Critical errors block release. The job goes back for rework.</p>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button type="button" disabled={busy || critical > 0} onClick={() => send(true)}>
+          <Button type="button" disabled={busy || critical > 0 || (gaps > 0 && !gapsConfirmed)} onClick={() => send(true)}>
             Submit to admin
           </Button>
           <Button type="button" variant="secondary" disabled={busy} onClick={() => send(false)}>

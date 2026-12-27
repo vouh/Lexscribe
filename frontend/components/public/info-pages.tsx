@@ -8,7 +8,7 @@ import { API_URL } from "@/lib/api/client";
 export function FormatDetail({ slug }: { slug: string }) {
   const format = formats.find((f) => f.slug === slug)!;
   return (
-    <PublicPage eyebrow="Formats" title={format.name} image="/landing/team-recreated.webp">
+    <PublicPage eyebrow={format.name} image="/landing/team-recreated.webp">
       <div className="ls-twoCol">
         <section className="ls-panel">
           <span className="ls-eyebrow">{format.badge}</span>
@@ -89,7 +89,7 @@ export function WorkflowCards() {
 export function WorkflowDetail({ index }: { index: number }) {
   const step = steps[index];
   return (
-    <PublicPage eyebrow="How It Works" title={step.title} image={step.image}>
+    <PublicPage eyebrow={step.title} image={step.image}>
       <div className="ls-grid3">
         {step.details.map(([title, body]) => (
           <section className="ls-panel" key={title}>

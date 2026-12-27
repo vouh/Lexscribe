@@ -111,7 +111,8 @@ def thread_out(db, thread, *, admin=False):
     if read_at:
         conditions.append(SupportMessage.created_at > read_at)
     unread = db.scalar(select(func.count()).select_from(SupportMessage).where(*conditions))
-    result = {"id": str(thread.id), "name": owner.full_name, "role": (owner.role.value if owner.role in MEMBER_ROLES else thread.audience), "audience": thread.audience,
+    role = owner.role.value if thread.audience == "worker" and owner.role in WORKER_ROLES else thread.audience
+    result = {"id": str(thread.id), "name": owner.full_name, "role": role, "audience": thread.audience,
               "last_message": last.body[:140] if last else None, "last_message_at": thread.last_message_at,
               "unread": unread or 0}
     if admin:
@@ -239,7 +240,7 @@ def post_message(thread_id, body, user, db, *, admin=False, audience=None):
         if from_admin and email == owner.email.lower():
             continue
         email_outbox.enqueue(db, to=email, title="Support reply sent" if from_admin else "New support message",
-                             body=f"{owner.full_name} ({owner.role.value})\n\n{message.body}",
+                             body=f"{owner.full_name} ({thread.audience})\n\n{message.body}",
                              href=admin_href, kind="support_message")
     audit.record(db, actor_id=user.id, action="support.message_sent", entity_type="support_thread",
                  entity_id=thread.id, meta={"message_id": str(message.id), "from_support": from_admin})

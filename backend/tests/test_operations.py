@@ -430,3 +430,15 @@ def test_stages_follow_the_work_and_admin_can_change_them(client, db):
     assert client.get(pdf, headers=token_for(owner)).status_code == 409
     assert put("finalised").status_code == 200 and len(get(client, owner, "/client/deliveries").json()) == 1
     assert set(stages.LABELS) == set(stages._BY_STATUS.values()) | {"awaiting_payment", "finalised"}
+
+
+def test_admin_history_lists_all_work_with_the_worker(client, db):
+    worker, admin = make_worker(db), make_worker(db, role=UserRole.ADMIN)
+    done = make_assignment(db, worker, make_order(db), status=AssignmentStatus.COMPLETED)
+    unclaimed = make_assignment(db, worker, make_order(db), status=AssignmentStatus.OFFERED)
+    unclaimed.worker_id = None
+    db.commit()
+    rows = {r["id"]: r for r in get(client, admin, "/admin/work-history").json()}
+    assert rows[str(done.id)]["worker"] == worker.full_name and rows[str(done.id)]["order_id"] == str(done.order_id)
+    assert rows[str(unclaimed.id)]["worker"] is None
+    get(client, worker, "/admin/work-history", 403)

@@ -12,7 +12,6 @@ export default function FormatsPage() {
   return (
     <PublicPage
       eyebrow="Formats"
-      title="Texas UFM, Federal & Plain Verbatim"
     >
       <div className="ls-grid3">
         {formats.map((f) => (

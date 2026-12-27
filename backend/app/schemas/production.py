@@ -28,8 +28,9 @@ class IntakeIn(BaseModel):
     verbatim_mode: VerbatimMode = VerbatimMode.TRUE
     case_type: CaseType
     filed_public: bool
-    redacted_copy_required: bool
-    redaction_decision_maker: str = Field(min_length=2, max_length=200)
+    # No longer offered. Refused, not ignored, so nobody believes a redacted copy is coming.
+    redacted_copy_required: Literal[False] = False
+    redaction_decision_maker: str = Field(default="", max_length=200)
     standing_protection: str = Field(default="", max_length=4000)
     audio_seconds: int = Field(gt=0, le=3_600_000)
     file_count: int = Field(ge=1, le=100)
@@ -93,7 +94,6 @@ class UploadIn(BaseModel):
 class QuoteDecision(BaseModel):
     amount: Decimal | None = Field(default=None, gt=0, le=1_000_000, decimal_places=2)
     reason: str = Field(min_length=5, max_length=2000)
-    payment_plan: Literal["full", "bespoke"] = "full"
 
 
 class RevisionIn(BaseModel):

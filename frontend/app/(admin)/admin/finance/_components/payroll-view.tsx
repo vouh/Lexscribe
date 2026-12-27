@@ -15,7 +15,7 @@ import { taskType } from "@/lib/worker-labels";
 
 const TONES: Record<string, BadgeTone> = { paid: "success", payable: "info", disputed: "error" };
 
-export default function PayrollPage() {
+export function PayrollView() {
   const { data, error, loading, reload } = useResource(operationsApi.payroll);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -31,7 +31,7 @@ export default function PayrollPage() {
 
   return (
     <Card>
-      <CardTitle action={<Link href="/admin/wallets" className="text-sm font-semibold text-violet">Wallets and payouts</Link>}>Payroll</CardTitle>
+      <CardTitle>Payroll</CardTitle>
       <p className="text-sm text-muted">Agreed task pay is recorded on delivery. Disputed earnings stay blocked until the revision is resolved.</p>
       <div className="my-4 flex flex-wrap items-center gap-3">
         <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-btn border border-line bg-surface px-3 py-3 text-sm text-navy">

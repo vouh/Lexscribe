@@ -11,13 +11,12 @@ export default function HowItWorksPage() {
   return (
     <PublicPage
       eyebrow="How It Works"
-      title="From confidential audio to reviewed transcript"
     >
       <WorkflowCards />
       <section className="ls-block ls-grid2">
         <div className="ls-panel">
           <h2>Payment</h2>
-          <p>Standard jobs are prepaid in full before a transcriber is assigned. Bespoke and large orders are quoted separately, with 50% paid as a deposit and 50% on delivery.</p>
+          <p>You pay 50% before a transcriber is assigned and 50% when your transcript is ready to download. Bespoke and large orders are quoted separately on the same terms.</p>
           <Link href="/estimator" className="ls-more"><PublicIcon name="calculator" className="size-4" /> Estimate your cost</Link>
         </div>
         <div className="ls-panel">

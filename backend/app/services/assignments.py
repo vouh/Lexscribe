@@ -183,9 +183,12 @@ def submit(
     verification_declared: bool,
     *,
     include_timestamps: bool = True,
+    gaps_confirmed: bool = False,
 ) -> tuple[Assignment, int]:
     """G2 · Verified: hand the transcript to independent QA. Returns (assignment, harvested tag count)."""
     from app.validation import lint_segments
+    from app.validation.coverage import require_confirmed
+    from app.validation.format_lint import BLOCKING
 
     a = get_scoped(db, worker, assignment_id)
     require_editable(a)
@@ -220,8 +223,10 @@ def submit(
     db.add(FormatReport(order_id=a.order_id, worker_id=worker.id, result=lint.as_dict(), source_hash=current_hash(db, a.order)))
     if not lint.ok:
         db.commit()
-        first = lint.issues[0].message if lint.issues else "Format validation failed"
+        first = next((i.message for i in lint.issues if i.code in BLOCKING), "Format validation failed")
         raise DomainError(f"Format check failed: {first}", code="FORMAT_LINT_FAILED")
+
+    gaps = require_confirmed(db, a.order_id, segments, gaps_confirmed)
 
     # Persist final-package timestamp preference on the order for preview/export.
     a.order.timestamps_required = bool(include_timestamps)
@@ -247,7 +252,7 @@ def submit(
         action="transcript.submitted",
         entity_type="assignment",
         entity_id=a.id,
-        meta={"order_id": str(order.id), "sensitive_tags": tag_count, "index_empty": index.is_empty},
+        meta={"order_id": str(order.id), "sensitive_tags": tag_count, "index_empty": index.is_empty, "coverage_gaps_confirmed": gaps},
     )
     _ensure_proofreader_task(db, transcription=a, submitter=worker)
     db.commit()

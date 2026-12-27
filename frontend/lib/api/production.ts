@@ -2,11 +2,14 @@ import { api, API_URL } from "./client";
 
 export type Quote = {
   id: string; amount: string; currency: string; expires_at: string; accepted_at: string | null; payment_status: string;
-  payment_plan: "full" | "bespoke"; breakdown: Record<string, unknown>;
+  /** What the client pays next; null when nothing is owed. `later` is what remains after it. */
+  next_payment: { stage: "deposit" | "balance" | "full"; amount: string; later: string | null; payable: boolean } | null;
+  payment_plan: "full" | "split"; breakdown: Record<string, unknown>;
 };
 export type Intake = Record<string, string | number | boolean | null | unknown[] | Record<string, unknown>>;
 export type Volume = { number: number; first_page: number; last_page: number };
-export type Delivery = { id: string; version: number; created_at: string; redacted: boolean; volumes: Volume[]; pushed_at: string | null };
+export type Attachment = { id: string; name: string; size_bytes: number };
+export type Delivery = { id: string; version: number; created_at: string; redacted: boolean; volumes: Volume[]; attachments: Attachment[]; pushed_at: string | null; emailed_at: string | null };
 export type Order = {
   id: string; reference: string; matter_name: string; status: string; stage: string; created_at: string;
   transcript_type: string; delivery_tier: string;
@@ -23,6 +26,8 @@ export type Estimate = {
 export type Invoice = { reference: string; client: string; receipt: boolean; quote: Quote };
 export type UploadKind = "recording" | "reference" | "transcript";
 export type SignedOrderUpload = { id: string; url: string; headers: Record<string, string> };
+
+export const acceptedFiles = (kind: UploadKind) => kind === "recording" ? ".mp3,.wav,.m4a,.ogg,.webm,.mp4" : ".pdf,.docx";
 
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 
@@ -83,6 +88,9 @@ export async function downloadFile(path: string, fallbackName: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export const downloadAttachment = (orderId: string, deliveryId: string, file: Attachment) =>
+  downloadFile(`/client/orders/${orderId}/deliveries/${deliveryId}/attachments/${file.id}`, file.name);
 
 /** The file itself, for showing on screen. Recorded as viewed, not downloaded. */
 export async function deliveryFile(orderId: string, deliveryId: string, format: "pdf" | "docx"): Promise<ArrayBuffer> {

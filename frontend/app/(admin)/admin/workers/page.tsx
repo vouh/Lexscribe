@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Users } from "lucide-react";
+import { Trophy, Users } from "lucide-react";
 import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { DashboardModal } from "@/components/ui/dashboard-modal";
@@ -10,6 +10,7 @@ import { api } from "@/lib/api/client";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
 import { FORMAT_LABEL, words } from "@/lib/order-labels";
+import { LeaderboardView } from "./_components/leaderboard-view";
 
 type Worker = {
   id: string; name: string; email: string; role: string; verification_status: string; clearance_level: string; jurisdictions: string[];
@@ -20,12 +21,16 @@ export default function WorkersPage() {
   const { data, error, loading, reload } = useResource(() => api<Worker[]>("/admin/workers"));
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Worker | null>(null);
+  const [ranking, setRanking] = useState(false);
   if (loading && !data) return <LoadingCard rows={6} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const workers = data.filter((w) => `${w.name} ${w.email}`.toLowerCase().includes(query.trim().toLowerCase()));
   return (
     <div className="space-y-4">
-      <label className="block max-w-md text-sm text-navy">Search workers<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} className={inputClass} /></label>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <label className="block w-full max-w-md text-sm text-navy">Search workers<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} className={inputClass} /></label>
+        <Button onClick={() => setRanking(true)}><Trophy className="size-4" aria-hidden />Leaderboard</Button>
+      </div>
       <Card>
         {workers.length === 0 ? <EmptyState icon={Users} title="No workers found" description="" /> :
           <DataTable headers={["Worker", "Role", "Verification", "NDA", "Onboarding", "Clearance", ""]} minWidth={850}>
@@ -40,6 +45,7 @@ export default function WorkersPage() {
             </tr>)}
           </DataTable>}
       </Card>
+      {ranking && <DashboardModal title="Leaderboard" onClose={() => setRanking(false)}><LeaderboardView /></DashboardModal>}
       {selected && <DashboardModal title={selected.name} onClose={() => setSelected(null)}>
         <WorkerCard worker={selected} onSaved={() => { reload(); setSelected(null); }} />
       </DashboardModal>}

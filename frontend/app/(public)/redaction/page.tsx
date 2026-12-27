@@ -8,7 +8,6 @@ export default function RedactionPage() {
   return (
     <PublicPage
       eyebrow="Redaction & QA"
-      title="Controlled Redaction & QA"
     >
       <div className="ls-grid3">
         <section className="ls-panel">

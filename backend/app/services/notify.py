@@ -2,7 +2,8 @@
 
 Every state change already writes an audit row, so audit.record() calls on_audit() and the rows are added
 to the same transaction: a rolled-back action never notifies anyone. Emails leave after the commit and carry
-only the order reference, never matter names or transcript content.
+only the order reference, never matter names or transcript content. The one exception is the final copy,
+which services/final_copy.py emails to the client once they are allowed to open it.
 """
 
 import logging
@@ -36,7 +37,7 @@ DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
     "ready_for_release": ("Admin", "{reference} is ready for release", "The review passed and needs final approval.", True),
     "redaction_requested": ("Admin", "Redaction approval needed on {reference}", "Record the authorized party's decision.", True),
     "revision_requested": ("Admin", "Revision requested on {reference}", "The client asked for a correction.", True),
-    "contact_message": ("Admin", "New contact message", "Topic: {detail}", True),
+    "contact_message": ("Admin", "New enquiry", "Topic: {detail}", True),
     "account_pending": ("Admin", "New account awaiting approval", "Requested role: {detail}", False),
     "task_overdue_admin": ("Admin", "Task overdue on {reference}", "The {detail} task passed its deadline.", True),
     "quote_ready": ("Client", "Your quote for {reference} is ready", "Review and accept it before it expires.", True),
@@ -44,7 +45,7 @@ DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
     "payment_received": ("Client", "Payment received for {reference}", "Thank you. Your receipt is in your account.", True),
     "order_in_production": ("Client", "{reference} is in production", "Your order was approved and is being prepared.", True),
     "delivery_ready": ("Client", "Your transcript for {reference} is ready", "Sign in to download the approved files.", True),
-    "payment_due": ("Client", "Your transcript for {reference} is complete", "Pay the invoice to open and download it.", True),
+    "payment_due": ("Client", "Your transcript for {reference} is complete", "Pay the remaining invoice to open and download it.", True),
     "order_stage": ("Client", "{reference}: {detail}", "Your order moved to a new stage. Open it to see the progress.", False),
     "revision_decided": ("Client", "Update on your revision for {reference}", "Your revision request was {detail}.", True),
     "upload_rejected": ("Client", "A file on {reference} was rejected", "It did not pass our security scan. Upload a clean copy.", True),
@@ -121,7 +122,7 @@ def admins(db: Session) -> list[User]:
     return list(db.scalars(select(User).where(User.role.in_(ADMIN_ROLES), User.status == UserStatus.ACTIVE)))
 
 
-def send(db: Session, users, kind: str, *, reference="", detail="", href=None, actor_id=None, dedupe=None, forward=True) -> None:
+def send(db: Session, users, kind: str, *, reference="", detail="", href=None, actor_id=None, dedupe=None, forward=True, mail=True) -> None:
     """Add one notification per active recipient to the caller's transaction."""
     _, title, body, email = DEFAULTS[kind]
     custom = _overrides(db).get(kind, {})
@@ -139,7 +140,7 @@ def send(db: Session, users, kind: str, *, reference="", detail="", href=None, a
             continue
         db.add(Notification(user_id=user.id, kind=kind, title=title, body=body, href=href, dedupe_key=dedupe))
         admin_notified = admin_notified or user.role in ADMIN_ROLES
-        if custom.get("email", email):
+        if mail and custom.get("email", email):
             emailed.add(user.email.lower())
             db.info.setdefault(_PENDING, []).append(
                 {"to": user.email, "name": user.full_name, "title": title, "body": body, "href": href, "kind": kind}
@@ -162,6 +163,16 @@ def on_audit(db: Session, *, action: str, entity_id: str, actor_id, meta: dict) 
 def _client(db, order, kind, actor, detail=""):
     send(db, [db.get(User, order.client_id)], kind, reference=order.reference, detail=detail,
          href=f"/client/orders/{order.id}", actor_id=actor)  # fmt: skip
+
+
+def _final_copy(db, order, actor):
+    """Tell the client it is ready. The email that carries the files replaces the plain one."""
+    from app.services import final_copy
+
+    db.flush()
+    sent = final_copy.queue_email(db, order)
+    send(db, [db.get(User, order.client_id)], "delivery_ready", reference=order.reference,
+         href=f"/client/orders/{order.id}", actor_id=actor, mail=not sent)  # fmt: skip
 
 
 def _admins(db, order, kind, actor, detail="", href=None):
@@ -206,7 +217,10 @@ def _on_released(db, entity_id, actor, meta):
     order = db.get(Order, entity_id)
     if order:
         quote = quote_for(db, order)
-        _client(db, order, "delivery_ready" if quote is None or quote.payment_status == "paid" else "payment_due", actor)
+        if quote is None or quote.payment_status == "paid":
+            _final_copy(db, order, actor)
+        else:
+            _client(db, order, "payment_due", actor)
 
 
 def _on_stage(db, entity_id, actor, meta):
@@ -214,7 +228,7 @@ def _on_stage(db, entity_id, actor, meta):
     if order is None:
         return
     if meta.get("stage") == "Finalised":
-        _client(db, order, "delivery_ready", actor)
+        _final_copy(db, order, actor)
     elif meta.get("stage") == "Awaiting payment" and meta.get("payment") not in {"none", "paid"}:
         _client(db, order, "payment_due", actor)
     else:
@@ -227,6 +241,11 @@ def _on_payment(db, entity_id, actor, meta):
     if order:
         _client(db, order, "payment_received", actor)
         _admins(db, order, "payment_received_admin", actor)
+        from app.services import final_copy
+
+        db.flush()
+        if quote.payment_status == "paid" and final_copy.ready(db, order):
+            _final_copy(db, order, actor)
 
 
 def _on_worker_removed(kind):

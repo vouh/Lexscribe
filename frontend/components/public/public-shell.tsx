@@ -228,8 +228,8 @@ export function PublicHeader() {
   );
 }
 
-export function PublicPage({ eyebrow, title, image = "/landing/library-recreated.webp", children }: {
-  eyebrow: string; title: string; image?: string; children: ReactNode;
+export function PublicPage({ eyebrow, image = "/landing/library-recreated.webp", children }: {
+  eyebrow: string; image?: string; children: ReactNode;
 }) {
   return (
     <PublicShell>
@@ -239,9 +239,9 @@ export function PublicPage({ eyebrow, title, image = "/landing/library-recreated
         <PublicHeader />
         <div className="ls-subheroContent">
           <nav className="ls-breadcrumb" aria-label="Breadcrumb">
-            <Link href="/">Home</Link><span aria-hidden>/</span><span>{eyebrow}</span>
+            <Link href="/">Home</Link><span aria-hidden>/</span><span aria-current="page">{eyebrow}</span>
           </nav>
-          <h1>{title}</h1>
+          <h1 className="sr-only">{eyebrow}</h1>
         </div>
       </section>
       <main className="ls-container ls-submain">{children}</main>

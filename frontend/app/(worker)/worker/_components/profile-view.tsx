@@ -2,10 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Check, CheckCircle2, Circle, LayoutDashboard, Pencil, Plus, Star, Trash2, X } from "lucide-react";
-import { Badge, Button, Card, CardTitle } from "@/components/ui/primitives";
+import { Check, LayoutDashboard, Pencil, Plus, Star, Trash2, X } from "lucide-react";
+import { Button, Card, CardTitle } from "@/components/ui/primitives";
 import { errorMessage, workerApi } from "@/lib/api/worker";
-import { dateFmt, verificationMeta } from "@/lib/worker-labels";
+import { verificationMeta } from "@/lib/worker-labels";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import type { Certification, Profile } from "@/lib/api/worker-types";
 import { useResource } from "@/lib/api/use-resource";
@@ -122,7 +122,7 @@ function ProfileShell({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
         </p>
       </div>
 
-      <div className="mt-8 grid gap-6 xl:grid-cols-[1fr_360px]">
+      <div className="mt-8">
         <ProfileForm
           profile={profile}
           editing={editing}
@@ -132,65 +132,8 @@ function ProfileShell({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
             setEditing(false);
           }}
         />
-        <Gates profile={profile} />
       </div>
     </div>
-  );
-}
-
-function Gate({ ok, label, detail }: { ok: boolean; label: string; detail?: string }) {
-  return (
-    <li className="flex items-start gap-3">
-      {ok ? (
-        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-green" aria-label="Done" />
-      ) : (
-        <Circle className="mt-0.5 size-4 shrink-0 text-muted" aria-label="Not done" />
-      )}
-      <span>
-        <span className="text-navy">{label}</span>
-        {detail && <span className="block text-xs text-muted">{detail}</span>}
-      </span>
-    </li>
-  );
-}
-
-function Gates({ profile: p }: { profile: Profile }) {
-  return (
-    <Card>
-      <CardTitle>Eligibility</CardTitle>
-      <dl className="mb-5 grid grid-cols-2 gap-y-2 text-sm">
-        <dt className="text-muted">Verification</dt>
-        <dd>
-          <Badge tone={verificationMeta[p.verification_status].tone}>{verificationMeta[p.verification_status].label}</Badge>
-        </dd>
-        <dt className="text-muted">Clearance</dt>
-        <dd className="capitalize text-navy">{p.clearance_level}</dd>
-        <dt className="text-muted">Texas CSR</dt>
-        <dd className="text-navy">{p.csr_eligible ? "Eligible to certify" : "Not eligible"}</dd>
-        <dt className="text-muted">Quality tier</dt>
-        <dd className="text-navy">
-          {p.quality.tier}
-          {p.quality.index !== null && ` · ${p.quality.index}`}
-        </dd>
-      </dl>
-      <ul className="space-y-3 text-sm">
-        <Gate ok={p.verification_status === "verified"} label="Profile verified by an administrator" />
-        <Gate ok={p.nda_signed} label="Confidentiality agreement signed" />
-        <Gate ok={p.onboarding_test_passed} label="Onboarding formatting test passed" />
-        <Gate
-          ok={p.assessment_current}
-          label="15-minute pre-shift assessment"
-          detail={
-            p.last_assessment_passed_at
-              ? `Last passed ${dateFmt.format(new Date(p.last_assessment_passed_at))}`
-              : "Not taken yet — open Assessments"
-          }
-        />
-      </ul>
-      <Link href="/worker/assessments" className="mt-4 inline-flex text-sm font-semibold text-violet hover:underline">
-        Go to Assessments
-      </Link>
-    </Card>
   );
 }
 

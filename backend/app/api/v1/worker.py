@@ -141,6 +141,7 @@ def submit_assignment(assignment_id: uuid.UUID, body: SubmitIn, worker: CurrentW
         assignment_id,
         body.verification_declared,
         include_timestamps=body.include_timestamps,
+        gaps_confirmed=body.gaps_confirmed,
     )
     return SubmitOut(
         assignment=assignments.to_out(db, [a])[0], sensitive_index_empty=tags == 0, sensitive_tag_count=tags

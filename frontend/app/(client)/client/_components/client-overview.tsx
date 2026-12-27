@@ -12,12 +12,11 @@ import { TrackButton } from "./order-progress";
 
 /** Money is owed and the server would accept a payment now. */
 export function canPay(order: Order): boolean {
-  const status = order.quote?.payment_status;
-  if (!status || status === "paid" || status === "secured") return false;
-  if (order.stage === "awaiting_payment" || status === "deposit_paid") return true;
+  if (!order.quote?.next_payment?.payable) return false;
+  if (order.stage === "awaiting_payment") return true;
   const recordings = order.media.filter((file) => file.kind === "original");
   const filesReady = !order.commercial_gate_required || (recordings.length > 0 && recordings.every((file) => file.scan_status === "clean"));
-  return filesReady && ["order_received", "intake_review"].includes(order.status);
+  return filesReady;
 }
 
 /** What the client has to do next on an order, or null when it is with us. */
@@ -28,8 +27,7 @@ export function nextAction(order: Order): string | null {
   if (!recordings.length) return "Upload your files";
   if (order.media.some((m) => m.scan_status === "infected")) return "Replace a rejected file";
   if (order.media.some((m) => m.scan_status === "pending")) return "Finish checking your files";
-  if (order.quote?.payment_status === "unpaid") return "Review and pay your quote";
-  if (order.quote?.payment_status === "deposit_paid") return "Authorize the remaining balance";
+  if (order.quote?.next_payment?.payable) return "Pay to start your order";
   return null;
 }
 

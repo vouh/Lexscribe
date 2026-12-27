@@ -5,6 +5,7 @@ The draft is a working aid only. Every segment starts as `pending` and a worker 
 
 import time
 import uuid
+from collections import Counter
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -141,34 +142,57 @@ def store_draft(
     return len(result.segments)
 
 
+def _confidence(words) -> float | None:
+    known = [w.confidence for w in words if w.confidence is not None]
+    return round(sum(known) / len(known), 3) if known else None
+
+
 def fill_timeline(db: Session, order_id: uuid.UUID, existing: list, result: DraftResult) -> int:
-    from app.ai.alignment import align_words
+    from app.ai.alignment import align_words, group_unmatched, match_voices
 
     windows = [s for s in existing if s.segment_type == "dialogue"]
     speakers = {s.label: s for s in transcripts_repo.speakers_for_order(db, order_id)}
 
+    voices: dict = {}
+
     def speaker_id(label):
+        """The speaker for an AI voice. A voice's own letter means nothing about the worker's named speakers."""
         if not label:
             return None
-        if label not in speakers:
-            sp = Speaker(order_id=order_id, label=label)
-            db.add(sp)
-            db.flush()
-            speakers[label] = sp
-        return speakers[label].id
+        if label not in voices:
+            sp = speakers.get(label)
+            if sp is None or sp.display_name:
+                name, n = label, 2
+                while name in speakers:
+                    name, n = f"{label}{n}", n + 1
+                sp = Speaker(order_id=order_id, label=name)
+                db.add(sp)
+                db.flush()
+                speakers[name] = sp
+            voices[label] = sp.id
+        return voices[label]
 
     next_index = transcripts_repo.next_segment_index(db, order_id)
     if result.words:
-        assigned, notes, unmatched = align_words(windows, result.words, {s.id: s.label for s in speakers.values()})
+        assigned, notes, unmatched = align_words(windows, result.words)
+        voices.update(match_voices(windows, assigned))
         for seg in windows:
             words = assigned.get(seg.id, [])
             if not words:
                 continue
+            heard = Counter(w.speaker_label for w in words if w.speaker_label)
             runs = []
             for word in words:
-                if not runs or runs[-1][0] != word.speaker_label:
+                # The worker's segment and speaker stand. Only a segment without a speaker is divided by voice.
+                if not runs or (not seg.speaker_id and runs[-1][0] != word.speaker_label):
                     runs.append((word.speaker_label, []))
                 runs[-1][1].append(word)
+            if seg.speaker_id and heard:
+                main, _ = heard.most_common(1)[0]
+                if voices.get(main) != seg.speaker_id:
+                    notes[seg.id].append("Check speaker attribution")
+                if sum(heard.values()) - heard[main] >= 3:
+                    notes[seg.id].append("More than one voice heard; check for a missed speaker change")
             original_end = seg.end_ms
             for i, (label, run) in enumerate(runs):
                 start = seg.start_ms if i == 0 else max(seg.start_ms, run[0].start_ms)
@@ -179,15 +203,17 @@ def fill_timeline(db: Session, order_id: uuid.UUID, existing: list, result: Draf
                     seg.text = text
                     seg.source = "aligned"
                     seg.end_ms = end
+                    seg.confidence = _confidence(run)
                     if not seg.speaker_id:
                         seg.speaker_id = speaker_id(label)
                     if overlap:
                         notes[seg.id].append("Overlapping speakers; review crosstalk")
                 else:
+                    crosstalk = overlap or run[0].start_ms < runs[i - 1][1][-1].end_ms
                     db.add(TranscriptSegment(order_id=order_id, segment_index=next_index,
                         start_ms=start, end_ms=end, speaker_id=speaker_id(label), text=text, source="aligned",
-                        flagged=overlap or run[0].start_ms < runs[i - 1][1][-1].end_ms,
-                        flag_note="Overlapping speakers; review crosstalk" if overlap or run[0].start_ms < runs[i - 1][1][-1].end_ms else None,
+                        confidence=_confidence(run), flagged=crosstalk,
+                        flag_note="Overlapping speakers; review crosstalk" if crosstalk else None,
                         review_status=SegmentReviewStatus.PENDING))
                     next_index += 1
             if notes.get(seg.id):
@@ -195,13 +221,13 @@ def fill_timeline(db: Session, order_id: uuid.UUID, existing: list, result: Draf
                 seg.flag_note = "; ".join(dict.fromkeys(notes[seg.id]))
             seg.version += 1
             seg.review_status = SegmentReviewStatus.PENDING
-        for word, reason in unmatched:
-            start = word.start_ms if word.start_ms is not None else 0
-            end = max(start, word.end_ms if word.end_ms is not None else start)
+        for words, reason in group_unmatched(unmatched, [s.start_ms for s in windows]):
+            timed = words[0].start_ms is not None and words[-1].end_ms is not None
+            start = words[0].start_ms or 0
             db.add(TranscriptSegment(order_id=order_id, segment_index=next_index,
-                start_ms=start, end_ms=end, speaker_id=speaker_id(word.speaker_label),
-                text=word.text, source="ai", flagged=True, flag_note=reason,
-                timing_estimated=word.start_ms is None or word.end_ms is None,
+                start_ms=start, end_ms=max(start, words[-1].end_ms or start), speaker_id=speaker_id(words[0].speaker_label),
+                text=" ".join(w.text for w in words), source="ai", confidence=_confidence(words),
+                flagged=True, flag_note=reason, timing_estimated=not timed,
                 review_status=SegmentReviewStatus.PENDING))
             next_index += 1
     else:

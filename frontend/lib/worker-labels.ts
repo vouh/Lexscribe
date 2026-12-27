@@ -31,8 +31,6 @@ export const tierLabel: Record<DeliveryTier, string> = {
   same_day: "Same-day",
 };
 
-/** Submitted Tasks keeps recent QA work; older rows archive to Work History. */
-export const SUBMITTED_RECENT_DAYS = 14;
 
 export const statusMeta: Record<AssignmentStatus, { label: string; tone: BadgeTone; color: string }> = {
   offered: { label: "New Offer", tone: "neutral", color: "#F0A401" },

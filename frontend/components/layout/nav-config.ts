@@ -12,13 +12,11 @@ import {
   Inbox,
   type LucideIcon,
   Settings,
-  Tag,
   Trophy,
   Users,
   Wallet,
   MessageSquareText,
   Receipt,
-  UserCog,
 } from "lucide-react";
 
 export type Role = "admin" | "client" | "worker";
@@ -53,7 +51,6 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "Submitted Tasks", href: "/worker/submitted", icon: CircleCheck },
         { label: "My Reviews", href: "/worker/reviews", icon: MessageSquareText },
         { label: "Assessments", href: "/worker/assessments", icon: ClipboardCheck },
-        { label: "Work History", href: "/worker/work-history", icon: History },
       ],
     },
     {
@@ -81,38 +78,24 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "Orders", href: "/admin/orders", icon: ClipboardList },
         { label: "Workers", href: "/admin/workers", icon: Users },
         { label: "Clients", href: "/admin/clients", icon: Users },
+        { label: "History", href: "/admin/history", icon: History },
         { label: "QA Analytics", href: "/admin/qa", icon: BarChart3 },
-        { label: "Leaderboard", href: "/admin/leaderboard", icon: Trophy },
-        { label: "Work History", href: "/admin/work-history", icon: History },
       ],
     },
     {
       title: "Quality & Training",
       items: [
         { label: "Assessments", href: "/admin/assessments", icon: ClipboardCheck },
-        { label: "Assessment Scores", href: "/admin/assessments/scores", icon: BarChart3 },
-      ],
-    },
-    {
-      title: "Finance",
-      items: [
-        { label: "Wallets", href: "/admin/wallets", icon: Wallet },
-        { label: "Pricing & Pay Tiers", href: "/admin/payment-tiers", icon: Tag },
-        { label: "Payroll", href: "/admin/payroll", icon: Wallet },
-        { label: "Payments & Margins", href: "/admin/finance", icon: CreditCard },
       ],
     },
     {
       title: "Management",
       items: [
-        { label: "Contact Messages", href: "/admin/contact-messages", icon: Inbox },
+        { label: "Finance", href: "/admin/finance", icon: CreditCard },
+        { label: "Enquiries", href: "/admin/contact-messages", icon: Inbox },
         { label: "Support", href: "/admin/support", icon: MessageSquareText },
         { label: "Notifications", href: "/admin/notification-inbox", icon: Bell },
-        { label: "Users & Roles", href: "/admin/users", icon: UserCog },
         { label: "Resources", href: "/admin/resources", icon: Library },
-        { label: "Format Rules", href: "/admin/rules", icon: FileText },
-        { label: "Audit Logs", href: "/admin/audit", icon: History },
-        { label: "Notification Templates", href: "/admin/notifications", icon: Bell },
       ],
     },
     {

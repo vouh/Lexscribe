@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Uuid
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, IdMixin, TimestampMixin, enum_column
@@ -12,6 +12,8 @@ from .enums import ClearanceLevel, UserRole, UserStatus, VerificationStatus
 
 class User(IdMixin, TimestampMixin, Base):
     __tablename__ = "users"
+    # Kibiru and kibiru are the same username.
+    __table_args__ = (Index("uq_users_username_lower", text("lower(username)"), unique=True),)
 
     role: Mapped[UserRole] = mapped_column(enum_column(UserRole))
     email: Mapped[str] = mapped_column(String(320), unique=True)

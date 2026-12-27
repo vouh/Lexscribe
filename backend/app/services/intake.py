@@ -10,7 +10,7 @@ from app import audit
 from app.core.errors import Conflict, DomainError, Forbidden, NotFound
 from app.models import AuditLog, GlossaryTerm, MediaFile, Order
 from app.models.enums import ClearanceLevel, MediaKind, OrderStatus, ScanStatus, UserRole
-from app.models.production import DeliveryVersion, DeliveryVolume, OrderIntake, Quote
+from app.models.production import DeliveryAttachment, DeliveryVersion, DeliveryVolume, OrderIntake, Quote
 from app.services.commercial_settings import client_audio_minute_rate, quote_rules
 
 
@@ -63,8 +63,7 @@ def estimate(db, details):
     per_minute = sum(Decimal(p["rate"]) for p in parts)
     amount = money(per_minute * Decimal(details.audio_seconds) / 60)
     return {
-        "bespoke": details.redacted_copy_required
-        or details.language.lower() != "english"
+        "bespoke": details.language.lower() != "english"
         or bool(details.hard_deadline)
         or bool(details.multi_volume.strip()),
         "amount": str(amount),
@@ -72,9 +71,8 @@ def estimate(db, details):
         "rate_per_minute": str(per_minute),
         "audio_seconds": details.audio_seconds,
         "items": parts,
-        "reason": "Redaction, language, multiple volumes or a fixed deadline requires a reviewed quote"
-        if details.redacted_copy_required
-        or details.language.lower() != "english"
+        "reason": "Language, multiple volumes or a fixed deadline requires a reviewed quote"
+        if details.language.lower() != "english"
         or details.hard_deadline
         or details.multi_volume.strip()
         else None,
@@ -98,7 +96,6 @@ def create_order(db, user, body):
         timestamp_interval_seconds=body.timestamp_interval_seconds,
         template_options=body.template_options,
         template_version=1,
-        redacted_copy_required=body.redacted_copy_required,
         required_clearance=ClearanceLevel.RESTRICTED
         if body.case_type.value in {"juvenile", "termination", "parental_rights"}
         else ClearanceLevel.CONFIDENTIAL,
@@ -154,7 +151,7 @@ def latest_quote(db, order_id):
     )
 
 
-def quote_out(q):
+def quote_out(q, next_payment=None):
     return (
         None
         if q is None
@@ -167,14 +164,17 @@ def quote_out(q):
             "payment_status": q.payment_status,
             "breakdown": q.breakdown,
             "payment_plan": q.payment_plan,
+            "next_payment": next_payment,
         }
     )
 
 
 def order_out(db, order, *, include_intake=False):
+    from app.payments.terms import next_payment
     from app.services import stages
 
     q = db.get(Quote, order.accepted_quote_id) if order.accepted_quote_id else latest_quote(db, order.id)
+    stage = stages.current(db, order, q)
     media = list(
         db.scalars(
             select(MediaFile).where(
@@ -187,8 +187,8 @@ def order_out(db, order, *, include_intake=False):
         "reference": order.reference,
         "matter_name": order.matter_name,
         "status": order.status.value,
-        "stage": stages.current(db, order, q),
-        "quote": quote_out(q),
+        "stage": stage,
+        "quote": quote_out(q, next_payment(q, order, stage)),
         "created_at": order.created_at,
         "transcript_type": order.transcript_type.value,
         "delivery_tier": order.delivery_tier.value,
@@ -226,6 +226,14 @@ def deliveries_out(db, order, *, pushed_only=False):
         volumes.setdefault(v.delivery_id, []).append(
             {"number": v.number, "first_page": v.first_page, "last_page": v.last_page}
         )
+    files = {}
+    for a in db.execute(
+        select(DeliveryAttachment.id, DeliveryAttachment.delivery_id, DeliveryAttachment.name, DeliveryAttachment.size_bytes)
+        .join(DeliveryVersion, DeliveryVersion.id == DeliveryAttachment.delivery_id)
+        .where(DeliveryVersion.order_id == order.id)
+        .order_by(DeliveryAttachment.created_at)
+    ):
+        files.setdefault(a.delivery_id, []).append({"id": str(a.id), "name": a.name, "size_bytes": a.size_bytes})
     # Select columns, not entities: the frozen files are large and are not needed for a list.
     return [
         {
@@ -234,7 +242,9 @@ def deliveries_out(db, order, *, pushed_only=False):
             "created_at": v.created_at,
             "redacted": v.redacted,
             "pushed_at": v.pushed_at,
+            "emailed_at": v.emailed_at,
             "volumes": volumes.get(v.id, []),
+            "attachments": files.get(v.id, []),
         }
         for v in db.execute(
             select(
@@ -242,6 +252,7 @@ def deliveries_out(db, order, *, pushed_only=False):
                 DeliveryVersion.version,
                 DeliveryVersion.created_at,
                 DeliveryVersion.pushed_at,
+                DeliveryVersion.emailed_at,
                 DeliveryVersion.redacted_pdf.is_not(None).label("redacted"),
             )
             .where(
@@ -288,7 +299,7 @@ def require_payment(db, order):
     if not order.commercial_gate_required:
         return
     quote = db.get(Quote, order.accepted_quote_id) if order.accepted_quote_id else None
-    if quote is None or quote.payment_status not in {"paid", "secured"}:
+    if quote is None or quote.payment_status not in {"paid", "secured", "deposit_paid"}:
         raise Conflict("Verified payment is required before production", code="PAYMENT_REQUIRED")
     if quote.payment_status == "secured":
         from app.payments.checkout import ensure_balance_authorized
@@ -345,7 +356,7 @@ def issue_quote(db, admin, order, body):
     if order.status not in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW}:
         raise Conflict("Requote before production starts")
     old = db.get(Quote, order.accepted_quote_id) if order.accepted_quote_id else None
-    if old and old.payment_status == "paid":
+    if old and old.payment_status in {"paid", "secured", "deposit_paid"}:
         raise Conflict("Paid orders need an agreed adjustment or refund before requoting")
     if old and old.checkout_session_id:
         from app.payments.checkout import stripe_client
@@ -362,7 +373,6 @@ def issue_quote(db, admin, order, body):
     quote = Quote(
         order_id=order.id,
         amount=body.amount,
-        payment_plan=body.payment_plan,
         breakdown={"reviewed": True, "reason": body.reason},
         expires_at=datetime.now(UTC) + timedelta(hours=24),
     )

@@ -11,8 +11,10 @@ import { downloadDelivery, productionApi, type Delivery, type Order } from "@/li
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
 import { dateOnly, dateTime, FORMAT_LABEL, money, PAYMENT_LABEL, stageInfo, words } from "@/lib/order-labels";
+import { DeliveryFiles } from "@/components/production/delivery-files";
 import { TranscriptActions } from "../../_components/deliveries-view";
 import { canPay } from "../../_components/client-overview";
+import { OrderFiles } from "../../_components/order-files";
 import { TrackButton } from "../../_components/order-progress";
 import { lengthLabel } from "@/lib/recording-length";
 
@@ -35,6 +37,9 @@ export default function OrderPage() {
   const seconds = recordings.reduce((sum, file) => sum + (file.duration_seconds ?? 0), 0);
   const quote = order.quote;
   const owes = canPay(order);
+  const next = quote?.next_payment;
+  const due = quote && next ? money(next.amount, quote.currency) : "";
+  const later = quote && next?.later ? ` The other ${money(next.later, quote.currency)} is due when your transcript is ready.` : "";
   const details: [string, string][] = [
     ["Reference", order.reference],
     ["Ordered", dateOnly(order.created_at)],
@@ -60,11 +65,12 @@ export default function OrderPage() {
         </dl>
         {owes && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-btn border border-amber bg-amber/10 px-4 py-3 text-sm text-navy">
-            <span>{order.stage === "awaiting_payment" ? "Your transcript is complete. Pay the invoice to open and download it." : "Pay the invoice so we can start your order."}</span>
+            <span>{order.stage === "awaiting_payment" ? `Your transcript is complete. Pay ${due} to open and download it.` : `Pay ${due} so we can start your order.${later}`}</span>
             <Link href={`/client/invoices?order=${order.id}`} className="inline-flex rounded-btn bg-amber px-4 py-2 font-semibold text-on-accent hover:bg-amber-hover">View and pay invoice</Link>
           </div>
         )}
       </Card>
+      <OrderFiles order={order} onChanged={reload} />
       <InlineError message={failure} />
       {!!order.deliveries?.length && <Deliveries order={order} busy={busy} act={act} />}
       {!!order.deliveries?.length && <Revisions order={order} busy={busy} act={act} />}
@@ -89,6 +95,7 @@ function Deliveries({ order, busy, act }: { order: Order; busy: boolean; act: Ac
         {order.deliveries!.map((d, i) => (
           <li key={d.id} className="py-3 first:pt-0">
             <div className="flex flex-wrap items-center justify-between gap-3"><span><strong>Version {d.version}</strong>{i === 0 && order.deliveries!.length > 1 ? " (latest)" : ""}<span className="block text-xs text-muted">{dateTime(d.created_at)}</span></span><span className="flex flex-wrap gap-4">{links(d)}</span></div>
+            {d.attachments.length > 0 && <div className="mt-2"><DeliveryFiles orderId={order.id} deliveryId={d.id} files={d.attachments} /></div>}
             {d.volumes.length > 0 && <ul className="mt-2 space-y-2 border-l-2 border-line pl-4">{d.volumes.map((v) => (
               <li key={v.number} className="flex flex-wrap justify-between gap-3"><span>Volume {v.number} · {v.first_page === v.last_page ? `page ${v.first_page}` : `pages ${v.first_page}–${v.last_page}`}</span><span className="flex flex-wrap gap-4">{links(d, v.number)}</span></li>
             ))}</ul>}

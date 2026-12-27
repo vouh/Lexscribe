@@ -159,7 +159,7 @@ def history(
     offset: int = 0,
 ) -> list[Assignment]:
     """Most recently touched assignments, optionally for one worker and status set."""
-    stmt = select(Assignment).options(selectinload(Assignment.order))
+    stmt = select(Assignment).options(selectinload(Assignment.order), selectinload(Assignment.worker))
     if worker_id is not None:
         stmt = stmt.where(Assignment.worker_id == worker_id, Assignment.published)
     if statuses is not None:

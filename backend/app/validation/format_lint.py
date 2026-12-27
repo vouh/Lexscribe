@@ -8,6 +8,13 @@ from typing import Any, Sequence
 from app.rules.loader import format_profile
 
 
+# These stop a submission; anything else is a warning to look at.
+BLOCKING = frozenset({
+    "EMPTY", "EMPTY_SEGMENT", "SPEAKER_MISSING", "PAGE_LINE_COUNT", "BLANK_LINE", "ACTION_FORMAT", "ACTION_PLACEHOLDER",
+    "SENSITIVE_SPAN", "TIMING_UNVERIFIED", "INVALID_TIMING",
+})  # fmt: skip
+
+
 @dataclass(frozen=True)
 class LintIssue:
     code: str
@@ -38,6 +45,7 @@ class LintResult:
                     "segment_index": i.segment_index,
                     "page": i.page,
                     "line": i.line,
+                    "blocking": i.code in BLOCKING,
                 }
                 for i in self.issues
             ],
@@ -120,6 +128,9 @@ def lint_segments(
                 )
             )
         sp_id = getattr(seg, "speaker_id", None)
+        # A client's own transcript (proofreading orders) arrives without speaker records.
+        if sp_id is None and getattr(seg, "source", "manual") != "client":
+            issues.append(LintIssue("SPEAKER_MISSING", f"Choose the speaker for segment #{idx + 1}", idx))
         label = (speaker_name or {}).get(sp_id) if sp_id else None
         prefix = f"{label}: " if label else ""
         body = f"{prefix}{text}"
@@ -165,9 +176,7 @@ def lint_segments(
                     )
                 )
 
-    # Blocking issues for submit gate (warnings like QA_STYLE do not block alone).
-    blocking = {"EMPTY", "EMPTY_SEGMENT", "PAGE_LINE_COUNT", "BLANK_LINE", "ACTION_FORMAT", "ACTION_PLACEHOLDER", "SENSITIVE_SPAN", "TIMING_UNVERIFIED", "INVALID_TIMING"}
-    hard = [i for i in issues if i.code in blocking]
+    hard = [i for i in issues if i.code in BLOCKING]
     ok = len(hard) == 0 and len(rendered) > 0
     return LintResult(
         ok=ok,

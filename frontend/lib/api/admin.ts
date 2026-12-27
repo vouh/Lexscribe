@@ -128,9 +128,6 @@ export const adminApi = {
     api<AssessmentSet>("/admin/assessments", { method: "POST", ...json(body) }),
   updateAssessment: (id: string, body: Record<string, unknown>) =>
     api<AssessmentSet>(`/admin/assessments/${id}`, { method: "PATCH", ...json(body) }),
-  scores: () => api<GradeLedgerRow[]>("/admin/assessments/scores"),
-  patchScore: (resultId: string, score_pct: number) =>
-    api(`/admin/assessments/results/${resultId}/score`, { method: "PATCH", ...json({ score_pct }) }),
   addQuestion: (
     setId: string,
     body: {
@@ -142,9 +139,9 @@ export const adminApi = {
     },
   ) => api(`/admin/assessments/${setId}/questions`, { method: "POST", ...json(body) }),
   questions: (setId: string) => api(`/admin/assessments/${setId}/questions`),
-  leaderboard: () => api<LeaderboardRow[]>("/admin/leaderboard"),
-  workHistory: (limit = 100, offset = 0) =>
+  workHistory: (limit: number, offset: number) =>
     api<WorkHistoryRow[]>(`/admin/work-history?limit=${limit}&offset=${offset}`),
+  leaderboard: () => api<LeaderboardRow[]>("/admin/leaderboard"),
 
   taskOrders: () => api<OrderSummary[]>("/admin/tasks/orders"),
   tasks: () => api<AdminTask[]>("/admin/tasks"),

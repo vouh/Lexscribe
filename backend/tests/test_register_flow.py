@@ -51,3 +51,33 @@ def test_start_rejects_existing_account(client, db):
     existing = make_worker(db)
     r = client.post("/api/v1/public/register/start", json={"email": existing.email})
     assert r.status_code == 409
+
+
+def _proof(client, email):
+    client.post("/api/v1/public/register/start", json={"email": email})
+    return client.post("/api/v1/public/register/verify", json={"email": email, "code": "123456"}).json()["email_proof"]
+
+
+def test_usernames_are_unique_whatever_the_capitals(client, db):
+    taken = make_worker(db).username
+    db.commit()
+    body = {"email": EMAIL, "email_proof": _proof(client, EMAIL)}
+    check = "/api/v1/public/register/username"
+    assert client.post(check, json={**body, "username": taken.upper()}).json()["code"] == "USERNAME_TAKEN"
+    assert client.post(check, json={**body, "username": "someone.new"}).status_code == 200
+    assert client.post(check, json={**body, "username": "x1", "email_proof": "not-a-real-proof"}).status_code == 400
+    r = client.post("/api/v1/public/register", json={**DETAILS, **body, "username": taken.upper()})
+    assert r.status_code == 409 and r.json()["code"] == "USERNAME_TAKEN"
+    missing = {k: v for k, v in DETAILS.items() if k != "username"}
+    assert client.post("/api/v1/public/register", json={**missing, **body}).status_code == 422
+
+
+def test_database_refuses_a_username_taken_at_the_same_moment(client, db, monkeypatch):
+    from app.repositories import users as users_repo
+
+    taken = make_worker(db).username
+    db.commit()
+    proof = _proof(client, EMAIL)
+    monkeypatch.setattr(users_repo, "by_username", lambda *_: None)  # both people passed the check
+    r = client.post("/api/v1/public/register", json={"email": EMAIL, **DETAILS, "username": taken.upper(), "email_proof": proof})
+    assert r.status_code == 409 and r.json()["code"] == "USERNAME_TAKEN"

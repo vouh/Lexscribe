@@ -1,6 +1,7 @@
 """Persist email before commit; a worker retries it after provider or broker outages."""
 
 import logging
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import event, select
@@ -13,15 +14,18 @@ from app.models.support import EmailOutbox
 logger = logging.getLogger(__name__)
 
 
-def enqueue(db: Session, *, to: str, title: str, body: str, href: str, kind: str, name="team"):
+def enqueue(db: Session, *, to: str, title: str, body: str, href: str, kind: str, name="team", **extra):
     db.add(EmailOutbox(payload={"to": to, "name": name, "title": title, "body": body,
-                                "href": href, "kind": kind}, next_attempt_at=datetime.now(UTC)))
+                                "href": href, "kind": kind, **extra}, next_attempt_at=datetime.now(UTC)))
     db.info["email_outbox_pending"] = True
 
 
 def flush(db: Session) -> int:
     if not get_settings().resend_api_key:
         return 0
+    from app.models import Order
+    from app.models.production import DeliveryVersion
+    from app.services import final_copy
     from app.services.notify import render_email
 
     now = datetime.now(UTC)
@@ -30,12 +34,27 @@ def flush(db: Session) -> int:
     ).order_by(EmailOutbox.next_attempt_at).limit(50).with_for_update(skip_locked=True)).all()
     sent = 0
     for row in rows:
-        html, text = render_email(row.payload)
+        payload, version, more = row.payload, None, {}
+        if payload.get("delivery_id"):
+            # A final copy is read when it is sent, and only if the client may still open it.
+            version = db.get(DeliveryVersion, uuid.UUID(payload["delivery_id"]))
+            order = db.get(Order, version.order_id) if version else None
+            if order is None or final_copy.ready(db, order) is None:
+                db.delete(row)
+                continue
+            files = final_copy.email_files(db, version, order)
+            if files:
+                more = {"attachments": files}
+            else:
+                payload = {**payload, "body": "Your final copy is too large to attach. Open your account to download it."}
+        html, text = render_email(payload)
         result = send_email(to_email=row.payload["to"], subject=row.payload["title"],
-                            html=html, text=text, template=row.payload["kind"])
+                            html=html, text=text, template=row.payload["kind"], **more)
         row.attempts += 1
         if result["status"] == "sent":
             row.sent_at, row.last_error = now, None
+            if version:
+                version.emailed_at = now
             sent += 1
         else:
             # Store a generic status, never provider exceptions that may contain message content.

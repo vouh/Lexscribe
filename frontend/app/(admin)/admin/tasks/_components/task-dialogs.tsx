@@ -65,7 +65,7 @@ export function TaskDetailsDialog({ task, onClose, onActions }: { task: AdminTas
     ["Turnaround", words(order.delivery_tier)],
     ["Verbatim", order.verbatim_mode === "true" ? "True verbatim" : "Clean verbatim"],
     ["Timestamps", yesNo(order.timestamps_required)],
-    ["Redacted copy", yesNo(order.redacted_copy_required)],
+    ...(order.redacted_copy_required ? [["Redacted copy", "Required"] as [string, string]] : []),
     ["AI draft allowed", yesNo(order.ai_authorized)],
   ];
   return (

@@ -1,5 +1,13 @@
 # LexScribe Development and Operations
 
+## Dashboard navigation and account management
+
+**Admin → Workers** shows workers as rows; **Details** opens the existing qualification review form. **Admin → Clients** lists client accounts with search and status filters. **Admin → Settings → Roles** opens account creation and role assignment in a modal; the full Users & Roles page remains available. Admins can assign operational and admin roles. Only an existing super admin can grant the super admin role, and existing super admin accounts remain protected against edits here.
+
+Only the most specific matching sidebar link is highlighted. Assessment Scores must never highlight both itself and its parent Assessments link.
+
+Public-page banners must not show marketing headlines or explanatory descriptions. Keep their navigation and breadcrumbs compact; content belongs in the page body.
+
 ## Client order entry
 
 Clients create orders from **My Orders → New order**. The modal keeps the intake fields and includes recordings, source transcripts and optional reference uploads, followed by delivery settings and review. The recording count comes from selected files. Uploads start after the order is saved and use the existing private storage and scanning workflow; progress and results stay inside the modal. Retrying an upload uses the saved order and skips files already checked. Rejected files can be replaced inside the modal before retrying. Files and quote cards are omitted from the order details page; invoices remain in the separate Invoices page.
@@ -8,7 +16,9 @@ The separate New Order navigation item has been removed. Existing `/client/new-o
 
 ## Private support and notification forwarding
 
-Clients and workers use `/client/support` and `/worker/support`. Each account has one private, saved conversation with the admin team. Admins use `/admin/support` to search conversations, reply, or start a conversation with a specific active client or worker. The chat refreshes every five seconds while the page is visible and supports older message history, unread counts and safe retries after a failed send.
+Clients and workers use `/client/support` and `/worker/support`. Each account has a private conversation per dashboard audience, so even a super admin previewing the two dashboards gets separate client and worker chats. Member endpoints enforce both owner and audience. Admin replies use separate `/admin/support/{thread_id}` endpoints and explicitly record that they came from support, including when the admin is replying to their own preview account. Admins use `/admin/support` to search conversations, reply, or start a conversation with a specific active client or worker. The chat refreshes every five seconds while the page is visible and supports older message history, unread counts and safe retries after a failed send.
+
+Migration `0022` replaces the old per-account uniqueness with `(user_id, audience)` and records message direction independently of account identity. Existing client and worker history stays with its corresponding audience. Old admin preview history has no reliable audience marker, so it is retained as read-only admin history rather than copied into either member dashboard. The local database was backed up before applying this migration.
 
 Notifications are separate pages: `/client/notifications`, `/worker/notifications` and `/admin/notification-inbox`. The existing `/admin/notifications` page still manages notification templates.
 
@@ -26,6 +36,10 @@ Run the existing Celery worker and scheduler alongside the API. From `backend`, 
 ```
 
 The scheduler retries saved emails every minute; provider failures use increasing retry delays up to one hour. A stopped worker or unavailable broker leaves emails in the database for the next run. Email delivery is at least once, so an interrupted worker may retry an email already accepted by the provider. Normal automatic file deletion remains disabled.
+
+**Final copy by email and attachments.** On an order's Finished transcript card an admin can attach PDF, Word, Excel, JPG, PNG or text files (10 MB each, 20 MB in total). Files are virus-scanned, so `CLAMAV_HOST` must be set, and stored in the database beside the finished PDF and Word files. They can be removed until the transcript is pushed. When the client may open the transcript (pushed and fully paid), the PDF, Word file and attachments are emailed to the client's account address once; **Email again** resends. Copies over 25 MB are announced without files. Migration `0025` adds the table and the `emailed_at` time.
+
+**Segment-first order of work.** The editor shows six steps: mark segments, set speakers, add the words, check against audio, independent review, client documents. AI refuses to run until the worker has marked segments and chosen every speaker (`SEGMENTS_REQUIRED`, `SPEAKERS_REQUIRED`). Stretches of 10 seconds or more without a segment must be confirmed by the transcriber and again by the reviewer (`COVERAGE_UNCONFIRMED`).
 
 ## Client resource library
 
@@ -209,7 +223,7 @@ Official service behavior was checked against [Cloudflare R2 presigned URL docum
 
 Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `APP_BASE_URL` to the real frontend origin. Register the backend endpoint `/api/v1/payments/stripe/webhook` and subscribe to `checkout.session.completed` and `checkout.session.async_payment_succeeded`. Verify this exact route in the application's API docs if the reverse proxy adds a prefix. The endpoint verifies the raw request and signature. Never mark payment complete from a browser success URL.
 
-Use Stripe test mode for acceptance first. Standard orders capture in full. Bespoke orders capture a 50% deposit, then authorize the remaining amount using manual capture. The remaining balance captures only during approved delivery. Card authorizations can expire, so monitor authorization windows and use the order's renew-authorization action when required. An expired hold cannot be treated as guaranteed payment.
+Use Stripe test mode for acceptance first. Every order is paid in two ordinary card payments: 50% (rounded up) before work starts and the rest once the finished transcript is pushed to the client. The transcript opens after the second payment.
 
 For a pre-production unpaid re-quote, the admin action expires an open old checkout before replacing the price. A paid or processing transaction must be resolved through an agreed adjustment/refund with the payment provider. There is no automatic refund engine in this change.
 
@@ -241,7 +255,7 @@ Admin → Settings shows configuration presence without exposing secrets. Its gr
 Use synthetic records and two different worker accounts.
 
 1. Sign in as a client. Submit a Texas order, select service/type/privacy/output requirements and upload every declared recording. Verify actual scans and measured total duration. Confirm a wrong duration blocks checkout until a reviewed re-quote.
-2. Pay through Stripe test Checkout. Confirm the signed webhook updates the saved quote. Confirm a return URL alone does not authorize work. Exercise bespoke deposit, balance authorization and renewal separately.
+2. Pay through Stripe test Checkout. Confirm the signed webhook updates the saved quote. Confirm a return URL alone does not authorize work. Pay both halves: the first before work starts, the second after the transcript is pushed.
 3. Admin approves intake, confirms protected-name mapping and redaction policy when applicable, then publishes or assigns a paid task. Test an open claim staying in Waiting approval until accepted by the admin.
 4. A qualified worker accepts, sees all recordings and approved references, edits/aligns segments, tags selected sensitive spans and verifies against audio. Confirm unqualified or unrelated accounts cannot read the content.
 5. Submit to independent proofreading. The proofreader edits/verifies and records scored QA. Test a failed QA/rework round and confirm a worker cannot review their own transcription.

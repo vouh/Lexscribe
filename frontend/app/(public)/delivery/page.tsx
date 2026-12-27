@@ -8,7 +8,6 @@ export default function DeliveryPage() {
   return (
     <PublicPage
       eyebrow="Delivery"
-      title="Reviewed, unsigned transcript delivery"
       image="/landing/law-recreated.webp"
     >
       <div className="ls-grid2">

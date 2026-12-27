@@ -21,6 +21,7 @@ from app.schemas.public import (
     RegisterVerifyIn,
     RegisterVerifyOut,
     SessionOut,
+    UsernameCheckIn,
 )
 from app.security.auth import email_proof, local, otp
 from app.security.auth import recovery as password_recovery
@@ -94,6 +95,15 @@ def register_verify(body: RegisterVerifyIn) -> RegisterVerifyOut:
     return RegisterVerifyOut(email_proof=email_proof.issue(email))
 
 
+@router.post("/register/username")
+def register_username(body: UsernameCheckIn, db: DbSession) -> dict:
+    """Sign-up step 3: say straight away when a username is taken."""
+    email_proof.require(body.email_proof, body.email)
+    if users_repo.by_username(db, body.username):
+        raise Conflict("That username is already taken. Try another one.", code="USERNAME_TAKEN")
+    return {"ok": True}
+
+
 @router.post("/register", response_model=RegisterOut, status_code=201)
 def register(body: RegisterIn, db: DbSession) -> RegisterOut:
     """Self-registration (WAP-style): PENDING until an admin approves. No session cookie."""
@@ -106,7 +116,7 @@ def register(body: RegisterIn, db: DbSession) -> RegisterOut:
         role=body.role,
         email_proof=body.email_proof,
     )
-    notify.send(db, notify.admins(db), "account_pending", detail=user.role.value, href="/admin/users")
+    notify.send(db, notify.admins(db), "account_pending", detail=user.role.value, href="/admin/settings?tab=users")
     db.commit()
     return RegisterOut(
         ok=True,

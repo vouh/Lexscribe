@@ -215,7 +215,7 @@ export function UserManagement({ initialTab = "pending", compact = false }: { in
                 onClick={() => setTab(key)}
                 className={cn(
                   "rounded-pill px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.08em]",
-                  tab === key ? "bg-navy text-on-navy" : "bg-cream text-muted hover:text-navy",
+                  tab === key ? "bg-amber text-on-accent" : "bg-cream text-muted hover:text-navy",
                 )}
               >
                 {label}

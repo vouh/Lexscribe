@@ -137,6 +137,7 @@ def create_user(db: Session, actor: User, body: ManagedUserIn) -> ManagedUserCre
         must_change_password=must_change,
     )
     db.add(user)
+    users_repo.flush_account(db)
     if role in WORKER_ROLES:
         skills = _normalise_skills(body.skills) if body.skills else _default_skills(role)
         db.add(WorkerProfile(user_id=user.id, skills=skills, certifications=[]))

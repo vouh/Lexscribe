@@ -1,10 +1,12 @@
 """Connected client ordering and administrator production review."""
 
 import uuid
-from typing import Literal
+from pathlib import PurePath
+from typing import Annotated, Literal
+from urllib.parse import quote, unquote
 
 import stripe
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -16,6 +18,7 @@ from app.models import Order
 from app.models.enums import ClearanceLevel, TranscriptType, UserRole, VerificationStatus
 from app.models.production import DeliveryVersion, DeliveryVolume, Quote, RevisionRequest
 from app.payments.checkout import apply_paid_session, checkout
+from app.payments.terms import next_payment
 from app.schemas.production import (
     IntakeIn,
     QuoteDecision,
@@ -25,9 +28,18 @@ from app.schemas.production import (
     UploadIn,
 )
 from app.security.rbac import CurrentAdmin, CurrentUser, CurrentWorker, DbSession
-from app.services import delivery, intake, stages, uploads
+from app.services import delivery, final_copy, intake, stages, uploads
 
 router = APIRouter(tags=["production"])
+
+
+async def _small_body(request: Request) -> bytes:
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > final_copy.MAX_FILE:
+            raise DomainError("Each file must be 10 MB or smaller", code="FILE_TOO_LARGE")
+    return bytes(data)
 
 
 @router.post("/admin/assessments/from-rules", status_code=201)
@@ -401,9 +413,74 @@ def invoice(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
     return {
         "reference": order.reference,
         "client": user.full_name,
-        "quote": intake.quote_out(q),
+        "quote": intake.quote_out(q, next_payment(q, order, stages.current(db, order, q))),
         "receipt": q.payment_status == "paid",
     }
+
+
+def _open_version(db, user, order_id, version_id):
+    """A version this person may open: admins any, clients only what was pushed to them and is finalised."""
+    order = intake.owned_order(db, user, order_id)
+    version = db.get(DeliveryVersion, version_id)
+    if not version or version.order_id != order.id:
+        raise NotFound("Delivery not found")
+    if user.role == UserRole.CLIENT and version.pushed_at is None:
+        raise NotFound("Delivery not found")
+    if user.role == UserRole.CLIENT and not stages.client_can_open(db, order):
+        raise Conflict("You can download this once the order is finalised.", code="NOT_FINALISED")
+    return order, version
+
+
+@router.get("/client/orders/{order_id}/deliveries/{version_id}/attachments/{attachment_id}")
+def download_attachment(
+    order_id: uuid.UUID, version_id: uuid.UUID, attachment_id: uuid.UUID, user: CurrentUser, db: DbSession
+):
+    _, version = _open_version(db, user, order_id, version_id)
+    row = final_copy.find(db, version.id, attachment_id)
+    audit.record(
+        db, actor_id=user.id, action="delivery.downloaded", entity_type="delivery_version", entity_id=version.id,
+        meta={"attachment_id": str(row.id)},
+    )  # fmt: skip
+    db.commit()
+    return Response(
+        row.data,
+        media_type=final_copy.MIMES[PurePath(row.name).suffix.lower()],
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(row.name)}",
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.post("/admin/orders/{order_id}/deliveries/{version_id}/attachments", status_code=201)
+def attach_file(
+    order_id: uuid.UUID,
+    version_id: uuid.UUID,
+    admin: CurrentAdmin,
+    db: DbSession,
+    x_file_name: Annotated[str, Header(max_length=1000)],
+    data: Annotated[bytes, Depends(_small_body)],
+):
+    """The file is the request body; its name travels URL-encoded in a header."""
+    order = intake.owned_order(db, admin, order_id, lock=True)
+    final_copy.attach(db, admin, order, version_id, unquote(x_file_name), data)
+    return intake.deliveries_out(db, order)[0]
+
+
+@router.delete("/admin/orders/{order_id}/deliveries/{version_id}/attachments/{attachment_id}")
+def detach_file(
+    order_id: uuid.UUID, version_id: uuid.UUID, attachment_id: uuid.UUID, admin: CurrentAdmin, db: DbSession
+):
+    order = intake.owned_order(db, admin, order_id, lock=True)
+    final_copy.detach(db, admin, order, version_id, attachment_id)
+    return intake.deliveries_out(db, order)[0]
+
+
+@router.post("/admin/orders/{order_id}/email-final")
+def email_final_copy(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
+    final_copy.email_again(db, admin, intake.owned_order(db, admin, order_id, lock=True))
+    return {"queued": True}
 
 
 @router.get("/client/orders/{order_id}/deliveries/{version_id}/{format}")
@@ -417,14 +494,9 @@ def download(
     volume: int | None = None,
     view: bool = False,
 ):
-    order = intake.owned_order(db, user, order_id)
-    version = db.get(DeliveryVersion, version_id)
-    if not version or version.order_id != order.id or format not in {"pdf", "docx"}:
+    if format not in {"pdf", "docx"}:
         raise NotFound("Delivery not found")
-    if user.role == UserRole.CLIENT and version.pushed_at is None:
-        raise NotFound("Delivery not found")
-    if user.role == UserRole.CLIENT and not stages.client_can_open(db, order):
-        raise Conflict("You can download this once the order is finalised.", code="NOT_FINALISED")
+    order, version = _open_version(db, user, order_id, version_id)
     source = version
     if volume is not None:
         source = db.scalar(

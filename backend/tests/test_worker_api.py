@@ -111,7 +111,7 @@ def test_submit_requires_every_segment_checked(client, db):
     a = make_assignment(db, w, order, status=AssignmentStatus.IN_PROGRESS)
     make_segments(db, order, [("One.", 0.99), ("Two.", 0.5)])
     r = client.post(
-        f"/api/v1/worker/assignments/{a.id}/submit", json={"verification_declared": True}, headers=token_for(w)
+        f"/api/v1/worker/assignments/{a.id}/submit", json={"verification_declared": True, "gaps_confirmed": True}, headers=token_for(w)
     )
     assert r.status_code == 400
     assert r.json()["code"] == "UNVERIFIED_SEGMENTS"
@@ -128,7 +128,7 @@ def test_submit_harvests_tags_and_moves_to_qa(client, db):
         client.patch(f"/api/v1/worker/segments/{s.id}", json={"version": 1, "verified": True}, headers=token_for(w))
 
     r = client.post(
-        f"/api/v1/worker/assignments/{a.id}/submit", json={"verification_declared": True}, headers=token_for(w)
+        f"/api/v1/worker/assignments/{a.id}/submit", json={"verification_declared": True, "gaps_confirmed": True}, headers=token_for(w)
     )
     assert r.status_code == 200, r.text
     assert r.json()["sensitive_tag_count"] == 1
@@ -146,7 +146,7 @@ def test_clean_transcript_records_affirmative_empty_index(client, db):
     (seg,) = make_segments(db, order, [("Nothing sensitive.", 0.99)])
     client.patch(f"/api/v1/worker/segments/{seg.id}", json={"version": 1, "verified": True}, headers=token_for(w))
     r = client.post(
-        f"/api/v1/worker/assignments/{a.id}/submit", json={"verification_declared": True}, headers=token_for(w)
+        f"/api/v1/worker/assignments/{a.id}/submit", json={"verification_declared": True, "gaps_confirmed": True}, headers=token_for(w)
     )
     assert r.json()["sensitive_index_empty"] is True
     assert db.get(SensitiveIndex, order.id).is_empty is True
@@ -158,7 +158,7 @@ def _submitted_order(client, db):
     ta = make_assignment(db, transcriber, order, status=AssignmentStatus.IN_PROGRESS)
     (seg,) = make_segments(db, order, [("Text.", 0.99)])
     client.patch(f"/api/v1/worker/segments/{seg.id}", json={"version": 1, "verified": True}, headers=token_for(transcriber))
-    client.post(f"/api/v1/worker/assignments/{ta.id}/submit", json={"verification_declared": True}, headers=token_for(transcriber))
+    client.post(f"/api/v1/worker/assignments/{ta.id}/submit", json={"verification_declared": True, "gaps_confirmed": True}, headers=token_for(transcriber))
     return transcriber, order, ta
 
 
@@ -170,7 +170,7 @@ def test_proofreader_returns_work_for_rework(client, db):
     r = client.post(
         f"/api/v1/worker/assignments/{pa.id}/qa-review",
         json={"accuracy": 70, "formatting": 90, "verification": 80, "first_pass": 60,
-              "error_categories": {"omission": 2}, "critical_errors": 1, "approve": True},
+              "error_categories": {"omission": 2}, "critical_errors": 1, "approve": True, "gaps_confirmed": True},
         headers=token_for(reviewer),
     )
     assert r.status_code == 201, r.text

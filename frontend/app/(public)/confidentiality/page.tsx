@@ -18,7 +18,6 @@ export default function ConfidentialityPage() {
   return (
     <PublicPage
       eyebrow="Confidentiality"
-      title="Built for privileged legal evidence."
     >
       <div className="ls-grid3">
         {items.map(([title, body]) => (

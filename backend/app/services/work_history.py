@@ -27,13 +27,14 @@ def list_for_worker(db: Session, worker: User, *, limit: int = 50, offset: int =
 
 def list_for_admin(db: Session, *, limit: int = 100, offset: int = 0) -> list[dict]:
     rows = assignments_repo.history(db, limit=limit, offset=offset)
-    return [_row(a) for a in rows]
+    return [{**_row(a), "worker": a.worker.full_name if a.worker else None} for a in rows]
 
 
 def _row(a: Assignment) -> dict:
     order: Order | None = getattr(a, "order", None)
     return {
         "id": str(a.id),
+        "order_id": str(a.order_id),
         "order_reference": order.reference if order else None,
         "matter_name": order.matter_name if order else None,
         "role": a.role.value if a.role else None,

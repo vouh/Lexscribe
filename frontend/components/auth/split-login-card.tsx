@@ -212,17 +212,18 @@ export function SplitLoginCard({
       setRegStep(3);
     }, "That code didn't work. Please try again.");
 
-  // Step 3 → 4: details are checked locally; the backend re-validates on submit.
-  const confirmDetails = () => {
-    if (!fullName.trim()) return setSignInError("Enter your full name.");
-    if (!USERNAME_PATTERN.test(username.trim())) {
-      return setSignInError(
-        "Username must start with a letter (letters, numbers, . _ - only).",
-      );
-    }
-    setSignInError(null);
-    setRegStep(4);
-  };
+  // Step 3 → 4: the server says straight away if the username is taken, and checks again on submit.
+  const confirmDetails = () =>
+    runStep(async () => {
+      if (fullName.trim().length < 2) throw new Error("Enter your full name.");
+      if (!username.trim()) throw new Error("Choose a username.");
+      if (!USERNAME_PATTERN.test(username.trim()))
+        throw new Error(
+          "Username needs at least 2 characters and must start with a letter (letters, numbers, . _ - only).",
+        );
+      await publicApi.registerUsername(email.trim(), username.trim(), emailProof);
+      setRegStep(4);
+    }, "We could not check that username. Please try again.");
 
   // Step 4: create the account (pending admin approval).
   const createAccount = () =>
@@ -249,7 +250,7 @@ export function SplitLoginCard({
     if (!canSelfRegister) return;
     if (regStep === 1) void sendCode();
     else if (regStep === 2) void verifyCode();
-    else if (regStep === 3) confirmDetails();
+    else if (regStep === 3) void confirmDetails();
     else void createAccount();
   };
 
@@ -737,12 +738,14 @@ export function SplitLoginCard({
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
+                    required
+                    maxLength={64}
                     autoComplete="username"
                     placeholder="Kibiru"
                     className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
                   />
                   <p className="mt-1.5 text-[11px] text-muted">
-                    Shown in greetings, e.g. “Good morning Kibiru”.
+                    Required. No two people can have the same username.
                   </p>
                 </div>
                 <div>

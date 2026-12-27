@@ -31,8 +31,8 @@ export const stageInfo = (key: string) => STAGES.find((s) => s.key === key) ?? S
 export const PAYMENT_LABEL: Record<string, string> = {
   unpaid: "Unpaid",
   paid: "Paid",
-  deposit_paid: "Deposit paid",
-  secured: "Deposit paid, balance authorized",
+  deposit_paid: "50% paid",
+  secured: "50% paid, rest held on card",
   processing: "Processing",
 };
 

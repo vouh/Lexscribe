@@ -38,7 +38,7 @@ class Quote(IdMixin, TimestampMixin, Base):
     payment_status: Mapped[str] = mapped_column(String(30), default="unpaid")
     checkout_session_id: Mapped[str | None] = mapped_column(String(200), unique=True)
     payment_intent_id: Mapped[str | None] = mapped_column(String(200))
-    payment_plan: Mapped[str] = mapped_column(String(20), default="full")
+    payment_plan: Mapped[str] = mapped_column(String(20), default="split")  # full = older orders
     balance_session_id: Mapped[str | None] = mapped_column(String(200), unique=True)
     balance_payment_intent_id: Mapped[str | None] = mapped_column(String(200))
 
@@ -63,6 +63,19 @@ class DeliveryVersion(IdMixin, TimestampMixin, Base):
     redacted_docx: Mapped[bytes | None] = mapped_column(LargeBinary)
     pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # hidden from the client until set
     approved_by: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # last sent to the client
+
+
+class DeliveryAttachment(IdMixin, TimestampMixin, Base):
+    """A file an admin adds to the final copy, such as an exhibit."""
+
+    __tablename__ = "delivery_attachments"
+    delivery_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("delivery_versions.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    checksum: Mapped[str] = mapped_column(String(64))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    added_by: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
 
 
 class DeliveryVolume(IdMixin, TimestampMixin, Base):

@@ -146,6 +146,7 @@ def register(
         password_hash=hash_password(password),
     )
     db.add(user)
+    users_repo.flush_account(db)
     db.commit()
     db.refresh(user)
     return user

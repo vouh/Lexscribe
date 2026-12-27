@@ -100,6 +100,8 @@ class SubmitIn(BaseModel):
     verification_declared: bool
     # Final package toggle: include timestamps in formatted preview/export path.
     include_timestamps: bool = True
+    # The parts of the recording with no segment were played and hold nothing to transcribe.
+    gaps_confirmed: bool = False
 
 
 class SubmitOut(BaseModel):
@@ -269,6 +271,8 @@ class QaReviewIn(BaseModel):
     critical_errors: int = Field(default=0, ge=0)
     notes: str | None = Field(default=None, max_length=4000)
     approve: bool
+    # The parts of the recording with no segment were played and hold nothing to transcribe.
+    gaps_confirmed: bool = False
 
 
 # ---- Earnings ----

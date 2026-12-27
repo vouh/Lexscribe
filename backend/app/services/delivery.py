@@ -269,6 +269,11 @@ def freeze(db, admin, order):
 def request_revision(db, user, order, reason):
     if order.status not in {OrderStatus.DELIVERED, OrderStatus.SETTLEMENT_ELIGIBLE}:
         raise Conflict("Only delivered work can be revised")
+    from app.services import stages
+
+    # A revision keeps the transcript open for the client, so it must already be theirs to open.
+    if not stages.client_can_open(db, order):
+        raise Conflict("You can request a revision once the order is paid and finalised.", code="NOT_FINALISED")
     if db.scalar(
         select(RevisionRequest.id).where(
             RevisionRequest.order_id == order.id, RevisionRequest.status.in_(["requested", "approved"])

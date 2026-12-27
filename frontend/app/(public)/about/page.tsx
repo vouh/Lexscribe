@@ -13,7 +13,7 @@ const principles = [
 
 export default function AboutPage() {
   return (
-    <PublicPage eyebrow="About Us" title="Legal transcripts, prepared with care" image="/landing/team-recreated.webp">
+    <PublicPage eyebrow="About Us" image="/landing/team-recreated.webp">
       <div className="ls-grid2">
         {principles.map(([title, body]) => <section className="ls-panel" key={title}><h2>{title}</h2><p>{body}</p></section>)}
       </div>

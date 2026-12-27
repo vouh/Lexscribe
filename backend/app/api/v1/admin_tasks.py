@@ -57,7 +57,7 @@ class DraftIn(BaseModel):
     timestamp_mode: Literal["off", "periodic", "speaker_change"] = "speaker_change"
     timestamp_interval_seconds: int = Field(default=60, ge=1, le=3600)
     certification_required: bool = False
-    redacted_copy_required: bool = False
+    redacted_copy_required: Literal[False] = False  # no longer offered
     redaction_categories: list[str] | None = None
     redaction_policy_approved: bool = False
     ai_authorized: bool = False
@@ -85,10 +85,6 @@ class DraftIn(BaseModel):
             raise ValueError("Protected names and initials must be nonempty")
         if self.redaction_categories is not None and set(self.redaction_categories) - {t.value for t in SensitiveTagType}:
             raise ValueError("Unknown redaction category")
-        if self.redacted_copy_required and (
-            not self.redaction_policy_approved or self.redaction_categories is None
-        ):
-            raise ValueError("Approve the redaction categories before publishing")
         return self
 
 

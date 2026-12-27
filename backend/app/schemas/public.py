@@ -64,6 +64,13 @@ class RegisterVerifyOut(BaseModel):
     email_proof: str
 
 
+class UsernameCheckIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9._-]{1,63}$")
+    # Only someone who has verified an email may ask, so names cannot be harvested anonymously.
+    email_proof: str = Field(min_length=10)
+
+
 class RegisterOut(BaseModel):
     ok: bool = True
     status: str = "pending"

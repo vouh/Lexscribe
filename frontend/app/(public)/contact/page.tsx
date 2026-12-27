@@ -13,7 +13,6 @@ export default function ContactPage() {
   return (
     <PublicPage
       eyebrow="Contact Us"
-      title="Contact LexScribe Solutions"
       image="/landing/team-recreated.webp"
     >
       <div className="ls-contactGrid">

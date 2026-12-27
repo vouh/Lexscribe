@@ -16,7 +16,7 @@ from .redaction import RedactionRequest
 from .sensitive import SensitiveIndex, SensitiveTag
 from .transcription import GlossaryTerm, SegmentCorrection, Speaker, TranscriptionJob, TranscriptSegment
 from .settings import OperationalSetting
-from .production import OrderIntake, Quote, PaymentEvent, DeliveryVersion, DeliveryVolume, RevisionRequest, FormatReport
+from .production import OrderIntake, Quote, PaymentEvent, DeliveryAttachment, DeliveryVersion, DeliveryVolume, RevisionRequest, FormatReport
 
 __all__ = [
     "Assignment",

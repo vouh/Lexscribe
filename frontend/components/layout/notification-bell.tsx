@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Bell } from "lucide-react";
+import { NotificationDialog, type NotificationItem } from "@/components/support/notification-dialog";
 import { accountApi, type NotificationFeed } from "@/lib/api/operations";
 import { dateTime } from "@/lib/order-labels";
 import { cn } from "@/lib/utils";
@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 const POLL_MS = 60_000;
 
 export function NotificationBell() {
-  const router = useRouter();
+  const [selected, setSelected] = useState<NotificationItem | null>(null);
   const [feed, setFeed] = useState<NotificationFeed | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -35,10 +35,10 @@ export function NotificationBell() {
   }, [open]);
 
   const unread = feed?.unread ?? 0;
-  async function openItem(item: NotificationFeed["items"][number]) {
+  async function openItem(item: NotificationItem) {
     setOpen(false);
+    setSelected(item);
     if (!item.read) await accountApi.read(item.id).catch(() => {});
-    if (item.href) router.push(item.href);
     void load();
   }
 
@@ -84,6 +84,7 @@ export function NotificationBell() {
           )}
         </div>
       )}
+      {selected && <NotificationDialog item={selected} onClose={() => setSelected(null)} />}
     </div>
   );
 }

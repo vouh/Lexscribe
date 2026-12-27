@@ -25,6 +25,8 @@ import { API_URL, api } from "@/lib/api/client";
 import { MediaPlayer, type PlayerHandle } from "./media-player";
 import { QaReviewPanel } from "@/features/qa/qa-review-panel";
 import { SegmentEditor, type SaveState } from "./segment-editor";
+import { CoverageGaps } from "./coverage-gaps";
+import { WorkflowSteps, aiBlockedBy } from "./workflow-steps";
 import { findSensitiveTags, wrapSensitiveSelection, type SensitiveCode } from "./sensitive-tags";
 import { formatMs } from "./time";
 
@@ -105,6 +107,8 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
   const [saveStates, setSaveStates] = useState<Record<string, SaveState>>({});
   const [tagType, setTagType] = useState<SensitiveCode>("OTHER");
   const [declared, setDeclared] = useState(false);
+  const [gaps, setGaps] = useState(0);
+  const [gapsConfirmed, setGapsConfirmed] = useState(false);
   const [includeTimestamps, setIncludeTimestamps] = useState(order.timestamp_mode ? order.timestamp_mode !== "off" : order.timestamps_required);
   const [completeOpen, setCompleteOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -200,6 +204,7 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
   const saving = states.includes("saving");
   const saveProblem = states.some((s) => s === "error" || s === "conflict");
   const unchecked = segments.filter((s) => s.review_status === "pending").length;
+  const coverageKey = segments.map((s) => `${s.start_ms}-${s.end_ms}`).join();
   const lowPending = segments.filter(
     (s) => s.confidence !== null && s.confidence < ws.confidence_threshold && s.review_status === "pending",
   ).length;
@@ -273,6 +278,7 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
 
   function openCompleteModal() {
     setDeclared(false);
+    setGapsConfirmed(false);
     setMessage(null);
     setCompleteOpen(true);
   }
@@ -298,10 +304,10 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
     try {
       const lint = await workerApi.formatLint(assignment.id);
       if (!lint.ok) {
-        const first = lint.issues[0]?.message || "Format validation failed";
+        const first = lint.issues.find((issue) => issue.blocking)?.message || "Format validation failed";
         throw new Error(first);
       }
-      const res = await workerApi.submit(assignment.id, declared, includeTimestamps);
+      const res = await workerApi.submit(assignment.id, declared, includeTimestamps, gapsConfirmed);
       setCompleteOpen(false);
       setWs({ ...ws, assignment: res.assignment, editable: false, segments, speakers });
       notifyAssignmentsChanged();
@@ -371,7 +377,7 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
   }
 
   const canMarkComplete = editable && !isProofreader && segments.length > 0;
-  const canSubmit = declared && unchecked === 0 && !saving && !saveProblem && !submitting;
+  const canSubmit = declared && (gaps === 0 || gapsConfirmed) && unchecked === 0 && !saving && !saveProblem && !submitting;
 
   return (
     <div className="w-full space-y-4">
@@ -385,6 +391,8 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
           {saveProblem ? "Not saved" : "Saving…"}
         </p>
       )}
+
+      {editable && <WorkflowSteps segments={segments} reviewing={isProofreader} />}
 
       <EditorToolsPanel
         open={toolsOpen}
@@ -418,6 +426,7 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
             aiRunsUsed={ws.ai_runs_used ?? 0}
             maxAiRuns={ws.max_ai_runs ?? 3}
             aiAuthorized={order.ai_authorized}
+            blocked={aiBlockedBy(segments)}
             onDraftReady={async () => {
               const fresh = await workerApi.workspace(assignment.id);
               setWs(fresh);
@@ -472,11 +481,11 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
               <div className="p-6">
                 <EmptyState
                   icon={PenLine}
-                  title={order.ai_authorized ? "No draft yet" : "No segments yet"}
+                  title="No segments yet"
                   description={
                     order.ai_authorized
-                      ? "Open Transcription engine to run AI, or add a segment manually."
-                      : "Add a segment and type from the audio."
+                      ? "Play the recording and press Add segment at each speaker change. Set the speakers, then run AI to fill in the words."
+                      : "Play the recording and press Add segment at each speaker change. Set the speakers, then type the words."
                   }
                 />
               </div>
@@ -514,6 +523,8 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
           <aside className="space-y-3 xl:sticky xl:top-4 xl:self-start">
             <QaReviewPanel
               assignmentId={assignment.id}
+              version={coverageKey}
+              onListen={seek}
               onDone={(r) => {
                 if (r.outcome === "pass") {
                   setWs({
@@ -552,6 +563,8 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
           setDeclared={setDeclared}
           includeTimestamps={includeTimestamps}
           setIncludeTimestamps={setIncludeTimestamps}
+          coverage={<CoverageGaps assignmentId={assignment.id} version={coverageKey} confirmed={gapsConfirmed} onConfirm={setGapsConfirmed}
+            onFound={setGaps} onListen={(ms) => { closeCompleteModal(); seek(ms); }} />}
           canSubmit={canSubmit}
           submitting={submitting}
           onClose={closeCompleteModal}
@@ -614,6 +627,7 @@ function CompleteReviewModal({
   setDeclared,
   includeTimestamps,
   setIncludeTimestamps,
+  coverage,
   canSubmit,
   submitting,
   onClose,
@@ -632,6 +646,7 @@ function CompleteReviewModal({
   setDeclared: (value: boolean) => void;
   includeTimestamps: boolean;
   setIncludeTimestamps: (value: boolean) => void;
+  coverage: React.ReactNode;
   canSubmit: boolean;
   submitting: boolean;
   onClose: () => void;
@@ -788,7 +803,7 @@ function CompleteReviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100] grid place-items-center bg-navy/70 p-3"
+      className="fixed inset-0 z-[100] grid place-items-center bg-black/60 p-3"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -797,7 +812,7 @@ function CompleteReviewModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="mark-complete-title"
-        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-card border border-line bg-white shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-card border border-line bg-surface shadow-2xl"
       >
         <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
           <h2 id="mark-complete-title" className="font-display text-lg font-semibold text-navy">
@@ -816,7 +831,7 @@ function CompleteReviewModal({
                 type="button"
                 onClick={() => setView(id)}
                 className={`rounded-btn px-3 py-1.5 text-xs font-semibold ${
-                  view === id ? "bg-navy text-white" : "text-navy hover:bg-cream"
+                  view === id ? "bg-navy text-surface" : "text-navy hover:bg-cream"
                 }`}
               >
                 {label}
@@ -837,7 +852,7 @@ function CompleteReviewModal({
           {segments.length === 0 ? (
             <p className="text-sm text-muted">No segments to submit.</p>
           ) : view === "edit" ? (
-            <div className="divide-y divide-line overflow-hidden rounded-btn border border-line bg-white">
+            <div className="divide-y divide-line overflow-hidden rounded-btn border border-line bg-surface">
               {segments.map((segment) => {
                 const speaker = segment.speaker_id ? speakerById.get(segment.speaker_id) : null;
                 const speakerName =
@@ -876,7 +891,7 @@ function CompleteReviewModal({
                       disabled={submitting || reviewBusy}
                       onChange={(e) => scheduleSave(segment.id, e.target.value)}
                       rows={Math.max(2, Math.ceil((draftTexts[segment.id] ?? segment.text).length / 90))}
-                      className="w-full resize-y rounded-btn border border-line bg-white px-2.5 py-1.5 text-sm leading-relaxed text-navy outline-none focus:border-amber"
+                      className="w-full resize-y rounded-btn border border-line bg-surface px-2.5 py-1.5 text-sm leading-relaxed text-navy outline-none focus:border-amber"
                       aria-label={`Review text for ${speakerName} at ${formatMs(segment.start_ms)}`}
                     />
                   </div>
@@ -922,7 +937,7 @@ function CompleteReviewModal({
                   }
                 />
               ) : (
-                <p className="rounded-btn border border-line bg-white px-3 py-6 text-center text-sm text-muted">
+                <p className="rounded-btn border border-line bg-surface px-3 py-6 text-center text-sm text-muted">
                   {previewBusy ? "Building preview…" : "No preview yet."}
                 </p>
               )}
@@ -930,7 +945,8 @@ function CompleteReviewModal({
           )}
         </div>
 
-        <div className="space-y-2 border-t border-line bg-white px-4 py-3">
+        <div className="space-y-2 border-t border-line bg-surface px-4 py-3">
+          {coverage}
           {reviewError && <p role="alert" className="text-xs text-error">{reviewError}</p>}
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <span className="text-xs font-medium text-navy">
@@ -1077,7 +1093,7 @@ function EditorToolsPanel({
 
       {open && (
         <div
-          className="fixed inset-0 z-[100] grid place-items-center bg-navy/55 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[100] grid place-items-center bg-black/60 p-4 backdrop-blur-sm"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setOpen(false);
           }}
@@ -1365,6 +1381,7 @@ function RedactionPanel({ assignmentId, onError }: { assignmentId: string; onErr
 function TranscriptionEngine({
   assignmentId,
   aiAuthorized,
+  blocked,
   aiRunsUsed,
   maxAiRuns,
   onDraftReady,
@@ -1372,6 +1389,8 @@ function TranscriptionEngine({
 }: {
   assignmentId: string;
   aiAuthorized: boolean;
+  /** Why AI can't run yet, or null. */
+  blocked: string | null;
   aiRunsUsed: number;
   maxAiRuns: number;
   onDraftReady: () => Promise<void>;
@@ -1472,13 +1491,14 @@ function TranscriptionEngine({
         </select>
       </label>
       <div className="flex flex-col items-stretch gap-1">
-        <Button onClick={() => void runAi()} disabled={busy || !selectedModel || aiRunsUsed >= maxAiRuns}>
+        <Button onClick={() => void runAi()} disabled={busy || !!blocked || !selectedModel || aiRunsUsed >= maxAiRuns}>
           {busy ? "Transcribing…" : "Run AI"}
         </Button>
         <span className="text-[11px] text-muted">
           AI runs {aiRunsUsed}/{maxAiRuns}
         </span>
       </div>
+      {blocked && <p className="w-full text-xs text-muted">{blocked}</p>}
     </div>
   );
 }

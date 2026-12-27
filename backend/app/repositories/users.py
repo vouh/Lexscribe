@@ -3,8 +3,10 @@
 from collections.abc import Sequence
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.errors import Conflict
 from app.models import User, WorkerProfile
 from app.models.enums import WORKER_ROLES, UserStatus, VerificationStatus
 
@@ -18,7 +20,21 @@ def by_email(db: Session, email: str) -> User | None:
 
 
 def by_username(db: Session, username: str) -> User | None:
-    return db.scalar(select(User).where(User.username == username.strip()))
+    """Capitals are ignored: Kibiru and kibiru are the same username."""
+    return db.scalar(select(User).where(func.lower(User.username) == username.strip().lower()))
+
+
+def flush_account(db: Session) -> None:
+    """Write a new or renamed account. The database has the last word when two people pick a name at once."""
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        name = "username" in str(exc.orig).lower()
+        raise Conflict(
+            "That username is already taken" if name else "An account with that email already exists",
+            code="USERNAME_TAKEN" if name else "EMAIL_TAKEN",
+        ) from exc
 
 
 def active_workers(db: Session) -> Sequence[User]:

@@ -6,29 +6,23 @@ import { Badge, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { useResource } from "@/lib/api/use-resource";
 import { workerApi } from "@/lib/api/worker";
-import { caseTypeLabel, dateFmt, statusMeta, SUBMITTED_RECENT_DAYS, transcriptTypeLabel } from "@/lib/worker-labels";
+import { caseTypeLabel, dateFmt, statusMeta, transcriptTypeLabel } from "@/lib/worker-labels";
 import type { Assignment } from "@/lib/api/worker-types";
 
 const PROOFREAD_ACTIVE = new Set(["offered", "waiting_approval", "in_progress", "returned"]);
-
-function isRecentSubmission(assignment: Assignment, cutoffMs: number) {
-  if (!assignment.submitted_at) return false;
-  return new Date(assignment.submitted_at).getTime() >= cutoffMs;
-}
 
 export function SubmittedView() {
   const { data, error, loading, reload } = useResource(() => workerApi.assignments());
   if (loading && !data) return <LoadingCard rows={4} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
 
-  const cutoffMs = Date.now() - SUBMITTED_RECENT_DAYS * 24 * 60 * 60 * 1000;
   const byId = new Map<string, Assignment>();
 
   for (const assignment of data) {
-    const recentMine = isRecentSubmission(assignment, cutoffMs);
+    const submitted = Boolean(assignment.submitted_at) || assignment.status === "completed";
     const proofreadQueue =
       assignment.role === "proofreader" && PROOFREAD_ACTIVE.has(assignment.status);
-    if (recentMine || proofreadQueue) byId.set(assignment.id, assignment);
+    if (submitted || proofreadQueue) byId.set(assignment.id, assignment);
   }
 
   const rows = [...byId.values()].sort((a, b) => {
@@ -43,8 +37,8 @@ export function SubmittedView() {
         <Card>
           <EmptyState
             icon={CircleCheck}
-            title="No recent submissions"
-            description={`Proofreading work and submissions from the last ${SUBMITTED_RECENT_DAYS} days appear here. Older items move to Work History.`}
+            title="No submitted tasks yet"
+            description="Every task you submit stays listed here."
           />
         </Card>
       ) : (

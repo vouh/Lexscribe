@@ -12,7 +12,6 @@ export default function EstimatorPage() {
   return (
     <PublicPage
       eyebrow="Estimate Cost"
-      title="Estimate your transcript cost"
     >
       <Suspense fallback={<div className="ls-panel">Loading estimator…</div>}>
         <EstimatorFromQuery />

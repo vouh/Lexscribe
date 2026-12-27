@@ -63,7 +63,7 @@ export function ReviewsView() {
         <Button variant="secondary" onClick={() => setHelp(true)}><CircleHelp className="size-4" aria-hidden />How reviews work</Button>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_2fr]">
+      <div className="grid gap-6 *:flex *:min-w-0 *:flex-col lg:auto-rows-fr lg:grid-cols-2">
         <Card>
           <CardTitle>Quality score</CardTitle>
           <p className="text-5xl font-bold text-navy">{quality.index ?? "—"}{quality.index !== null && <span className="text-lg font-semibold text-muted"> / 100</span>}</p>
@@ -75,9 +75,6 @@ export function ReviewsView() {
           <CardTitle>Score over time</CardTitle>
           {trend.length ? <ScoreTrend points={trend} /> : <NoData>Your scores will be plotted here.</NoData>}
         </Card>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardTitle>Average by skill</CardTitle>
           {averages.length ? <Bars items={averages} max={100} /> : <NoData>Shows which skills are strongest.</NoData>}
@@ -111,7 +108,7 @@ export function ReviewsView() {
 }
 
 function NoData({ children }: { children: ReactNode }) {
-  return <p className="grid min-h-32 place-items-center rounded-btn bg-skeleton px-4 text-center text-sm text-muted">{children}</p>;
+  return <p className="grid min-h-32 flex-1 place-items-center rounded-btn bg-skeleton px-4 text-center text-sm text-muted">{children}</p>;
 }
 
 function ScoringHelp({ onClose }: { onClose: () => void }) {
