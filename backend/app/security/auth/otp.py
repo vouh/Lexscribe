@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 OTP_TTL = 600
 RESEND_LIMIT = 5
 RESEND_WINDOW = 3600
+MAX_ATTEMPTS = 5
 
 
 class _MemoryStore:
@@ -102,6 +103,7 @@ def issue_otp(*, email: str, scope: str, display_name: str = "", purpose: str = 
 
     code = f"{secrets.randbelow(1_000_000):06d}"
     store.setex(f"ls:otp:{scope}:{email.lower()}", OTP_TTL, _code_hash(code))
+    store.delete(f"ls:otp-tries:{scope}:{email.lower()}")
     store.incr_with_ttl(resend_key, RESEND_WINDOW)
     remaining = max(0, RESEND_LIMIT - used - 1)
 
@@ -124,7 +126,15 @@ def verify_otp(*, email: str, scope: str, code: str) -> bool:
     store = _store()
     key = f"ls:otp:{scope}:{email.lower()}"
     expected = store.get(key)
-    if not expected or not secrets.compare_digest(expected, _code_hash(code.strip())):
+    if not expected:
+        return False
+    if not secrets.compare_digest(expected, _code_hash(code.strip())):
+        # Six digits are guessable: a code dies after a few wrong tries.
+        tries = f"ls:otp-tries:{scope}:{email.lower()}"
+        store.incr_with_ttl(tries, OTP_TTL)
+        if int(store.get(tries) or 0) >= MAX_ATTEMPTS:
+            store.delete(key)
         return False
     store.delete(key)
+    store.delete(f"ls:otp-resend:{scope}:{email.lower()}")
     return True

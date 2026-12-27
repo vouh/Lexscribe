@@ -8,17 +8,18 @@ import { PublicIcon } from "./icons";
 import Image from "next/image";
 import { Menu, Scale, X } from "lucide-react";
 import { SplitLoginCard } from "@/components/auth/split-login-card";
-import { signInError } from "@/components/auth/role-gate";
+import { SignInFailure, signInError } from "@/components/auth/role-gate";
 import { publicApi } from "@/lib/api/public";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { SpectreCredit } from "./spectre-credit";
 
 const nav = [
   { label: "Home", href: "/" },
+  { label: "Services", href: "/services" },
   { label: "Formats", href: "/formats" },
   { label: "How It Works", href: "/how-it-works" },
   { label: "Confidentiality", href: "/confidentiality" },
-  { label: "Estimate Cost", href: "/estimator" },
+  { label: "Pricing", href: "/pricing" },
   { label: "Contact Us", href: "/contact" },
 ];
 
@@ -38,12 +39,15 @@ const footerColumns = [
       { label: "How It Works", href: "/how-it-works" },
       { label: "Transcript Review", href: "/how-it-works/human-verification" },
       { label: "Redaction & QA", href: "/redaction" },
-      { label: "Certified Delivery", href: "/delivery" },
+      { label: "Transcript Delivery", href: "/delivery" },
     ],
   },
   {
     title: "Get Started",
     links: [
+      { label: "About Us", href: "/about" },
+      { label: "Services", href: "/services" },
+      { label: "Pricing", href: "/pricing" },
       { label: "Estimate Cost", href: "/estimator" },
       { label: "Confidentiality", href: "/confidentiality" },
       { label: "Contact Us", href: "/contact" },
@@ -141,15 +145,14 @@ export function PublicShell({ children }: { children: ReactNode }) {
           <SplitLoginCard
             variant="stacked"
             panelLabel="CLIENT PORTAL"
-            showGoogle
             allowSelfRegister
             onClose={() => setLoginOpen(false)}
-            onSignIn={async (email, password) => {
+            onSignIn={async (email, password, code) => {
               try {
-                const session = await publicApi.login(email, password);
+                const session = await publicApi.login(email, password, code);
                 landingHome.current = session.must_change_password ? "/change-password" : session.home;
               } catch (err) {
-                throw new Error(signInError(err));
+                throw new SignInFailure(err);
               }
             }}
             onRegister={async (fields) => {

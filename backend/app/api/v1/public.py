@@ -27,6 +27,7 @@ from app.security.auth import recovery as password_recovery
 from app.security.auth.passwords import hash_password, verify_password
 from app.security.rbac import CurrentUser, DbSession
 from app.security.rbac.roles import PERMISSIONS, home_for
+from app.services import notify
 from app.services.commercial_settings import public_pricing
 
 router = APIRouter(prefix="/public", tags=["public"])
@@ -67,7 +68,7 @@ def _set_session_cookie(response: Response, token: str, max_age: int) -> None:
 @router.post("/login", response_model=SessionOut)
 def login(body: LoginIn, response: Response, db: DbSession) -> SessionOut:
     """Development sign-in: sets the httpOnly session cookie the API reads on every request."""
-    user, token, max_age = local.sign_in(db, body.email, body.password)
+    user, token, max_age = local.sign_in(db, body.email, body.password, body.code)
     _set_session_cookie(response, token, max_age)
     return _session(user)
 
@@ -105,6 +106,8 @@ def register(body: RegisterIn, db: DbSession) -> RegisterOut:
         role=body.role,
         email_proof=body.email_proof,
     )
+    notify.send(db, notify.admins(db), "account_pending", detail=user.role.value, href="/admin/users")
+    db.commit()
     return RegisterOut(
         ok=True,
         status=user.status.value,
@@ -159,8 +162,15 @@ def change_password(body: ChangePasswordIn, user: CurrentUser, db: DbSession) ->
     return {"ok": True}
 
 
+def _reject_reserved_scope(scope: str) -> None:
+    """Sign-in and sign-up codes belong to their own flows; strangers must not request or burn them here."""
+    if scope in {local.MFA_SCOPE, "register"}:
+        raise DomainError("Unsupported code purpose", code="INVALID_SCOPE")
+
+
 @router.post("/otp/challenge")
 def otp_challenge(body: OtpChallengeIn, db: DbSession) -> dict:
+    _reject_reserved_scope(body.scope)
     user = users_repo.by_email(db, body.email)
     name = user.full_name if user else ""
     # Always attempt send for registered emails; generic response otherwise.
@@ -176,5 +186,6 @@ def otp_challenge(body: OtpChallengeIn, db: DbSession) -> dict:
 
 @router.post("/otp/verify")
 def otp_verify(body: OtpVerifyIn) -> dict:
+    _reject_reserved_scope(body.scope)
     ok = otp.verify_otp(email=body.email.strip().lower(), scope=body.scope, code=body.code)
     return {"ok": ok}

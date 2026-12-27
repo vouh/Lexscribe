@@ -1,0 +1,89 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Bell } from "lucide-react";
+import { accountApi, type NotificationFeed } from "@/lib/api/operations";
+import { dateTime } from "@/lib/order-labels";
+import { cn } from "@/lib/utils";
+
+const POLL_MS = 60_000;
+
+export function NotificationBell() {
+  const router = useRouter();
+  const [feed, setFeed] = useState<NotificationFeed | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  const load = () => accountApi.notifications().then((f) => { setFeed(f); setFailed(false); }, () => setFailed(true));
+
+  useEffect(() => {
+    void load();
+    const id = setInterval(() => { if (document.visibilityState === "visible") void load(); }, POLL_MS);
+    return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
+  }, [open]);
+
+  const unread = feed?.unread ?? 0;
+  async function openItem(item: NotificationFeed["items"][number]) {
+    setOpen(false);
+    if (!item.read) await accountApi.read(item.id).catch(() => {});
+    if (item.href) router.push(item.href);
+    void load();
+  }
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
+        aria-expanded={open}
+        onClick={() => { setOpen((o) => !o); if (!open) void load(); }}
+        className="relative grid size-10 shrink-0 place-items-center rounded-pill border border-line/60 bg-surface text-navy shadow-sm transition-colors hover:bg-cream"
+      >
+        <Bell className="size-4" />
+        {unread > 0 && (
+          <span className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-pill bg-terracotta px-1 text-[10px] font-bold text-white">
+            {unread > 9 ? "9+" : unread}
+          </span>
+        )}
+      </button>
+      {open && (
+        <div className="fixed inset-x-4 top-20 z-30 rounded-card border border-line bg-surface shadow-pop sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-96">
+          <div className="flex items-center justify-between border-b border-line-neutral px-4 py-3">
+            <h2 className="text-sm font-semibold text-navy">Notifications</h2>
+            {unread > 0 && (
+              <button type="button" className="text-xs font-semibold text-violet" onClick={() => void accountApi.readAll().then(load, () => setFailed(true))}>
+                Mark all as read
+              </button>
+            )}
+          </div>
+          <ul className="max-h-96 overflow-y-auto">
+            {feed?.items.map((item) => (
+              <li key={item.id} className="border-b border-line-neutral last:border-0">
+                <button type="button" onClick={() => void openItem(item)} className={cn("block w-full px-4 py-3 text-left hover:bg-cream", !item.read && "bg-info-tint")}>
+                  <span className={cn("block text-sm text-navy", !item.read && "font-semibold")}>{item.title}</span>
+                  <span className="block text-xs text-muted">{item.body}</span>
+                  <span className="mt-1 block text-[11px] text-muted">{dateTime(item.created_at)}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {!feed?.items.length && (
+            <p className="px-4 py-8 text-center text-sm text-muted">{failed ? "Couldn't load notifications." : feed ? "You're all caught up." : "Loading…"}</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

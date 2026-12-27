@@ -1,41 +1,87 @@
 "use client";
 
-import {useState} from "react";
-import {api} from "@/lib/api/client";
-import {useResource} from "@/lib/api/use-resource";
-import {errorMessage} from "@/lib/api/worker";
-import {Card,Button} from "@/components/ui/primitives";
-import {ErrorCard,LoadingCard} from "@/components/ui/states";
-type Worker={id:string;name:string;role:string;verification_status:string;clearance_level:string;
-  jurisdictions:string[];transcript_types:string[];nda_signed:boolean;onboarding_passed:boolean};
-export default function WorkersPage(){
-  const {data,error,loading,reload}=useResource(()=>api<Worker[]>("/admin/workers"));
-  const [message,setMessage]=useState("");
-  if(loading&&!data)return <LoadingCard rows={4}/>;
-  if(error)return <ErrorCard error={error} onRetry={reload}/>;
-  return <div className="space-y-4"><h1 className="font-display text-2xl text-navy">Worker qualifications</h1>
-    {message&&<p role="status" className="text-sm text-navy">{message}</p>}
-    {data?.map(worker=><Card key={worker.id}>
-      <h2 className="font-semibold text-navy">{worker.name}</h2>
-      <p className="my-2 text-sm text-muted">{worker.role} · NDA {worker.nda_signed?"signed":"required"} · Onboarding {worker.onboarding_passed?"passed":"required"}</p>
-      <form className="flex flex-wrap items-center gap-3 text-sm text-navy" onSubmit={e=>{
-        e.preventDefault();const form=new FormData(e.currentTarget);
-        void api(`/admin/workers/${worker.id}/qualification`,{method:"PUT",body:JSON.stringify({
-          verification_status:form.get("verification_status"),clearance_level:form.get("clearance_level"),
-          jurisdictions:form.get("texas")?["Texas"]:[],transcript_types:form.getAll("transcript_types"),review_notes:form.get("notes")
-        })}).then(()=>{reload();setMessage("Qualification review saved.");}).catch(e=>setMessage(errorMessage(e)));
-      }}>
-        <select name="verification_status" defaultValue={worker.verification_status} aria-label="Verification status" className="rounded-btn border border-line bg-surface p-2">
-          <option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option>
-        </select>
-        <select name="clearance_level" defaultValue={worker.clearance_level} aria-label="Clearance" className="rounded-btn border border-line bg-surface p-2">
-          <option value="standard">Standard</option><option value="confidential">Confidential</option><option value="restricted">Restricted</option>
-        </select>
-        <label><input name="texas" type="checkbox" defaultChecked={worker.jurisdictions.includes("Texas")}/> Texas</label>
-        {["texas_ufm","federal","plain_verbatim"].map(t=><label key={t}><input name="transcript_types" type="checkbox" value={t} defaultChecked={worker.transcript_types.includes(t)}/> {t.replaceAll("_"," ")}</label>)}
-        <input name="notes" minLength={5} required placeholder="Review evidence / notes" aria-label="Review evidence" className="rounded-btn border border-line bg-surface p-2"/>
-        <Button>Save qualification</Button>
+import { useState, type FormEvent } from "react";
+import { Users } from "lucide-react";
+import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
+import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
+import { inputClass } from "@/components/ui/data-table";
+import { api } from "@/lib/api/client";
+import { useResource } from "@/lib/api/use-resource";
+import { errorMessage } from "@/lib/api/worker";
+import { FORMAT_LABEL, words } from "@/lib/order-labels";
+
+type Worker = {
+  id: string; name: string; email: string; role: string; verification_status: string; clearance_level: string; jurisdictions: string[];
+  transcript_types: string[]; nda_signed: boolean; onboarding_passed: boolean; csr_number: string | null; csr_eligible: boolean;
+};
+
+export default function WorkersPage() {
+  const { data, error, loading, reload } = useResource(() => api<Worker[]>("/admin/workers"));
+  const [query, setQuery] = useState("");
+  if (loading && !data) return <LoadingCard rows={6} />;
+  if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
+  const workers = data.filter((w) => `${w.name} ${w.email}`.toLowerCase().includes(query.trim().toLowerCase()));
+  return (
+    <div className="space-y-4">
+      <label className="block max-w-md text-sm text-navy">Search workers<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} className={inputClass} /></label>
+      {workers.length === 0 && <Card><EmptyState icon={Users} title="No workers found" description="Workers appear after their account is created or approved." /></Card>}
+      {workers.map((w) => <WorkerCard key={w.id} worker={w} onSaved={reload} />)}
+    </div>
+  );
+}
+
+function WorkerCard({ worker, onSaved }: { worker: Worker; onSaved: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const element = e.currentTarget;
+    const form = new FormData(element);
+    setBusy(true); setSaved(false); setFailure(null);
+    try {
+      await api(`/admin/workers/${worker.id}/qualification`, {
+        method: "PUT",
+        body: JSON.stringify({
+          verification_status: form.get("verification_status"), clearance_level: form.get("clearance_level"),
+          jurisdictions: form.get("texas") ? ["Texas"] : [], transcript_types: form.getAll("transcript_types"),
+          csr_eligible: form.get("csr_eligible") === "on", review_notes: form.get("notes"),
+        }),
+      });
+      (element.elements.namedItem("notes") as HTMLInputElement).value = "";
+      setSaved(true);
+      onSaved();
+    } catch (err) { setFailure(errorMessage(err)); } finally { setBusy(false); }
+  }
+
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="mr-2 font-semibold text-navy">{worker.name}<span className="block text-xs font-normal text-muted">{words(worker.role)} · {worker.email}</span></h2>
+        <Badge tone={worker.nda_signed ? "success" : "warning"}>{worker.nda_signed ? "NDA signed" : "NDA required"}</Badge>
+        <Badge tone={worker.onboarding_passed ? "success" : "warning"}>{worker.onboarding_passed ? "Onboarding passed" : "Onboarding required"}</Badge>
+        {worker.csr_number && <Badge tone={worker.csr_eligible ? "success" : "neutral"}>CSR {worker.csr_number} {worker.csr_eligible ? "verified" : "not verified"}</Badge>}
+      </div>
+      <form onSubmit={save} className="mt-4 grid gap-4 text-sm text-navy md:grid-cols-2 xl:grid-cols-4">
+        <label>Verification
+          <select name="verification_status" defaultValue={worker.verification_status} className={inputClass}><option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option></select>
+        </label>
+        <label>Clearance
+          <select name="clearance_level" defaultValue={worker.clearance_level} className={inputClass}><option value="standard">Standard</option><option value="confidential">Confidential</option><option value="restricted">Restricted</option></select>
+        </label>
+        <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 xl:col-span-2">
+          <legend className="mb-1">Approved for</legend>
+          <label className="flex items-center gap-2"><input name="texas" type="checkbox" defaultChecked={worker.jurisdictions.includes("Texas")} />Texas</label>
+          {Object.entries(FORMAT_LABEL).map(([value, label]) => (
+            <label key={value} className="flex items-center gap-2"><input name="transcript_types" type="checkbox" value={value} defaultChecked={worker.transcript_types.includes(value)} />{label}</label>
+          ))}
+          <label className="flex items-center gap-2"><input name="csr_eligible" type="checkbox" defaultChecked={worker.csr_eligible} disabled={!worker.csr_number} />CSR license checked{!worker.csr_number && " (no number on file)"}</label>
+        </fieldset>
+        <label className="md:col-span-2 xl:col-span-3">Review evidence<input name="notes" minLength={5} required placeholder="What you checked, and where" className={inputClass} /></label>
+        <div className="flex items-end gap-3"><Button disabled={busy}>{busy ? "Saving…" : "Save"}</Button>{saved && <span role="status" className="pb-3 text-success-ink">Saved</span>}</div>
+        <div className="md:col-span-2 xl:col-span-4 empty:hidden"><InlineError message={failure} /></div>
       </form>
-    </Card>)}
-  </div>;
+    </Card>
+  );
 }

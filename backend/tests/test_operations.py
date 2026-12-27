@@ -1,0 +1,318 @@
+"""Notifications, sign-in codes, admin operations, pricing rules, volumes and model adapters."""
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.models import Notification, Order, PayrollRecord, User
+from app.models.enums import AssignmentStatus, PayrollStatus, UserRole
+from app.models.production import Quote
+from tests.conftest import make_assignment, make_order, make_segments, make_worker, token_for
+from tests.test_production_e2e import body, paid, post, setup_order
+
+
+def get(client, user, path, status=200):
+    r = client.get("/api/v1" + path, headers=token_for(user))
+    assert r.status_code == status, r.text
+    return r
+
+
+def kinds(db, user):
+    return [n.kind for n in db.scalars(select(Notification).where(Notification.user_id == user.id))]
+
+
+def test_order_events_notify_the_right_people_and_only_with_the_reference(client, db, outbox):
+    customer, admin, oid = setup_order(client, db)
+    assert kinds(db, admin) == ["order_new"] and kinds(db, customer) == []
+    paid(db, oid)
+    assert kinds(db, customer) == ["payment_received"]
+    assert outbox and all("Test matter" not in str(m) for m in outbox)
+    mine = get(client, customer, "/account/notifications").json()
+    assert mine["unread"] == 1 and mine["items"][0]["href"] == f"/client/orders/{oid}"
+    path = f"/api/v1/account/notifications/{mine['items'][0]['id']}/read"
+    assert client.post(path, headers=token_for(admin)).status_code == 404
+    assert client.post(path, headers=token_for(customer)).status_code == 200
+    assert get(client, customer, "/account/notifications").json()["unread"] == 0
+
+
+def test_rolled_back_action_sends_nothing(db, outbox):
+    from app import audit
+
+    make_worker(db, role=UserRole.ADMIN)
+    order = make_order(db)
+    audit.record(db, actor_id=None, action="order.intake_created", entity_type="order", entity_id=order.id)
+    db.rollback()
+    db.commit()
+    assert outbox == [] and db.scalar(select(Notification)) is None
+
+
+def test_rejected_claim_tells_the_worker_who_asked(client, db):
+    worker, admin = make_worker(db), make_worker(db, role=UserRole.ADMIN)
+    task = make_assignment(db, worker, make_order(db), status=AssignmentStatus.WAITING_APPROVAL)
+    post(client, admin, f"/admin/tasks/{task.id}/reject-claim")
+    assert kinds(db, worker) == ["claim_rejected"] and task.worker_id is None
+
+
+def test_templates_can_be_edited_and_restored(client, db, outbox):
+    _customer, admin, oid = setup_order(client, db)
+    url = "/api/v1/admin/notification-templates/payment_received"
+    r = client.put(url, headers=token_for(admin), json={"title": "Paid {reference} {oops}", "body": "Thanks", "email": False})
+    assert r.status_code == 200, r.text
+    outbox.clear()
+    paid(db, oid)
+    row = db.scalar(select(Notification).where(Notification.kind == "payment_received"))
+    assert row.title == f"Paid {db.get(Order, oid).reference} {{oops}}" and row.body == "Thanks"
+    assert not [m for m in outbox if m["kind"] == "payment_received"]
+    restored = client.delete(url, headers=token_for(admin)).json()
+    assert not next(t for t in restored if t["kind"] == "payment_received")["customized"]
+    assert client.put(url, headers=token_for(make_worker(db)), json={}).status_code == 403
+
+
+def test_reminders_are_sent_once_and_again_after_a_new_deadline(db):
+    from app.services.notify import run_reminders
+
+    worker, admin = make_worker(db), make_worker(db, role=UserRole.ADMIN)
+    task = make_assignment(db, worker, make_order(db), status=AssignmentStatus.IN_PROGRESS)
+    run_reminders(db)
+    assert kinds(db, worker) == []
+    task.due_at = datetime.now(UTC) + timedelta(hours=3)
+    db.commit()
+    run_reminders(db)
+    run_reminders(db)
+    assert kinds(db, worker) == ["task_due_soon"] and kinds(db, admin) == []
+    run_reminders(db, now=datetime.now(UTC) + timedelta(hours=4))
+    assert kinds(db, worker) == ["task_due_soon", "task_overdue"] and kinds(db, admin) == ["task_overdue_admin"]
+
+
+def test_email_escapes_names():
+    from app.services.notify import render_email
+
+    html, _ = render_email({"name": "<b>x</b>", "title": "T", "body": "B", "href": None, "kind": "k"})
+    assert "<b>x</b>" not in html
+
+
+@pytest.fixture
+def mfa(monkeypatch):
+    from app.security.auth import otp
+
+    monkeypatch.setattr(get_settings(), "login_mfa_required", True)
+    monkeypatch.setattr(otp, "_store", lambda: otp._memory)
+    monkeypatch.setattr(otp.secrets, "randbelow", lambda _: 123456)
+    monkeypatch.setattr(otp, "send_email", lambda **_: {"status": "sent"})
+    otp._memory._data.clear()
+
+
+def test_staff_sign_in_needs_the_emailed_code(client, db, mfa):
+    from app.security.auth.passwords import hash_password
+
+    user = make_worker(db)
+    user.password_hash = hash_password("password123")
+    db.commit()
+    login = lambda **extra: client.post(
+        "/api/v1/public/login", json={"email": user.email, "password": "password123", **extra}
+    )
+    first = login()
+    assert first.status_code == 401 and first.json()["code"] == "MFA_REQUIRED" and not first.cookies
+    assert login(code="123456").status_code == 200
+    # Five wrong guesses kill the code, even for the right answer afterwards.
+    login()
+    for _ in range(5):
+        assert login(code="000000").json()["code"] == "MFA_INVALID"
+    assert login(code="123456").json()["code"] == "MFA_INVALID"
+    r = client.post("/api/v1/public/otp/challenge", json={"email": user.email, "scope": "mfa-login"})
+    assert r.status_code == 400
+
+
+def test_admin_overview_detail_margin_and_client_timeline(client, db):
+    customer, admin, oid = setup_order(client, db)
+    paid(db, oid)
+    task = make_assignment(db, make_worker(db), db.get(Order, oid), status=AssignmentStatus.IN_PROGRESS)
+    task.estimated_pay, task.due_at = Decimal("5.00"), datetime.now(UTC) - timedelta(hours=1)
+    db.commit()
+    price = db.scalar(select(Quote)).amount
+    view = get(client, admin, "/admin/overview").json()
+    assert view["needs_attention"][0]["count"] == 1 and view["deadlines"][0]["overdue"]
+    assert view["revenue"][-1]["amount"] == str(price) and len(view["revenue"]) == 6
+    detail = get(client, admin, f"/admin/orders/{oid}").json()
+    assert detail["margin"]["margin"] == str(price - 5) and detail["history"] and detail["client"]["email"]
+    task.pay_currency = "KES"
+    db.commit()
+    assert get(client, admin, "/admin/margins").json()[0]["margin"] is None
+    seen = get(client, customer, f"/client/orders/{oid}").json()
+    assert {e["label"] for e in seen["timeline"]} == {"Order placed", "Payment confirmed"}
+    assert "margin" not in seen and "tasks" not in seen
+    for path in ("/admin/overview", f"/admin/orders/{oid}", "/admin/margins", "/admin/audit", "/admin/payroll.csv"):
+        get(client, customer, path, status=403)
+
+
+def test_super_admin_can_read_client_orders_but_not_place_them(client, db):
+    _customer, admin, _oid = setup_order(client, db)
+    assert len(get(client, admin, "/client/orders").json()) == 1
+    assert client.post("/api/v1/client/orders", json=body(), headers=token_for(admin)).status_code == 403
+
+
+def test_audit_search_and_csv_neutralises_formulas(client, db):
+    _customer, admin, oid = setup_order(client, db)
+    reference = db.get(Order, oid).reference
+    found = get(client, admin, f"/admin/audit?q={reference}").json()
+    assert found["total"] == 1 and found["items"][0]["action"] == "order.intake_created"
+    admin.full_name = "=HYPERLINK(1)"
+    db.commit()
+    post(client, admin, f"/admin/orders/{oid}/quote", {"amount": "10", "reason": "Reviewed price"})
+    text = get(client, admin, "/admin/audit.csv").text
+    assert "'=HYPERLINK(1)" in text and ",=HYPERLINK" not in text
+
+
+def test_quote_rules_change_estimates_but_not_issued_quotes(client, db):
+    _customer, admin, _oid = setup_order(client, db)
+    issued = db.scalar(select(Quote)).amount
+    before = Decimal(client.post("/api/v1/public/estimate", json=body()).json()["amount"])
+    rules = client.get("/api/v1/public/pricing").json()["quote_rules"]
+    rules["surcharges"]["true_verbatim"] = "1.25"
+    r = client.put("/api/v1/admin/commercial-settings/quote-rules", headers=token_for(admin), json=rules)
+    assert r.status_code == 200, r.text
+    after = Decimal(client.post("/api/v1/public/estimate", json=body()).json()["amount"])
+    assert after - before == Decimal("10.00")  # $1.00 more for each of ten minutes
+    assert db.scalar(select(Quote)).amount == issued
+    rules["tier_multipliers"]["rush"] = "0"
+    r = client.put("/api/v1/admin/commercial-settings/quote-rules", headers=token_for(admin), json=rules)
+    assert r.status_code == 422
+
+
+def test_csr_verification_needs_a_number(client, db):
+    admin, worker = make_worker(db, role=UserRole.ADMIN), make_worker(db)
+    data = {"verification_status": "verified", "clearance_level": "standard", "review_notes": "Checked register", "csr_eligible": True}
+    url = f"/api/v1/admin/workers/{worker.id}/qualification"
+    assert client.put(url, headers=token_for(admin), json=data).status_code == 409
+    worker.worker_profile.csr_number = "1234"
+    db.commit()
+    assert client.put(url, headers=token_for(admin), json=data).status_code == 200
+    assert worker.worker_profile.csr_eligible
+
+
+def test_payroll_lists_names_and_payout_is_audited(client, db):
+    admin, worker = make_worker(db, role=UserRole.ADMIN), make_worker(db)
+    order = make_order(db)
+    db.add(PayrollRecord(order_id=order.id, worker_id=worker.id, role="transcriber", currency="USD", base_amount=50,
+                         surcharge_amount=0, share_pct=0, calculated_amount=50, retained_amount=0,
+                         status=PayrollStatus.PAYABLE))  # fmt: skip
+    db.commit()
+    row = get(client, admin, "/admin/payroll").json()[0]
+    assert row["worker"] == worker.full_name and row["reference"] == order.reference
+    post(client, admin, "/admin/wallets/push-payable", {})
+    assert kinds(db, worker) == ["wallet_credited"]
+    post(client, admin, "/admin/wallets/payouts", {"worker_id": str(worker.id), "amount": "20", "note": "Ref 1"})
+    assert get(client, admin, "/admin/audit?q=wallet.payout").json()["total"] == 1
+
+
+def test_account_profile_keeps_usernames_unique(client, db):
+    one, two = make_worker(db), make_worker(db, role=UserRole.CLIENT)
+    patch = lambda name: client.patch(
+        "/api/v1/account/profile", headers=token_for(two), json={"full_name": "New Name", "username": name}
+    )
+    assert patch(one.username).status_code == 409
+    assert patch("fresh").json()["username"] == "fresh"
+
+
+def test_volumes_continue_page_numbers_and_split_the_index(db):
+    import pymupdf
+
+    from app.documents.export import export_docx, export_pdf
+    from app.documents.layout import paginate, volumes
+
+    order = make_order(db, template_options={"volume_pages": 2})
+    lines = [(f"Line number {i} of the record.", 1) for i in range(120)]
+    lines[110] = ("Number {{SENS:SSN}}123-45-6789{{/SENS}} noted.", 1)
+    layout = paginate(order, make_segments(db, order, lines), {})
+    parts = volumes(layout)
+    assert [(p["first_page"], p["last_page"]) for p in parts] == [(1, 2), (3, 4), (5, 5)]
+    assert [page for p in parts for page in p["pages"]] == layout["pages"]
+    assert [len(p["sensitive_index"]) for p in parts] == [0, 0, 1]
+    with pymupdf.open(stream=export_pdf(parts[1], order.reference), filetype="pdf") as pdf:
+        text = "\n".join(page.get_text().replace("\u00a0", " ") for page in pdf)
+    assert "VOLUME 2 OF 3" in text and "p. 3" in text and "p. 4" in text and "p. 1\n" not in text
+    assert export_docx(parts[2], order.reference).startswith(b"PK")
+    order.template_options = {}
+    assert volumes(paginate(order, [], {})) == []
+
+
+def test_volume_download_is_scoped_to_the_client(client, db):
+    from app.models.production import DeliveryVersion, DeliveryVolume
+
+    order, admin = make_order(db), make_worker(db, role=UserRole.ADMIN)
+    version = DeliveryVersion(order_id=order.id, version=1, source_hash="x", snapshot={}, artifacts={},
+                              pdf=b"whole", docx=b"d", approved_by=admin.id)  # fmt: skip
+    db.add(version)
+    db.flush()
+    db.add(DeliveryVolume(delivery_id=version.id, number=2, first_page=3, last_page=4, pdf=b"second", docx=b"d"))
+    db.commit()
+    owner = db.get(User, order.client_id)
+    url = f"/client/orders/{order.id}/deliveries/{version.id}/pdf"
+    assert get(client, owner, url).content == b"whole"
+    assert get(client, owner, url + "?volume=2").content == b"second"
+    get(client, owner, url + "?volume=9", status=404)
+    get(client, owner, url + "?volume=2&redacted=true", status=404)
+    get(client, make_worker(db, role=UserRole.CLIENT), url + "?volume=2", status=404)
+    assert get(client, owner, f"/client/orders/{order.id}").json()["deliveries"][0]["volumes"][0]["number"] == 2
+
+
+def test_deepgram_and_self_hosted_answers_become_timed_words(monkeypatch):
+    from app.ai.providers import deepgram, self_hosted
+
+    monkeypatch.setattr(get_settings(), "deepgram_api_key", "test")
+    monkeypatch.setattr(get_settings(), "self_hosted_asr_url", "http://asr.internal/")
+    answers = {
+        "https://api.deepgram.com/v1/listen": {"results": {"channels": [{"alternatives": [{"words": [
+            {"word": "hello", "punctuated_word": "Hello.", "start": 0.5, "end": 1.0, "speaker": 0, "confidence": 0.9},
+            {"word": "yes", "start": 1.2, "end": 1.5, "speaker": 1, "confidence": 0.8}]}]}]}},
+        "http://asr.internal/transcribe": {"words": [{"start_ms": 0, "end_ms": 400, "speaker": "A", "text": "Hi"}]},
+    }  # fmt: skip
+    fake = lambda url, **_: SimpleNamespace(is_error=False, json=lambda: answers[url])
+    monkeypatch.setattr(deepgram.httpx, "post", fake)
+    result = deepgram.DeepgramAdapter().transcribe("https://files.example/a.wav")
+    assert [(s.speaker_label, s.text, s.start_ms) for s in result.segments] == [("S1", "Hello.", 500), ("S2", "yes", 1200)]
+    hosted = self_hosted.SelfHostedAdapter("qwen3-asr").transcribe("https://files.example/a.wav")
+    assert hosted.words[0].text == "Hi" and hosted.segments[0].end_ms == 400
+
+
+def test_delivered_orders_settle_after_seven_clear_days(client, db):
+    from app.models import AuditLog
+    from app.models.enums import AssignmentRole, OrderStatus
+    from app.models.production import DeliveryVersion
+    from app.services.delivery import settle_due
+
+    now, owner = datetime.now(UTC), make_worker(db, role=UserRole.CLIENT)
+
+    def delivered(days, pay_status=PayrollStatus.HELD):
+        order = make_order(db, status=OrderStatus.DELIVERED, client_id=owner.id)
+        when = now - timedelta(days=days)
+        db.add(DeliveryVersion(order_id=order.id, version=1, source_hash="x", snapshot={}, artifacts={},
+                               pdf=b"", docx=b"", approved_by=owner.id, created_at=when))  # fmt: skip
+        db.add(PayrollRecord(
+            order_id=order.id, worker_id=make_worker(db).id, role=AssignmentRole.TRANSCRIBER, currency="USD",
+            base_amount=6, surcharge_amount=0, share_pct=0, calculated_amount=6, retained_amount=0,
+            retention_release_at=when + timedelta(days=7), status=pay_status,
+        ))  # fmt: skip
+        db.commit()
+        return order
+
+    clear, recent, disputed = delivered(8), delivered(6), delivered(8, PayrollStatus.DISPUTED)
+    assert settle_due(db) == 1 and settle_due(db) == 0
+    assert clear.status == OrderStatus.SETTLEMENT_ELIGIBLE
+    assert recent.status == disputed.status == OrderStatus.DELIVERED
+    assert db.query(AuditLog).filter_by(action="order.settlement_eligible").count() == 1
+    # The client keeps the transcript, with the date it was delivered.
+    rows = get(client, owner, "/client/deliveries").json()
+    assert rows[0]["id"] == str(recent.id) and str(clear.id) in {r["id"] for r in rows}
+    assert next(r for r in rows if r["id"] == str(clear.id))["delivered_at"][:10] == str((now - timedelta(days=8)).date())
+
+
+def test_clients_never_see_or_set_ai_choices(client, db):
+    customer, _, oid = setup_order(client, db, ai_authorized=True, external_ai_authorized=True)
+    order = db.get(Order, oid)
+    assert not order.ai_authorized and not order.external_ai_authorized
+    assert "ai_authorized" not in get(client, customer, f"/client/orders/{oid}").text

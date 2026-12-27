@@ -1,0 +1,52 @@
+import type { BadgeTone } from "@/components/ui/primitives";
+
+/** Order states in workflow order, with the wording clients see and the wording staff see. */
+export const ORDER_STATUS: Record<string, { staff: string; client: string; tone: BadgeTone; step: number }> = {
+  order_received: { staff: "Order received", client: "Awaiting files or payment", tone: "warning", step: 0 },
+  intake_review: { staff: "Intake review", client: "Awaiting files or payment", tone: "warning", step: 0 },
+  eligibility_check: { staff: "Ready to assign", client: "In production", tone: "info", step: 1 },
+  assigned: { staff: "Assigned", client: "In production", tone: "info", step: 1 },
+  draft_in_progress: { staff: "Transcribing", client: "In production", tone: "info", step: 1 },
+  verification: { staff: "Verification", client: "Quality review", tone: "info", step: 2 },
+  independent_qa: { staff: "Independent QA", client: "Quality review", tone: "info", step: 2 },
+  rework_required: { staff: "Rework required", client: "Quality review", tone: "error", step: 2 },
+  approved_for_delivery: { staff: "Approved for delivery", client: "Preparing delivery", tone: "info", step: 2 },
+  delivered: { staff: "Delivered", client: "Delivered", tone: "success", step: 3 },
+  settlement_eligible: { staff: "Settlement eligible", client: "Delivered", tone: "success", step: 3 },
+};
+
+export const CLIENT_STEPS = ["Order and payment", "Production", "Quality review", "Delivered"];
+
+export function clientStatus(status: string): { label: string; tone: BadgeTone; step: number } {
+  const s = ORDER_STATUS[status];
+  // Rework is an internal quality step, so clients see it as part of the review.
+  return s ? { label: s.client, tone: s.tone === "error" ? "info" : s.tone, step: s.step } : { label: words(status), tone: "neutral", step: 0 };
+}
+
+export const PAYMENT_LABEL: Record<string, string> = {
+  unpaid: "Unpaid",
+  paid: "Paid",
+  deposit_paid: "Deposit paid",
+  secured: "Deposit paid, balance authorized",
+  processing: "Processing",
+};
+
+/** "texas_ufm" → "Texas ufm"; used for values that have no label of their own. */
+export function words(value: string): string {
+  const text = value.replaceAll("_", " ").replaceAll(".", " · ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export const FORMAT_LABEL: Record<string, string> = {
+  texas_ufm: "Texas UFM",
+  federal: "Federal",
+  plain_verbatim: "Plain verbatim",
+};
+
+export function money(amount: string | number, currency = "USD"): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(Number(amount));
+}
+
+export const dateTime = (value: string) =>
+  new Date(value).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+export const dateOnly = (value: string) => new Date(value).toLocaleDateString("en-US", { dateStyle: "medium" });

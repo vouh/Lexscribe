@@ -156,10 +156,20 @@ Read [Stripe signed webhooks](https://docs.stripe.com/webhooks), [fulfillment](h
 2. Open Admin → Resources and publish the business-approved confidentiality agreement with category `nda`. Workers read and sign its exact version on `/worker/agreement`.
 3. Open Admin → Assessments → Generate format onboarding. Review the generated draft and publish it. Configure/publish the pre-shift assessment. Generation reuses the same bank for unchanged rule content.
 4. Review workers' Texas jurisdiction, transcript formats, clearance, skills and verification status. NDA, onboarding and pre-shift requirements still apply after administrator qualification.
-5. Configure admin AI access separately from client consent. Missing model credentials do not permit bypassing authorization or verification.
+5. Clients are never shown or asked about AI, so every new order starts with it off. An admin turns it on per order in Tasks only when the client's permission is on file outside the app, and the change is audited. Missing model credentials do not permit bypassing authorization or verification.
 6. Confirm legal/retention policy, document layouts, infrastructure encryption, backups, recovery and operational responsibility before uploading live case material. Do not enable automatic deletion without approved legal-hold behavior.
 
 Admin → Settings shows configuration presence without exposing secrets. Its green indicators do not perform a live service connectivity test.
+
+### Notifications, reminders, sign-in codes and scanning
+
+- Apply migration `0015` before running this version: workflow actions write to the `notifications` table.
+- The Celery worker runs with `--beat`. Run exactly one worker with that flag, or reminders are checked twice.
+- Admins and workers need an emailed code to sign in. This is on by default and needs a working `RESEND_API_KEY`. While `ENVIRONMENT=development`, a code that could not be emailed is written to the API log instead (`docker compose -f docker-compose.prod.yml logs api`). `LOGIN_MFA_REQUIRED=false` turns the step off, for example on a local machine with made-up addresses.
+- The worker moves a delivered order to settlement eligible once seven days pass with no open revision or disputed pay. Releasing the 5% and paying workers stay admin actions.
+- The backend image includes `ffprobe` (recording length) and the Liberation fonts (PDF export).
+- Virus scanning runs on the same 2 GB VPS: set `COMPOSE_PROFILES=scanner` and `CLAMAV_HOST=clamav` in `.env.production`. ClamAV recommends 3 to 4 GB, so ours keeps one copy of its signatures, is capped at 1.2 GB of memory plus swap, and is stopped before anything else if memory runs out. Keep the 2 GB swap file. Client uploads stay quarantined whenever it is down. Files over the 2 GB scan limit are never marked clean.
+- `DEEPGRAM_API_KEY` or `SELF_HOSTED_ASR_URL` makes those transcription models available. The self-hosted contract is documented in `backend/app/ai/providers/self_hosted.py`.
 
 ### End-to-end acceptance
 

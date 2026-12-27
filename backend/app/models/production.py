@@ -64,6 +64,21 @@ class DeliveryVersion(IdMixin, TimestampMixin, Base):
     approved_by: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
 
 
+class DeliveryVolume(IdMixin, TimestampMixin, Base):
+    """One separately bound volume of a delivery. Page numbers continue across volumes."""
+
+    __tablename__ = "delivery_volumes"
+    __table_args__ = (UniqueConstraint("delivery_id", "number", name="uq_delivery_volume_number"),)
+    delivery_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("delivery_versions.id"), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    first_page: Mapped[int] = mapped_column(Integer)
+    last_page: Mapped[int] = mapped_column(Integer)
+    pdf: Mapped[bytes] = mapped_column(LargeBinary)
+    docx: Mapped[bytes] = mapped_column(LargeBinary)
+    redacted_pdf: Mapped[bytes | None] = mapped_column(LargeBinary)
+    redacted_docx: Mapped[bytes | None] = mapped_column(LargeBinary)
+
+
 class RevisionRequest(IdMixin, TimestampMixin, Base):
     __tablename__ = "revision_requests"
     order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), index=True)

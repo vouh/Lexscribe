@@ -8,10 +8,10 @@ from sqlalchemy import select
 
 from app import audit
 from app.core.errors import Conflict, DomainError, Forbidden, NotFound
-from app.models import GlossaryTerm, MediaFile, Order
+from app.models import AuditLog, GlossaryTerm, MediaFile, Order
 from app.models.enums import ClearanceLevel, MediaKind, OrderStatus, ScanStatus, UserRole
-from app.models.production import OrderIntake, Quote
-from app.services.commercial_settings import QUOTE_RULES, client_audio_minute_rate
+from app.models.production import DeliveryVersion, DeliveryVolume, OrderIntake, Quote
+from app.services.commercial_settings import client_audio_minute_rate, quote_rules
 
 
 def owned_order(db, user, order_id, *, lock=False):
@@ -36,7 +36,7 @@ def estimate(db, details):
         raise Conflict("An administrator must configure pricing first", code="PRICING_NOT_CONFIGURED")
     if details.service == "proofreading":
         return {"bespoke": True, "reason": "Proofreading requires a separate reviewed quote"}
-    rules = QUOTE_RULES
+    rules = quote_rules(db)
     base = rate * Decimal(rules["tier_multipliers"][details.delivery_tier.value])
     extra = rules["surcharges"]
     parts = [{"label": "Transcription", "rate": str(money(base))}]
@@ -95,9 +95,10 @@ def create_order(db, user, body):
         required_clearance=ClearanceLevel.RESTRICTED
         if body.case_type.value in {"juvenile", "termination", "parental_rights"}
         else ClearanceLevel.CONFIDENTIAL,
-        ai_authorized=body.ai_authorized,
-        external_ai_authorized=body.external_ai_authorized,
-        consent_version="intake-v1",
+        # Off for every new order: the client form never raises it, so an admin records the permission.
+        ai_authorized=False,
+        external_ai_authorized=False,
+        consent_version="intake-v2",
         status=OrderStatus.ORDER_RECEIVED,
         commercial_gate_required=True,
     )
@@ -179,6 +180,8 @@ def order_out(db, order, *, include_intake=False):
         "status": order.status.value,
         "quote": quote_out(q),
         "created_at": order.created_at,
+        "transcript_type": order.transcript_type.value,
+        "delivery_tier": order.delivery_tier.value,
         "commercial_gate_required": order.commercial_gate_required,
         "media": [
             {
@@ -194,8 +197,67 @@ def order_out(db, order, *, include_intake=False):
     }
     if include_intake:
         intake = db.scalar(select(OrderIntake).where(OrderIntake.order_id == order.id))
-        data["intake"] = intake.details if intake else None
+        # Older intakes stored the AI choices; clients never see them.
+        hidden = {"ai_authorized", "external_ai_authorized"}
+        data["intake"] = {k: v for k, v in intake.details.items() if k not in hidden} if intake else None
     return data
+
+
+def deliveries_out(db, order):
+    volumes = {}
+    for v in db.execute(
+        select(
+            DeliveryVolume.delivery_id, DeliveryVolume.number, DeliveryVolume.first_page, DeliveryVolume.last_page
+        )
+        .join(DeliveryVersion, DeliveryVersion.id == DeliveryVolume.delivery_id)
+        .where(DeliveryVersion.order_id == order.id)
+        .order_by(DeliveryVolume.number)
+    ):
+        volumes.setdefault(v.delivery_id, []).append(
+            {"number": v.number, "first_page": v.first_page, "last_page": v.last_page}
+        )
+    # Select columns, not entities: the frozen files are large and are not needed for a list.
+    return [
+        {
+            "id": str(v.id),
+            "version": v.version,
+            "created_at": v.created_at,
+            "redacted": v.redacted,
+            "volumes": volumes.get(v.id, []),
+        }
+        for v in db.execute(
+            select(
+                DeliveryVersion.id,
+                DeliveryVersion.version,
+                DeliveryVersion.created_at,
+                DeliveryVersion.redacted_pdf.is_not(None).label("redacted"),
+            )
+            .where(DeliveryVersion.order_id == order.id)
+            .order_by(DeliveryVersion.version.desc())
+        )
+    ]
+
+
+# Only these events are shown to clients; everything else in the audit log is internal.
+_CLIENT_EVENTS = {
+    "order.intake_created": "Order placed",
+    "quote.issued": "Quote issued",
+    "quote.accepted": "Quote accepted",
+    "payment.confirmed": "Payment confirmed",
+    "payment.balance_captured": "Balance paid",
+    "order.intake_approved": "Order approved for production",
+    "transcript.submitted": "Transcript in quality review",
+    "delivery.frozen": "Transcript delivered",
+    "revision.requested": "Revision requested",
+    "revision.decided": "Revision reviewed",
+}
+
+
+def client_timeline(db, order):
+    from app.services.operations import order_audit_query
+
+    query = order_audit_query(db, order).where(AuditLog.action.in_(_CLIENT_EVENTS))
+    return [{"label": _CLIENT_EVENTS[row.action], "at": row.created_at} for row, _ in db.execute(query)]
 
 
 def require_payment(db, order):

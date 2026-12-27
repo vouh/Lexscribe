@@ -60,7 +60,7 @@ type SplitLoginCardProps = {
    * Real sign-in: checks the credentials and resolves on success, or throws with a message to show.
    * When omitted, the card keeps its demo behaviour and accepts any credentials.
    */
-  onSignIn?: (email: string, password: string) => Promise<void>;
+  onSignIn?: (email: string, password: string, code?: string) => Promise<void>;
   /**
    * Self-registration handler (public Client Portal only). Staff accounts are created
    * by an admin on Users & Roles — /login must not offer Create account.
@@ -99,6 +99,9 @@ export function SplitLoginCard({
   const [showPassword, setShowPassword] = useState(false);
   const [signInError, setSignInError] = useState<string | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  // Set once the server answers that this account needs the emailed sign-in code.
+  const [needsCode, setNeedsCode] = useState(false);
+  const [signInCode, setSignInCode] = useState("");
 
   // Register form (username compulsory — used in "Good morning …")
   const [fullName, setFullName] = useState("");
@@ -138,8 +141,8 @@ export function SplitLoginCard({
     setMode("signin");
   };
 
-  const handleSignIn = async (e: FormEvent) => {
-    e.preventDefault();
+  const handleSignIn = async (e?: FormEvent) => {
+    e?.preventDefault();
     if (!onSignIn) {
       onSuccess(email.trim() || "admin@lexscribe.com");
       return;
@@ -152,9 +155,15 @@ export function SplitLoginCard({
     setSignInError(null);
     setSigningIn(true);
     try {
-      await onSignIn(address, password);
+      // Without the submit event this is a request for a fresh code.
+      await onSignIn(address, password, e && needsCode ? signInCode.trim() : undefined);
       onSuccess(address);
     } catch (err) {
+      if ((err as { code?: string }).code === "MFA_REQUIRED") {
+        setNeedsCode(true);
+        setSignInCode("");
+        return;
+      }
       setSignInError(
         err instanceof Error && err.message
           ? err.message
@@ -413,7 +422,10 @@ export function SplitLoginCard({
                   id="login-email"
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setNeedsCode(false);
+                  }}
                   autoComplete="email"
                   placeholder="you@lexscribe.com"
                   className="mt-2.5 w-full border-b border-line bg-transparent pb-2.5 text-sm text-navy placeholder:text-muted/50 focus:border-navy focus:outline-none"
@@ -453,6 +465,41 @@ export function SplitLoginCard({
                   </button>
                 </div>
               </div>
+
+              {needsCode && (
+                <div>
+                  <label
+                    htmlFor="login-code"
+                    className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
+                  >
+                    Sign-in code
+                  </label>
+                  <input
+                    id="login-code"
+                    value={signInCode}
+                    onChange={(e) => setSignInCode(e.target.value)}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9]{6}"
+                    title="The 6-digit code from the email"
+                    maxLength={6}
+                    required
+                    autoFocus
+                    className="mt-2.5 w-full border-b border-line bg-transparent pb-2.5 text-sm tracking-[0.3em] text-navy focus:border-navy focus:outline-none"
+                  />
+                  <p className="mt-2 text-xs text-muted">
+                    We emailed you a 6-digit code. It expires in 10 minutes.{" "}
+                    <button
+                      type="button"
+                      disabled={signingIn}
+                      onClick={() => void handleSignIn()}
+                      className="font-semibold text-terracotta"
+                    >
+                      Send a new code
+                    </button>
+                  </p>
+                </div>
+              )}
 
               {signInError && (
                 <p role="alert" className="text-sm text-error">

@@ -36,15 +36,13 @@ export const roleMeta: Record<Role, { label: string; home: string; eyebrow: stri
 };
 
 /** Shared System section for client (settings are admin-only). */
-const systemPlaceholder: NavSection = {
+const clientSystem: NavSection = {
   title: "System",
   items: [{ label: "Resources", href: "/formats", icon: Library }],
 };
 
 // Sidebar navigation per role. Worker routes match SDD Area 3 / Dev 2 plan.
-// Admin/client items that are not built yet still use "#…" anchors.
 export const navByRole: Record<Role, NavSection[]> = {
-  // Owner: Dev 2 (Kibiru) — frontend/app/(worker)/
   worker: [
     {
       title: "Workspace",
@@ -69,7 +67,6 @@ export const navByRole: Record<Role, NavSection[]> = {
       items: [{ label: "Resources", href: "/worker/resources", icon: Library }],
     },
   ],
-  // Admin shell: Dev 1 owns placeholders (#…). Dev 2 only links pages that already exist.
   admin: [
     {
       title: "Workspace",
@@ -78,7 +75,6 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "Command Center", href: "/admin/command", icon: LayoutDashboard },
         { label: "Tasks", href: "/admin/tasks", icon: ClipboardList },
         { label: "Orders", href: "/admin/orders", icon: ClipboardList },
-        { label: "Assignments", href: "/admin/tasks", icon: CircleCheck },
         { label: "Worker Qualifications", href: "/admin/workers", icon: Users },
         { label: "Redaction Approvals", href: "/admin/redactions", icon: ShieldCheck },
         { label: "QA Analytics", href: "/admin/qa", icon: BarChart3 },
@@ -97,9 +93,9 @@ export const navByRole: Record<Role, NavSection[]> = {
       title: "Finance",
       items: [
         { label: "Wallets", href: "/admin/wallets", icon: Wallet },
-        { label: "Payment Tiers", href: "/admin/payment-tiers", icon: Tag },
+        { label: "Pricing & Pay Tiers", href: "/admin/payment-tiers", icon: Tag },
         { label: "Payroll", href: "/admin/payroll", icon: Wallet },
-        { label: "Payments & Invoices", href: "/admin/orders", icon: CreditCard },
+        { label: "Payments & Margins", href: "/admin/finance", icon: CreditCard },
       ],
     },
     {
@@ -108,9 +104,9 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "Contact Messages", href: "/admin/contact-messages", icon: Inbox },
         { label: "Users & Roles", href: "/admin/users", icon: UserCog },
         { label: "Resources", href: "/admin/resources", icon: Library },
-        { label: "Pricing & Rules", href: "/admin/payment-tiers", icon: Tag },
-        { label: "Audit Logs", href: "/admin/audit", icon: FileText },
-        { label: "Notification Templates", href: "#notifications", icon: Bell },
+        { label: "Format Rules", href: "/admin/rules", icon: FileText },
+        { label: "Audit Logs", href: "/admin/audit", icon: History },
+        { label: "Notification Templates", href: "/admin/notifications", icon: Bell },
       ],
     },
     {
@@ -118,7 +114,6 @@ export const navByRole: Record<Role, NavSection[]> = {
       items: [{ label: "Settings", href: "/admin/settings", icon: Settings }],
     },
   ],
-  // Owner: Dev 1 (Ndung'u) — frontend/app/(client)/
   client: [
     {
       title: "Workspace",
@@ -129,18 +124,21 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "Invoices", href: "/client/invoices", icon: Receipt },
       ],
     },
-    systemPlaceholder,
+    clientSystem,
   ],
 };
 
 /** Footer "My Profile" destination per role (qualification profile for workers). */
 export const profileHrefByRole: Record<Role, string> = {
   worker: "/worker/profile",
-  admin: "#profile",
-  client: "#profile",
+  admin: "/admin/profile",
+  client: "/client/profile",
 };
 
 /** Topbar titles for routes that are not sidebar items (longest match wins). */
 export const topbarTitles: { href: string; label: string }[] = [
   { href: "/worker/workspace", label: "Transcript editor" },
+  { href: "/admin/profile", label: "My Profile" },
+  { href: "/client/profile", label: "My Profile" },
+  { href: "/worker/profile", label: "My Profile" },
 ];

@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Bell, Briefcase, ChevronDown, LayoutGrid, LogOut, ShieldCheck, User } from "lucide-react";
+import { Briefcase, ChevronDown, LayoutGrid, LogOut, ShieldCheck, User } from "lucide-react";
 import { clearSession, SIGNED_OUT_URL } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import { NotificationBell } from "./notification-bell";
 import { ThemeToggle } from "./theme-toggle";
 import { navByRole, roleMeta, topbarTitles, type Role } from "./nav-config";
 
@@ -89,16 +90,8 @@ export function Topbar({
 
         <ThemeToggle />
 
-        <button
-          type="button"
-          aria-label="Notifications, 3 unread"
-          className="relative grid size-10 shrink-0 place-items-center rounded-pill border border-line/60 bg-surface text-navy shadow-sm transition-colors hover:bg-cream"
-        >
-          <Bell className="size-4" />
-          <span className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-pill bg-terracotta px-1 text-[10px] font-bold text-white">
-            3
-          </span>
-        </button>
+        {/* The name is known only after the session check, so the feed never loads signed out. */}
+        {greetingName && <NotificationBell />}
 
         <div
           className="grid size-9 shrink-0 place-items-center rounded-pill bg-sidebar text-xs font-semibold text-on-navy"
@@ -107,7 +100,6 @@ export function Topbar({
           {initials}
         </div>
 
-        {/* TODO(auth): wire to the real sign-out action. */}
         <Link
           href={SIGNED_OUT_URL}
           onClick={() => {

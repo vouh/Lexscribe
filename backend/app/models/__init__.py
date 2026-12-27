@@ -7,6 +7,7 @@ from .base import Base
 from .contact import ContactMessage
 from .finance import PaymentTier, RateTableEntry, Wallet, WalletTransaction
 from .identity import User, WorkerProfile
+from .notifications import Notification
 from .orders import MediaFile, Order
 from .payroll import PayrollRecord
 from .resources import ResourceNote
@@ -14,7 +15,7 @@ from .redaction import RedactionRequest
 from .sensitive import SensitiveIndex, SensitiveTag
 from .transcription import GlossaryTerm, SegmentCorrection, Speaker, TranscriptionJob, TranscriptSegment
 from .settings import OperationalSetting
-from .production import OrderIntake, Quote, PaymentEvent, DeliveryVersion, RevisionRequest, FormatReport
+from .production import OrderIntake, Quote, PaymentEvent, DeliveryVersion, DeliveryVolume, RevisionRequest, FormatReport
 
 __all__ = [
     "Assignment",
@@ -27,6 +28,7 @@ __all__ = [
     "McqResult",
     "McqResultAnswer",
     "MediaFile",
+    "Notification",
     "Order",
     "OperationalSetting",
     "PaymentTier",

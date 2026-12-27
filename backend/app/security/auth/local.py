@@ -21,6 +21,7 @@ from app.security.auth.passwords import hash_password, verify_password
 from app.security.rbac.roles import custom_claims
 
 SESSION_HOURS = 12
+MFA_SCOPE = "mfa-login"
 _USERNAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{1,63}$")
 
 
@@ -57,12 +58,27 @@ def _issue_token(user: User, secret: str) -> tuple[str, int]:
         ),
     }
     if user.mfa_enabled:
-        # MFA enrolment is recorded on the account; email OTP challenge is wired separately (security/auth/otp).
         claims["amr"] = ["pwd", "mfa"]
     return jwt.encode(claims, secret, algorithm="HS256"), max_age
 
 
-def sign_in(db: Session, email: str, password: str) -> tuple[User, str, int]:
+def _second_factor(user: User, code: str | None) -> None:
+    """Email a code on the first attempt; accept the sign-in only with that code."""
+    from app.security.auth import otp
+
+    if code:
+        if not otp.verify_otp(email=user.email, scope=MFA_SCOPE, code=code):
+            raise InvalidCredentials("That code is wrong or has expired", code="MFA_INVALID")
+        return
+    result = otp.issue_otp(
+        email=user.email, scope=MFA_SCOPE, display_name=user.full_name, purpose="Sign-in verification code"
+    )
+    if not result.get("ok"):
+        raise DomainError(result.get("error", "Could not send the code"), code="OTP_SEND_FAILED")
+    raise InvalidCredentials("Enter the 6-digit code we emailed you", code="MFA_REQUIRED")
+
+
+def sign_in(db: Session, email: str, password: str, code: str | None = None) -> tuple[User, str, int]:
     """Return (user, token, max_age_seconds) or raise. The error never says which part was wrong."""
     secret = _require_enabled()
     user = users_repo.by_email(db, email)
@@ -75,6 +91,8 @@ def sign_in(db: Session, email: str, password: str) -> tuple[User, str, int]:
         )
     if user.status != UserStatus.ACTIVE:
         raise Forbidden(f"Account is {user.status}", code="ACCOUNT_INACTIVE")
+    if user.mfa_enabled and get_settings().login_mfa_required:
+        _second_factor(user, code)
     token, max_age = _issue_token(user, secret)
     return user, token, max_age
 

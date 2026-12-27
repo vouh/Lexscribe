@@ -43,7 +43,7 @@ def export_docx(layout, reference):
 
     for part in layout["front"]:
         matter(part)
-    for n, lines in enumerate(layout["pages"], 1):
+    for n, lines in enumerate(layout["pages"], layout.get("first_page", 1)):
         page_break()
         doc.add_paragraph(f"{reference}  |  p. {n}")
         if layout["template"]["numbered"]:
@@ -100,7 +100,7 @@ def export_pdf(layout, reference):
 
     for part in layout["front"]:
         matter(part)
-    for n, lines in enumerate(layout["pages"], 1):
+    for n, lines in enumerate(layout["pages"], layout.get("first_page", 1)):
         page = new_page()
         page.insert_text((margin, margin), f"{reference}  |  p. {n}", fontname="reference", fontsize=10)
         step = layout["line_height_pt"]

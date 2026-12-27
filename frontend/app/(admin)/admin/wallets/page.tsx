@@ -4,7 +4,9 @@ import { FormEvent, useState } from "react";
 import { Card, CardTitle, Button, EmptyState } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
+import { inputClass } from "@/components/ui/data-table";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
+import { errorMessage } from "@/lib/api/worker";
 import { formatCurrency } from "@/lib/utils";
 import { Wallet } from "lucide-react";
 
@@ -13,6 +15,7 @@ export default function AdminWalletsPage() {
   const [workerId, setWorkerId] = useState("");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const [kind, setKind] = useState<"payout" | "adjustment">("payout");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -23,11 +26,14 @@ export default function AdminWalletsPage() {
     setErr(null);
     setMsg(null);
     try {
-      await adminApi.walletAdjust({ worker_id: workerId, amount: Number(amount), note: note || undefined });
-      setMsg("Adjustment saved.");
+      const body = { worker_id: workerId, amount: Number(amount), note: note || undefined };
+      await (kind === "payout" ? adminApi.walletPayout(body) : adminApi.walletAdjust(body));
+      setMsg(kind === "payout" ? "Payout recorded." : "Adjustment saved.");
+      setAmount("");
+      setNote("");
       reload();
-    } catch {
-      setErr("Adjustment failed.");
+    } catch (error) {
+      setErr(errorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -89,7 +95,7 @@ export default function AdminWalletsPage() {
                         <span className="block text-xs text-muted">{w.worker_email}</span>
                       </td>
                       <td className="px-5 py-3">{w.pay_tier}</td>
-                      <td className="px-5 py-3 font-semibold">{formatCurrency(w.balance)}</td>
+                      <td className="px-5 py-3 font-semibold">{formatCurrency(w.balance, w.currency)}</td>
                       <td className="px-5 py-3">{w.currency}</td>
                     </tr>
                   ))}
@@ -100,30 +106,43 @@ export default function AdminWalletsPage() {
         </Card>
 
         <Card>
-          <CardTitle>Manual adjustment</CardTitle>
+          <CardTitle>Record a payout or adjustment</CardTitle>
           <form onSubmit={adjust} className="space-y-3 text-sm">
             <label className="block">
-              Worker ID
-              <input
-                value={workerId}
-                onChange={(e) => setWorkerId(e.target.value)}
-                className="mt-1 w-full rounded-btn border border-line px-3 py-2 font-mono text-xs"
-                required
-              />
+              Worker
+              <select value={workerId} onChange={(e) => setWorkerId(e.target.value)} className={inputClass} required>
+                <option value="">Choose a worker</option>
+                {data?.map((w) => (
+                  <option key={w.worker_id} value={w.worker_id}>
+                    {w.worker_name} · {formatCurrency(w.balance, w.currency)}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className="block">
-              Amount (+ credit / − debit)
+              Type
+              <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} className={inputClass}>
+                <option value="payout">Payout already sent to the worker</option>
+                <option value="adjustment">Balance adjustment</option>
+              </select>
+            </label>
+            {kind === "payout" && (
+              <p className="text-xs text-muted">This records the payment and lowers the balance. It does not move any money.</p>
+            )}
+            <label className="block">
+              {kind === "payout" ? "Amount paid" : "Amount (+ credit / − debit)"}
               <input
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 type="number"
                 step="0.01"
+                min={kind === "payout" ? "0.01" : undefined}
                 className="mt-1 w-full rounded-btn border border-line px-3 py-2"
                 required
               />
             </label>
             <label className="block">
-              Note
+              {kind === "payout" ? "Payment reference" : "Note"}
               <input
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
@@ -133,7 +152,7 @@ export default function AdminWalletsPage() {
             <InlineError message={err} />
             {msg && <p className="text-sm text-green">{msg}</p>}
             <Button type="submit" disabled={busy}>
-              {busy ? "Saving…" : "Apply adjustment"}
+              {busy ? "Saving…" : kind === "payout" ? "Record payout" : "Apply adjustment"}
             </Button>
           </form>
         </Card>

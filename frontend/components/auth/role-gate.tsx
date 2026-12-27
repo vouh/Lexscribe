@@ -65,6 +65,21 @@ function RoleGateContent({ area, children }: { area: AppRole; children: ReactNod
   );
 }
 
+/** Sign-in failure with the backend's code, so the card can ask for the emailed code. */
+export class SignInFailure extends Error {
+  code: string | null = null;
+  constructor(err: unknown) {
+    super(signInError(err));
+    if (err instanceof ApiError) {
+      try {
+        this.code = (JSON.parse(err.message) as { code?: string }).code ?? null;
+      } catch {
+        /* not JSON */
+      }
+    }
+  }
+}
+
 /** Readable sign-in failure from the backend's {detail} body. */
 export function signInError(err: unknown): string {
   if (err instanceof ApiError) {

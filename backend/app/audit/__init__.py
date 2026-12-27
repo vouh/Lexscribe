@@ -29,3 +29,7 @@ def record(
             ip=ip,
         )
     )
+    # Same transaction: notifications commit or roll back with the change they describe.
+    from app.services import notify
+
+    notify.on_audit(db, action=action, entity_id=str(entity_id), actor_id=actor_id, meta=meta or {})

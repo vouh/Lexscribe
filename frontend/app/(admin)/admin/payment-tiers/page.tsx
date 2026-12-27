@@ -6,6 +6,7 @@ import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { Tag } from "lucide-react";
+import { QuoteRulesCard } from "./_quote-rules";
 
 export default function PaymentTiersPage() {
   const { data, error, loading, reload } = useResource(() => adminApi.paymentTiers());
@@ -31,7 +32,7 @@ export default function PaymentTiersPage() {
     try {
       await adminApi.setClientRate(clientRate);
       pricing.reload();
-      setPriceMessage("Client rate saved. The client platform can read it from the public pricing endpoint.");
+      setPriceMessage("Client rate saved. New estimates and orders use it.");
     } catch {
       setPriceMessage("Could not save the client rate.");
     } finally {
@@ -82,12 +83,12 @@ export default function PaymentTiersPage() {
             {priceBusy ? "Saving…" : "Save client rate"}
           </Button>
         </form>
-        <p className="mt-2 text-xs text-muted">Integration endpoint for the client website: GET /api/v1/public/pricing</p>
         {priceMessage && <p role="status" className="mt-2 text-sm text-navy">{priceMessage}</p>}
       </Card>
+      <QuoteRulesCard />
       <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
         <Card>
-          <CardTitle>Catalog</CardTitle>
+          <CardTitle>Worker pay tiers</CardTitle>
           {loading && !data ? (
             <LoadingCard rows={3} />
           ) : error || !data ? (

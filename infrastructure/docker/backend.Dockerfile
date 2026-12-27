@@ -2,6 +2,8 @@
 FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# ffprobe measures uploaded recordings; Liberation supplies the transcript fonts for PDF export.
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-liberation && rm -rf /var/lib/apt/lists/*
 COPY backend/pyproject.toml .
 RUN pip install --no-cache-dir ".[ai]"
 COPY backend/ .

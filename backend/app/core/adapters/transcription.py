@@ -6,6 +6,7 @@ Provider implementations live in app/ai/providers/; the chosen model plugs in he
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Protocol
 
 from app.core.config import get_settings
@@ -106,9 +107,17 @@ def adapter_for(order: Order, model_key: str | None = None) -> TranscriptionAdap
 
 
 def _register_installed() -> None:
-    from app.ai.providers import assemblyai
+    from app.ai.providers import assemblyai, deepgram, self_hosted
 
     register("assemblyai-universal", assemblyai.AssemblyAIAdapter)
+    # Offered to workers only once configured. The OpenAI candidate has no adapter: its diarizing model is
+    # scheduled to shut down on 2027-02-26.
+    settings = get_settings()
+    if settings.deepgram_api_key:
+        register("deepgram-nova-3", deepgram.DeepgramAdapter)
+    if settings.self_hosted_asr_url:
+        for key in ("qwen3-asr", "parakeet-tdt"):
+            register(key, partial(self_hosted.SelfHostedAdapter, key))
 
 
 _register_installed()

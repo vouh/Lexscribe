@@ -6,6 +6,11 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-celery_app = Celery("lexscribe", broker=settings.redis_url, backend=settings.redis_url, include=["app.workers.transcribe"])
+celery_app = Celery("lexscribe", broker=settings.redis_url, backend=settings.redis_url, include=["app.workers.transcribe", "app.workers.notifications"])
 celery_app.conf.task_acks_late = True
-# Task modules still to add: scan (ClamAV), render (DOCX/PDF), notify (Resend)
+# Fail fast when Redis is down: requests queue emails after they commit.
+celery_app.conf.broker_transport_options = {"socket_connect_timeout": 2}
+celery_app.conf.beat_schedule = {
+    "reminders": {"task": "notify.reminders", "schedule": 900.0},
+    "settlement": {"task": "orders.settle", "schedule": 3600.0},
+}

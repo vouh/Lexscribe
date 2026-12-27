@@ -46,7 +46,23 @@ services:
 
   worker:
     <<: *backend
-    command: celery -A app.workers.celery_app worker --loglevel=info
+    command: celery -A app.workers.celery_app worker --beat --schedule=/tmp/celerybeat-schedule --loglevel=info
+
+  # Virus scanner for client uploads, tuned for the 2 GB VPS (about 1 GB in memory, the rest in swap).
+  # COMPOSE_PROFILES=scanner and CLAMAV_HOST=clamav in .env.production switch it on. If the server runs
+  # out of memory the scanner is stopped first, never the site; uploads then wait until it is back.
+  clamav:
+    image: clamav/clamav:stable
+    profiles: [scanner]
+    environment:
+      FRESHCLAM_CONF_TestDatabases: "no"  # testing would load a second copy of the signatures
+    mem_limit: 1200m
+    memswap_limit: 2400m
+    oom_score_adj: 800
+    volumes:
+      - clamav_data:/var/lib/clamav
+      - ./infrastructure/clamav/clamd.conf:/etc/clamav/clamd.conf:ro
+    restart: unless-stopped
 
   web:
     build:
@@ -76,5 +92,6 @@ services:
 
 volumes:
   pgdata:
+  clamav_data:
   caddy_data:
   caddy_config:

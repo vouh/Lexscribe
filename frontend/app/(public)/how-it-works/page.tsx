@@ -11,7 +11,7 @@ export default function HowItWorksPage() {
   return (
     <PublicPage
       eyebrow="How It Works"
-      title="From confidential audio to certified transcript"
+      title="From confidential audio to reviewed transcript"
       description="LexScribe Solutions provides legal transcription and proofreading in Texas. We review every transcript against the original recording."
     >
       <WorkflowCards />

@@ -8,7 +8,7 @@ TIMESTAMP_MODES = ("off", "periodic", "speaker_change")
 
 def validate_options(options):
     allowed = {"include_index", "include_appearances", "b3_ruled", "caption", "font", "margin_inches",
-               "stipulations", "recording_date", "parties"}
+               "stipulations", "recording_date", "parties", "volume_pages"}
     if set(options) - allowed:
         raise DomainError("Unknown template option", code="INVALID_TEMPLATE")
     for key in ("include_index", "include_appearances", "b3_ruled"):
@@ -19,6 +19,9 @@ def validate_options(options):
     margin = options.get("margin_inches", .8)
     if not isinstance(margin, (int, float)) or not .5 <= margin <= 1.5:
         raise DomainError("Margins must be between 0.5 and 1.5 inches", code="INVALID_TEMPLATE")
+    volume_pages = options.get("volume_pages", 0)
+    if isinstance(volume_pages, bool) or not isinstance(volume_pages, int) or not 0 <= volume_pages <= 2000:
+        raise DomainError("Pages per volume must be a whole number up to 2000", code="INVALID_TEMPLATE")
     for key in ("caption", "stipulations", "recording_date", "parties"):
         if not isinstance(options.get(key, ""), str) or len(options.get(key, "")) > 2000:
             raise DomainError("Invalid template text", code="INVALID_TEMPLATE")

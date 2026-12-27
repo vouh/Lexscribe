@@ -182,3 +182,13 @@ def make_segments(db: Session, order: Order, texts: list[tuple[str, float | None
     db.add_all(segs)
     db.commit()
     return segs
+
+
+@pytest.fixture(autouse=True)
+def outbox(monkeypatch) -> list[dict]:
+    """Notification emails that would have been queued. Tests never reach the broker or the provider."""
+    from app.services import notify
+
+    sent: list[dict] = []
+    monkeypatch.setattr(notify, "dispatch", sent.extend)
+    return sent

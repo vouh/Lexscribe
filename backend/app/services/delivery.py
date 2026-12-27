@@ -4,7 +4,7 @@ import hashlib
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from app import audit
 from app.core.errors import Conflict
@@ -17,7 +17,7 @@ from app.models.enums import (
     QaOutcome,
     SegmentReviewStatus,
 )
-from app.models.production import DeliveryVersion, FormatReport, RevisionRequest
+from app.models.production import DeliveryVersion, DeliveryVolume, FormatReport, RevisionRequest
 from app.repositories import transcripts as repo
 from app.repositories.orders import original_recordings
 from app.services.redaction_workflow import current_hash
@@ -105,7 +105,7 @@ def validate_for_release(db, order):
 
 def freeze(db, admin, order):
     from app.documents.export import export_docx, export_pdf
-    from app.documents.layout import display_text, paginate
+    from app.documents.layout import display_text, paginate, volumes
     from app.redaction import harvest
     from app.rules.templates import resolve_template
 
@@ -118,9 +118,13 @@ def freeze(db, admin, order):
     index = harvest(db, order_id=order.id, segments=segments, actor_id=admin.id)
     pdf, docx = export_pdf(layout, order.reference), export_docx(layout, order.reference)
     red_pdf = red_docx = None
+    parts, red_parts = volumes(layout), []
     if order.redacted_copy_required:
         red_layout = paginate(order, segments, speakers, glossary, redacted=True)
         red_pdf, red_docx = export_pdf(red_layout, order.reference), export_docx(red_layout, order.reference)
+        red_parts = volumes(red_layout)
+        if len(red_parts) != len(parts):
+            raise Conflict("The redacted copy does not split into the same volumes as the original")
     if order.accepted_quote_id:
         from app.models.production import Quote
         from app.payments.checkout import capture_balance
@@ -180,6 +184,21 @@ def freeze(db, admin, order):
         approved_by=admin.id,
     )
     db.add(version)
+    db.flush()
+    for i, part in enumerate(parts):
+        red = red_parts[i] if red_parts else None
+        db.add(
+            DeliveryVolume(
+                delivery_id=version.id,
+                number=part["number"],
+                first_page=part["first_page"],
+                last_page=part["last_page"],
+                pdf=export_pdf(part, order.reference),
+                docx=export_docx(part, order.reference),
+                redacted_pdf=export_pdf(red, order.reference) if red else None,
+                redacted_docx=export_docx(red, order.reference) if red else None,
+            )
+        )
     db.add(
         FormatReport(
             order_id=order.id, worker_id=admin.id, result=lint.as_dict(), source_hash=current_hash(db, order)
@@ -310,3 +329,32 @@ def decide_revision(db, admin, revision_id, body):
     )
     db.commit()
     return revision
+
+
+def settle_due(db, now=None):
+    """Scheduled: a delivered order settles once its 7-day hold has passed with no open revision or dispute."""
+    now = now or datetime.now(UTC)
+    held = select(PayrollRecord.id).where(
+        PayrollRecord.order_id == Order.id,
+        or_(PayrollRecord.status == PayrollStatus.DISPUTED, PayrollRecord.retention_release_at > now),
+    )
+    revising = select(RevisionRequest.id).where(
+        RevisionRequest.order_id == Order.id, RevisionRequest.status.in_(["requested", "approved"])
+    )
+    recent = select(DeliveryVersion.id).where(
+        DeliveryVersion.order_id == Order.id, DeliveryVersion.created_at > now - timedelta(days=7)
+    )
+    orders = db.scalars(
+        select(Order)
+        .where(Order.status == OrderStatus.DELIVERED, ~held.exists(), ~revising.exists(), ~recent.exists())
+        .with_for_update(skip_locked=True)
+    ).all()
+    from app.core.orchestration import transition
+
+    for order in orders:
+        transition(order, OrderStatus.SETTLEMENT_ELIGIBLE)
+        audit.record(
+            db, actor_id=None, action="order.settlement_eligible", entity_type="order", entity_id=order.id
+        )
+    db.commit()
+    return len(orders)

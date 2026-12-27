@@ -51,8 +51,6 @@ class IntakeIn(BaseModel):
     confidentiality_accepted: bool
     glossary: list[dict[str, str]] = Field(default_factory=list, max_length=500)
     reference_notes: str = Field(default="", max_length=5000)
-    ai_authorized: bool = False
-    external_ai_authorized: bool = False
 
     @model_validator(mode="after")
     def validate_gates(self):
@@ -66,8 +64,6 @@ class IntakeIn(BaseModel):
             raise ValueError("Court formats require true verbatim")
         if (self.transcript_type == TranscriptType.PLAIN_VERBATIM) != (self.proceeding_type == "non_court"):
             raise ValueError("Proceeding type must match the transcript format")
-        if self.external_ai_authorized and not self.ai_authorized:
-            raise ValueError("External AI consent requires AI authorization")
         if not self.delivery_formats:
             raise ValueError("Select at least one delivery format")
         if any(not g.get("term", "").strip() for g in self.glossary):

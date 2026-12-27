@@ -72,6 +72,9 @@ def create_contact(body: ContactIn, request: Request, db: DbSession) -> dict:
         status="new",
     )
     db.add(message)
+    from app.services import notify
+
+    notify.send(db, notify.admins(db), "contact_message", detail=body.topic, href="/admin/contact-messages")
     db.commit()
     return {"ok": True}
 

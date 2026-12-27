@@ -1,35 +1,90 @@
 import { api, API_URL } from "./client";
 
-export type Quote = { id: string; amount: string; currency: string; expires_at: string; payment_status: string; payment_plan: "full" | "bespoke"; breakdown: Record<string, unknown> };
+export type Quote = {
+  id: string; amount: string; currency: string; expires_at: string; accepted_at: string | null; payment_status: string;
+  payment_plan: "full" | "bespoke"; breakdown: Record<string, unknown>;
+};
 export type Intake = Record<string, string | number | boolean | null | unknown[] | Record<string, unknown>>;
+export type Volume = { number: number; first_page: number; last_page: number };
+export type Delivery = { id: string; version: number; created_at: string; redacted: boolean; volumes: Volume[] };
 export type Order = {
   id: string; reference: string; matter_name: string; status: string; created_at: string;
+  transcript_type: string; delivery_tier: string;
   commercial_gate_required: boolean; quote: Quote | null; intake?: Intake | null;
   media: { id: string; kind: string; mime_type: string; scan_status: string; duration_seconds: number | null; size_bytes: number }[];
-  deliveries?: { id: string; version: number; created_at: string; redacted: boolean }[];
+  deliveries?: Delivery[];
+  timeline?: { label: string; at: string }[];
   revisions?: { id: string; reason: string; status: string; decision_notes: string | null }[];
 };
+export type Estimate = {
+  bespoke: boolean; reason: string | null; amount?: string; currency?: string; rate_per_minute?: string;
+  items?: { label: string; rate: string }[];
+};
+export type Invoice = { reference: string; client: string; receipt: boolean; quote: Quote };
+export type UploadKind = "recording" | "reference" | "transcript";
+
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
+
+/** Browsers report several names (or none) for the same audio type, so the extension decides. */
+const MIME_BY_EXTENSION: Record<string, string> = {
+  mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", ogg: "audio/ogg", pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+};
+export function uploadMime(file: File): string {
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  if (extension === "mp4" || extension === "webm") return `${file.type.startsWith("audio/") ? "audio" : "video"}/${extension}`;
+  const mime = MIME_BY_EXTENSION[extension];
+  if (!mime) throw new Error("Use an MP3, WAV, M4A, OGG, WebM or MP4 recording, or a PDF or DOCX document.");
+  return mime;
+}
+
+/** fetch() can't report upload progress, so the file itself goes through XMLHttpRequest. */
+function put(url: string, headers: Record<string, string>, file: File, onProgress: (percent: number) => void) {
+  return new Promise<void>((resolve, reject) => {
+    const failed = () => reject(new Error("The upload failed. Check your connection and try again."));
+    const request = new XMLHttpRequest();
+    request.open("PUT", url);
+    for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+    request.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
+    request.onload = () => (request.status >= 200 && request.status < 300 ? resolve() : failed());
+    request.onerror = failed;
+    request.send(file);
+  });
+}
+
 export const productionApi = {
   orders: () => api<Order[]>("/client/orders"),
   order: (id: string) => api<Order>(`/client/orders/${id}`),
+  estimate: (body: Intake) => api<Estimate>("/public/estimate", { method: "POST", ...json(body) }),
   create: (body: Intake) => api<Order>("/client/orders", { method: "POST", ...json(body) }),
   checkout: (id: string) => api<{ url: string }>(`/client/orders/${id}/checkout`, { method: "POST" }),
   revision: (id: string, reason: string) => api(`/client/orders/${id}/revisions`, { method: "POST", ...json({ reason }) }),
-  invoice: (id: string) => api<{ reference: string; client: string; receipt: boolean; quote: Quote }>(`/client/orders/${id}/invoice`),
-  upload: async (id: string, file: File, kind: "recording" | "reference" | "transcript") => {
+  invoice: (id: string) => api<Invoice>(`/client/orders/${id}/invoice`),
+  verifyUpload: (id: string, mediaId: string) => api(`/client/orders/${id}/uploads/${mediaId}/complete`, { method: "POST" }),
+  removeUpload: (id: string, mediaId: string) => api(`/client/orders/${id}/uploads/${mediaId}`, { method: "DELETE" }),
+  upload: async (id: string, file: File, kind: UploadKind, onProgress: (percent: number) => void) => {
     const signed = await api<{ id: string; url: string; headers: Record<string, string> }>(`/client/orders/${id}/uploads`,
-      { method: "POST", ...json({ filename: file.name, mime_type: file.type, size_bytes: file.size, kind }) });
-    const response = await fetch(signed.url, { method: "PUT", headers: signed.headers, body: file });
-    if (!response.ok) throw new Error("The upload failed. Please try again.");
-    return api(`/client/orders/${id}/uploads/${signed.id}/complete`, { method: "POST" });
+      { method: "POST", ...json({ filename: file.name, mime_type: uploadMime(file), size_bytes: file.size, kind }) });
+    await put(signed.url, signed.headers, file, onProgress);
+    return productionApi.verifyUpload(id, signed.id);
   },
 };
-export async function downloadDelivery(orderId: string, versionId: string, format: "pdf" | "docx", redacted = false) {
-  const response = await fetch(`${API_URL}/api/v1/client/orders/${orderId}/deliveries/${versionId}/${format}?redacted=${redacted}`, { credentials: "include" });
-  if (!response.ok) throw new Error(await response.text());
+
+/** Fetch a protected file and hand it to the browser under the name the server gave it. */
+export async function downloadFile(path: string, fallbackName: string) {
+  const response = await fetch(`${API_URL}/api/v1${path}`, { credentials: "include" });
+  if (!response.ok) throw new Error("The download failed. Refresh the page and try again.");
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
-  link.href = url; link.download = `transcript${redacted ? "-redacted" : ""}.${format}`; link.click();
+  link.href = url;
+  link.download = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ?? fallbackName;
+  link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function downloadDelivery(orderId: string, reference: string, delivery: Delivery, format: "pdf" | "docx", redacted = false, volume?: number) {
+  const query = `redacted=${redacted}${volume ? `&volume=${volume}` : ""}`;
+  // The header is hidden from scripts across origins, so build the same name here as well.
+  const name = `${reference}-v${delivery.version}${volume ? `-vol${volume}` : ""}${redacted ? "-redacted" : ""}.${format}`;
+  return downloadFile(`/client/orders/${orderId}/deliveries/${delivery.id}/${format}?${query}`, name);
 }

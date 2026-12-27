@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { publicApi } from "@/lib/api/public";
 import { canAccessArea, safeNext, type AppRole, type SessionInfo } from "@/lib/auth/session";
-import { signInError } from "./role-gate";
+import { SignInFailure } from "./role-gate";
 import { SplitLoginCard } from "./split-login-card";
 
 /** Where to go after sign-in: force password change first, then `next` or role home. */
@@ -45,11 +45,11 @@ export function LoginView() {
       <SplitLoginCard
         variant="side"
         panelLabel="STAFF LOGIN"
-        onSignIn={async (email, password) => {
+        onSignIn={async (email, password, code) => {
           try {
-            target.current = destination(await publicApi.login(email, password), next);
+            target.current = destination(await publicApi.login(email, password, code), next);
           } catch (err) {
-            throw new Error(signInError(err));
+            throw new SignInFailure(err);
           }
         }}
         onSuccess={() => router.replace(target.current ?? "/")}

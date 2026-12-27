@@ -1,0 +1,141 @@
+"""Administrator operations: overview, order detail, margins, audit, exports, pricing rules and templates."""
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from fastapi import APIRouter, Query
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from app import audit
+from app.models.enums import DeliveryTier, TranscriptType
+from app.rules.loader import load_spec
+from app.security.rbac import CurrentAdmin, DbSession
+from app.services import commercial_settings, intake, notify, operations
+
+router = APIRouter(prefix="/admin", tags=["operations"])
+
+
+def _csv(text: str, name: str) -> Response:
+    return Response(
+        text,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "private, no-store"},
+    )
+
+
+@router.get("/overview")
+def overview(_: CurrentAdmin, db: DbSession) -> dict:
+    return operations.overview(db)
+
+
+@router.get("/orders/{order_id}")
+def order_detail(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return operations.order_detail(db, intake.owned_order(db, admin, order_id))
+
+
+@router.get("/margins")
+def margins(_: CurrentAdmin, db: DbSession) -> list[dict]:
+    return operations.margins(db)
+
+
+@router.get("/audit")
+def audit_log(
+    _: CurrentAdmin,
+    db: DbSession,
+    q: str = Query(default="", max_length=200),
+    since: datetime | None = None,
+    until: datetime | None = None,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict:
+    return operations.audit_search(db, q=q, since=since, until=until, offset=offset, limit=limit)
+
+
+@router.get("/audit.csv")
+def audit_csv(
+    admin: CurrentAdmin,
+    db: DbSession,
+    q: str = Query(default="", max_length=200),
+    since: datetime | None = None,
+    until: datetime | None = None,
+) -> Response:
+    rows = operations.audit_search(db, q=q, since=since, until=until, limit=10_000)["items"]
+    audit.record(db, actor_id=admin.id, action="audit.exported", entity_type="audit_log", entity_id="export",
+                 meta={"rows": len(rows), "q": q})  # fmt: skip
+    db.commit()
+    return _csv(
+        operations.to_csv(rows, ["created_at", "actor", "action", "entity_type", "entity_id", "details"]),
+        "lexscribe-audit.csv",
+    )
+
+
+@router.get("/payroll")
+def payroll(_: CurrentAdmin, db: DbSession) -> list[dict]:
+    return operations.payroll(db)
+
+
+@router.get("/payroll.csv")
+def payroll_csv(admin: CurrentAdmin, db: DbSession) -> Response:
+    rows = operations.payroll(db)
+    audit.record(db, actor_id=admin.id, action="payroll.exported", entity_type="payroll_record", entity_id="export",
+                 meta={"rows": len(rows)})  # fmt: skip
+    db.commit()
+    columns = ["reference", "worker", "role", "currency", "amount", "retained", "release_at", "status", "paid_at"]
+    return _csv(operations.to_csv(rows, columns), "lexscribe-payroll.csv")
+
+
+@router.get("/rules")
+def rules(_: CurrentAdmin) -> list[dict]:
+    """The format rule specs that drive the editor, validator, exports and onboarding test."""
+    return [load_spec(kind) for kind in TranscriptType]
+
+
+class SurchargesIn(BaseModel):
+    poor_audio: Decimal = Field(ge=0, le=100, decimal_places=2)
+    extra_speaker: Decimal = Field(ge=0, le=100, decimal_places=2)
+    heavy_accents: Decimal = Field(ge=0, le=100, decimal_places=2)
+    true_verbatim: Decimal = Field(ge=0, le=100, decimal_places=2)
+    timestamps: Decimal = Field(ge=0, le=100, decimal_places=2)
+
+
+class TierMultipliersIn(BaseModel):
+    standard: Decimal = Field(gt=0, le=20)
+    expedited: Decimal = Field(gt=0, le=20)
+    rush: Decimal = Field(gt=0, le=20)
+    same_day: Decimal = Field(gt=0, le=20)
+
+
+assert set(TierMultipliersIn.model_fields) == {t.value for t in DeliveryTier}
+
+
+class QuoteRulesIn(BaseModel):
+    tier_multipliers: TierMultipliersIn
+    surcharges: SurchargesIn
+
+
+@router.put("/commercial-settings/quote-rules")
+def set_quote_rules(body: QuoteRulesIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return commercial_settings.set_quote_rules(db, admin=admin, rules=body.model_dump(mode="json"))
+
+
+class NotificationTemplateIn(BaseModel):
+    title: str = Field(min_length=3, max_length=160)
+    body: str = Field(min_length=1, max_length=1000)
+    email: bool
+
+
+@router.get("/notification-templates")
+def notification_templates(_: CurrentAdmin, db: DbSession) -> list[dict]:
+    return notify.templates(db)
+
+
+@router.put("/notification-templates/{kind}")
+def save_notification_template(kind: str, body: NotificationTemplateIn, admin: CurrentAdmin, db: DbSession):
+    return notify.save_template(db, admin, kind, body.model_dump())
+
+
+@router.delete("/notification-templates/{kind}")
+def restore_notification_template(kind: str, admin: CurrentAdmin, db: DbSession):
+    return notify.save_template(db, admin, kind, None)

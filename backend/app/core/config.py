@@ -43,6 +43,11 @@ class Settings(BaseSettings):
     # Selected production model after the five-candidate benchmark (docs §1.1). Empty = none selected yet.
     ai_default_model: str = ""
     assemblyai_api_key: str = ""
+    deepgram_api_key: str = ""
+    # Our own GPU service for the open-weight models. Audio sent here counts as never leaving our control,
+    # so this must never point at a third party.
+    self_hosted_asr_url: str = ""
+    self_hosted_asr_token: str = ""
 
     # Worker gates (ops plan §08): pre-shift assessment validity window
     preshift_assessment_valid_hours: int = 12
@@ -53,6 +58,8 @@ class Settings(BaseSettings):
     resend_api_key: str = ""
     resend_from_email: str = "LexScribe <noreply@lexscribe.solutions>"
     otp_pepper: str = ""
+    # Ask admins and workers for an emailed code after their password. Needs working email delivery.
+    login_mfa_required: bool = True
 
 
 @lru_cache

@@ -443,6 +443,11 @@ export default function AdminTasksPage() {
                         value={details.template_options?.margin_inches ?? .8}
                         onChange={(e) => setDetails((d) => ({ ...d, template_options: { ...d.template_options, margin_inches: Number(e.target.value) } }))} />
                     </label>
+                    <label className="block">Pages per volume (0 keeps one document)
+                      <input className={fieldClass} type="number" min="0" max="2000" step="1"
+                        value={details.template_options?.volume_pages ?? 0}
+                        onChange={(e) => setDetails((d) => ({ ...d, template_options: { ...d.template_options, volume_pages: Math.trunc(Number(e.target.value)) } }))} />
+                    </label>
                     {(["caption", "parties", "recording_date", "stipulations"] as const).map((key) => <label key={key} className="block">
                       {key.replaceAll("_", " ")}
                       <input className={fieldClass} value={details.template_options?.[key] ?? ""}
@@ -525,7 +530,7 @@ export default function AdminTasksPage() {
                         }))
                       }
                     />
-                    AI draft authorized
+                    AI draft allowed (client permission on file)
                   </label>
                   <label className="flex items-center gap-2 text-sm font-medium text-navy">
                     <input

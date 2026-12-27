@@ -2,87 +2,99 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { api } from "@/lib/api/client";
+import { ClipboardList } from "lucide-react";
+import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
+import { ErrorCard, LoadingCard } from "@/components/ui/states";
+import { DataTable, inputClass } from "@/components/ui/data-table";
+import { operationsApi } from "@/lib/api/operations";
 import type { Order } from "@/lib/api/production";
 import { useResource } from "@/lib/api/use-resource";
-import { errorMessage } from "@/lib/api/worker";
-import { Button, Card } from "@/components/ui/primitives";
-import { ErrorCard, LoadingCard } from "@/components/ui/states";
+import { dateOnly, FORMAT_LABEL, money, ORDER_STATUS, PAYMENT_LABEL, words } from "@/lib/order-labels";
 
-type Revision={id:string;order_id:string;reason:string;status:string};
+const STAGES = ["Intake", "Production", "Quality review", "Delivered"];
+const stageOf = (order: Order) => ORDER_STATUS[order.status]?.step ?? 0;
+const quoteLine = (order: Order) =>
+  order.quote ? `${money(order.quote.amount, order.quote.currency)} · ${PAYMENT_LABEL[order.quote.payment_status] ?? words(order.quote.payment_status)}` : "Needs a quote";
+
+function StatusBadge({ status }: { status: string }) {
+  const s = ORDER_STATUS[status];
+  return <Badge tone={s?.tone ?? "neutral"}>{s?.staff ?? words(status)}</Badge>;
+}
+
 export default function AdminOrdersPage() {
-  const {data,error,loading,reload}=useResource(async()=>{
-    const [orders,revisions]=await Promise.all([api<Order[]>("/admin/orders"),api<Revision[]>("/admin/revisions")]);
-    return {orders,revisions};
-  });
-  const [message,setMessage]=useState("");
-  const [busy,setBusy]=useState(false);
-  async function act(path:string,body?:unknown){
-    setBusy(true);setMessage("");
-    try{await api(path,{method:"POST",...(body?{body:JSON.stringify(body)}:{})});reload();}
-    catch(e){setMessage(errorMessage(e));}finally{setBusy(false);}
-  }
-  if(loading&&!data)return <LoadingCard rows={4}/>;
-  if(error)return <ErrorCard error={error} onRetry={reload}/>;
-  return <div className="space-y-4"><h1 className="font-display text-2xl text-navy">Orders and intake review</h1>
-    {message&&<p role="alert" className="text-error">{message}</p>}
-    {data?.orders.map(order=><Card key={order.id}>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><p className="text-xs text-muted">{order.reference}</p><h2 className="text-lg font-semibold text-navy">{order.matter_name}</h2>
-          <p className="text-sm text-muted">{order.status.replaceAll("_"," ")} · {order.quote?`${order.quote.currency} ${order.quote.amount} · ${order.quote.payment_status}`:"Needs a reviewed quote"}</p></div>
-        <Link href="/admin/tasks" className="text-sm text-violet">Open task management</Link>
-      </div>
-      <details className="my-3 text-sm text-navy"><summary className="cursor-pointer">Intake and files</summary>
-        <dl className="my-2 grid gap-2 md:grid-cols-2">{Object.entries(order.intake??{}).map(([key,value])=><div key={key}>
-          <dt className="text-xs text-muted">{key.replaceAll("_"," ")}</dt><dd className="break-words">{typeof value==="object"?JSON.stringify(value):String(value)}</dd>
-        </div>)}</dl>
-        {order.media.map((m,i)=><p key={m.id}>File {i+1} · {m.kind} · {m.scan_status} · {m.duration_seconds??"?"}s</p>)}
-      </details>
-      {["juvenile","termination","parental_rights"].includes(String(order.intake?.case_type)) && <form className="my-3 space-y-2"
-        onSubmit={e=>{
-          e.preventDefault(); const form=new FormData(e.currentTarget);
-          const identities:Record<string,string>={};
-          for(const line of String(form.get("identities")??"").split("\n").filter(x=>x.trim())){
-            const at=line.lastIndexOf("=");
-            if(at<1||!line.slice(at+1).trim()){setMessage("Use Full Name = Initials on each line.");return;}
-            identities[line.slice(0,at).trim()]=line.slice(at+1).trim();
-          }
-          setBusy(true);
-          void api(`/admin/tasks/orders/${order.id}`,{method:"PATCH",body:JSON.stringify({protected_identities:identities})})
-            .then(()=>setMessage("Protected identities confirmed.")).catch(e=>setMessage(errorMessage(e))).finally(()=>setBusy(false));
-        }}>
-        <label className="block text-sm text-navy">Approved protected names · Full Name = Initials
-          <textarea name="identities" className="mt-1 w-full rounded-btn border border-line bg-surface p-2 text-sm" rows={2}/>
+  const { data, error, loading, reload } = useResource(operationsApi.orders);
+  const [query, setQuery] = useState("");
+  const [stage, setStage] = useState("");
+  const [view, setView] = useState<"board" | "table">("board");
+  if (loading && !data) return <LoadingCard rows={6} />;
+  if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
+
+  const needle = query.trim().toLowerCase();
+  const orders = data.filter(
+    (o) => (stage === "" || stageOf(o) === Number(stage)) &&
+      (!needle || `${o.reference} ${o.matter_name} ${o.intake?.client_name ?? ""} ${o.intake?.firm ?? ""}`.toLowerCase().includes(needle)),
+  );
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="min-w-56 flex-1 text-sm text-navy">Search
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Reference, matter, client or firm" className={inputClass} />
         </label>
-        <Button disabled={busy} variant="secondary">Confirm protected identities</Button>
-      </form>}
-      {["order_received","intake_review"].includes(order.status)&&<div className="space-y-3">
-        <form className="flex flex-wrap gap-2" onSubmit={e=>{
-          e.preventDefault();const form=new FormData(e.currentTarget);
-          void act(`/admin/orders/${order.id}/quote`,{amount:form.get("amount"),reason:form.get("reason"),payment_plan:form.get("payment_plan")});
-        }}>
-          <input aria-label="Agreed quote amount" name="amount" type="number" min=".01" step=".01" required placeholder="Agreed USD amount" className="rounded-btn border border-line bg-surface p-2 text-sm"/>
-          <input aria-label="Reason for quote" name="reason" minLength={5} required placeholder="Quote / re-quote reason" className="rounded-btn border border-line bg-surface p-2 text-sm"/>
-          <select name="payment_plan" aria-label="Payment terms" className="rounded-btn border border-line bg-surface p-2 text-sm">
-            <option value="full">Full prepayment</option><option value="bespoke">50% deposit + authorized balance</option>
+        <label className="text-sm text-navy">Stage
+          <select value={stage} onChange={(e) => setStage(e.target.value)} className={inputClass}>
+            <option value="">All stages</option>
+            {STAGES.map((s, i) => <option key={s} value={i}>{s}</option>)}
           </select>
-          <Button variant="secondary" disabled={busy}>Issue reviewed quote</Button>
-        </form>
-        <Button disabled={busy} onClick={()=>void act(`/admin/orders/${order.id}/approve-intake`)}>Approve intake for assignment</Button>
-        <p className="text-xs text-muted">Verified payment, complete scanned recordings and matching audio duration are required.</p>
-      </div>}
-    </Card>)}
-    <h2 className="font-display text-xl text-navy">Revision review</h2>
-    {data?.revisions.filter(r=>r.status==="requested").map(r=><Card key={r.id}>
-      <p className="text-sm text-navy">{r.reason}</p>
-      <form className="mt-2 flex flex-wrap gap-2" onSubmit={e=>{
-        e.preventDefault();const form=new FormData(e.currentTarget);const action=(e.nativeEvent as SubmitEvent).submitter?.getAttribute("value");
-        void act(`/admin/revisions/${r.id}/decide`,{approve:action==="approve",notes:form.get("notes")});
-      }}>
-        <input name="notes" required minLength={5} placeholder="Decision notes" aria-label="Revision decision notes" className="rounded-btn border border-line bg-surface p-2 text-sm"/>
-        <Button disabled={busy} value="approve">Approve revision</Button>
-        <Button disabled={busy} variant="secondary" value="reject">Reject</Button>
-      </form>
-    </Card>)}
-  </div>;
+        </label>
+        <Button variant="secondary" onClick={() => setView(view === "board" ? "table" : "board")}>{view === "board" ? "Show as table" : "Show as board"}</Button>
+      </div>
+
+      {orders.length === 0 ? (
+        <Card>
+          <EmptyState icon={ClipboardList} title={data.length ? "No orders match" : "No orders yet"}
+            description={data.length ? "Change the search or stage." : "New client orders appear here for intake review."} />
+        </Card>
+      ) : view === "board" ? (
+        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {STAGES.map((name, i) => {
+            const column = orders.filter((o) => stageOf(o) === i);
+            if (stage !== "" && Number(stage) !== i) return null;
+            return (
+              <section key={name} aria-label={name} className="rounded-card bg-skeleton p-3">
+                <h2 className="mb-3 flex justify-between px-1 text-sm font-semibold text-navy">{name}<span className="text-muted">{column.length}</span></h2>
+                <ul className="space-y-3">
+                  {column.map((o) => (
+                    <li key={o.id}>
+                      <Link href={`/admin/orders/${o.id}`} className="block rounded-btn border border-line/60 bg-surface p-3 shadow-card hover:border-violet">
+                        <span className="block font-mono text-xs text-muted">{o.reference}</span>
+                        <span className="my-1 block text-sm font-semibold break-words text-navy">{o.matter_name}</span>
+                        <StatusBadge status={o.status} />
+                        <span className="mt-2 block text-xs text-muted">{quoteLine(o)}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      ) : (
+        <Card>
+          <DataTable headers={["Order", "Client", "Format", "Status", "Quote", "Created"]} minWidth={860}>
+            {orders.map((o) => (
+              <tr key={o.id}>
+                <td><Link href={`/admin/orders/${o.id}`} className="font-semibold text-violet">{o.reference}</Link><span className="block text-xs text-muted">{o.matter_name}</span></td>
+                <td>{String(o.intake?.client_name ?? "—")}</td>
+                <td>{FORMAT_LABEL[o.transcript_type] ?? words(o.transcript_type)}</td>
+                <td><StatusBadge status={o.status} /></td>
+                <td>{quoteLine(o)}</td>
+                <td>{dateOnly(o.created_at)}</td>
+              </tr>
+            ))}
+          </DataTable>
+        </Card>
+      )}
+    </div>
+  );
 }

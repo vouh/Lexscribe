@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.core.errors import Conflict, DomainError, Forbidden, NotFound
 from app.models import Order
 from app.models.enums import ClearanceLevel, TranscriptType, UserRole, VerificationStatus
-from app.models.production import DeliveryVersion, Quote, RevisionRequest
+from app.models.production import DeliveryVersion, DeliveryVolume, Quote, RevisionRequest
 from app.payments.checkout import apply_paid_session, checkout
 from app.schemas.production import (
     IntakeIn,
@@ -189,6 +189,7 @@ class WorkerQualification(BaseModel):
     jurisdictions: list[Literal["Texas"]] = Field(default_factory=list)
     transcript_types: list[TranscriptType] = Field(default_factory=list)
     review_notes: str = Field(min_length=5, max_length=2000)
+    csr_eligible: bool | None = None
 
 
 @router.get("/admin/workers")
@@ -200,7 +201,13 @@ def worker_qualifications(admin: CurrentAdmin, db: DbSession):
         {
             "id": str(u.id),
             "name": u.full_name,
+            "email": u.email,
             "role": u.role.value,
+            "skills": p.skills,
+            "certifications": p.certifications,
+            "csr_number": p.csr_number,
+            "csr_eligible": p.csr_eligible,
+            "assessment_passed_at": p.last_assessment_passed_at,
             "verification_status": p.verification_status.value,
             "clearance_level": p.clearance_level.value,
             "jurisdictions": p.jurisdictions,
@@ -220,6 +227,10 @@ def qualify_worker(worker_id: uuid.UUID, body: WorkerQualification, admin: Curre
     profile = db.get(WorkerProfile, worker_id)
     if profile is None:
         raise NotFound("Worker profile not found")
+    if body.csr_eligible and not profile.csr_number:
+        raise Conflict("The worker must enter their Texas CSR number before it can be verified")
+    if body.csr_eligible is not None:
+        profile.csr_eligible = body.csr_eligible
     profile.verification_status = body.verification_status
     profile.clearance_level = body.clearance_level
     profile.jurisdictions = sorted(set(body.jurisdictions))
@@ -311,11 +322,12 @@ def sample_document(format: str):
 
 @router.get("/client/orders")
 def orders(user: CurrentUser, db: DbSession):
-    require_client(user)
-    return [
-        intake.order_out(db, o)
-        for o in db.scalars(select(Order).where(Order.client_id == user.id).order_by(Order.created_at.desc()))
-    ]
+    query = select(Order).order_by(Order.created_at.desc())
+    # Super admins may open the client dashboard read-only and see every order, as on /client/deliveries.
+    if user.role != UserRole.SUPER_ADMIN:
+        require_client(user)
+        query = query.where(Order.client_id == user.id)
+    return [intake.order_out(db, o) for o in db.scalars(query)]
 
 
 @router.post("/client/orders", status_code=201)
@@ -327,22 +339,8 @@ def new_order(body: IntakeIn, user: CurrentUser, db: DbSession):
 def order_detail(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
     order = intake.owned_order(db, user, order_id)
     result = intake.order_out(db, order, include_intake=True)
-    versions = list(
-        db.scalars(
-            select(DeliveryVersion)
-            .where(DeliveryVersion.order_id == order.id)
-            .order_by(DeliveryVersion.version.desc())
-        )
-    )
-    result["deliveries"] = [
-        {
-            "id": str(v.id),
-            "version": v.version,
-            "created_at": v.created_at,
-            "redacted": v.redacted_pdf is not None,
-        }
-        for v in versions
-    ]
+    result["deliveries"] = intake.deliveries_out(db, order)
+    result["timeline"] = intake.client_timeline(db, order)
     result["revisions"] = [
         {"id": str(r.id), "reason": r.reason, "status": r.status, "decision_notes": r.decision_notes}
         for r in db.scalars(select(RevisionRequest).where(RevisionRequest.order_id == order.id))
@@ -416,12 +414,20 @@ def download(
     user: CurrentUser,
     db: DbSession,
     redacted: bool = False,
+    volume: int | None = None,
 ):
     order = intake.owned_order(db, user, order_id)
     version = db.get(DeliveryVersion, version_id)
     if not version or version.order_id != order.id or format not in {"pdf", "docx"}:
         raise NotFound("Delivery not found")
-    data = getattr(version, ("redacted_" if redacted else "") + format)
+    source = version
+    if volume is not None:
+        source = db.scalar(
+            select(DeliveryVolume).where(DeliveryVolume.delivery_id == version.id, DeliveryVolume.number == volume)
+        )
+        if source is None:
+            raise NotFound("Volume not found")
+    data = getattr(source, ("redacted_" if redacted else "") + format)
     if data is None:
         raise NotFound("No approved redacted copy exists")
     audit.record(
@@ -430,7 +436,7 @@ def download(
         action="delivery.downloaded",
         entity_type="delivery_version",
         entity_id=version.id,
-        meta={"format": format, "redacted": redacted},
+        meta={"format": format, "redacted": redacted, "volume": volume},
     )
     db.commit()
     mime = (
@@ -442,7 +448,7 @@ def download(
         data,
         media_type=mime,
         headers={
-            "Content-Disposition": f'attachment; filename="{order.reference}-v{version.version}.{format}"',
+            "Content-Disposition": f'attachment; filename="{order.reference}-v{version.version}{f'-vol{volume}' if volume else ''}{'-redacted' if redacted else ''}.{format}"',
             "Cache-Control": "private, no-store",
         },
     )
@@ -490,43 +496,6 @@ def revision_queue(admin: CurrentAdmin, db: DbSession):
 def revision_decide(revision_id: uuid.UUID, body: RevisionDecision, admin: CurrentAdmin, db: DbSession):
     r = delivery.decide_revision(db, admin, revision_id, body)
     return {"id": str(r.id), "status": r.status}
-
-
-@router.get("/admin/audit")
-def audit_log(admin: CurrentAdmin, db: DbSession, limit: int = 100):
-    from app.models import AuditLog
-
-    rows = db.scalars(select(AuditLog).order_by(AuditLog.created_at.desc()).limit(max(1, min(limit, 500))))
-    return [
-        {
-            "id": str(r.id),
-            "actor_id": str(r.actor_id) if r.actor_id else None,
-            "action": r.action,
-            "entity_id": str(r.entity_id),
-            "created_at": r.created_at,
-        }
-        for r in rows
-    ]
-
-
-@router.get("/admin/payroll")
-def payroll_records(admin: CurrentAdmin, db: DbSession):
-    from app.models import PayrollRecord
-
-    return [
-        {
-            "id": str(r.id),
-            "order_id": str(r.order_id),
-            "worker_id": str(r.worker_id),
-            "role": r.role.value,
-            "currency": r.currency,
-            "amount": str(r.calculated_amount),
-            "retained": str(r.retained_amount),
-            "release_at": r.retention_release_at,
-            "status": r.status.value,
-        }
-        for r in db.scalars(select(PayrollRecord).order_by(PayrollRecord.created_at.desc()))
-    ]
 
 
 @router.post("/admin/payroll/release-retention")

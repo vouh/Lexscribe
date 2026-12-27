@@ -28,10 +28,10 @@ export type RegisterResult = {
 
 export const publicApi = {
   /** Development sign-in; the backend sets the httpOnly session cookie. */
-  login: (email: string, password: string) =>
+  login: (email: string, password: string, code?: string) =>
     api<SessionInfo>("/public/login", {
       method: "POST",
-      ...json({ email, password }),
+      ...json({ email, password, code }),
     }),
   /** Sign-up step 1: email a 6-digit verification code. */
   registerStart: (email: string) =>

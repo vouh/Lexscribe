@@ -93,7 +93,6 @@ def test_pending_register_then_approve(client, db):
         headers=token_for(boss),
     )
     assert approved.status_code == 200 and approved.json()["status"] == "active"
-    assert (
-        client.post("/api/v1/public/login", json={"email": "pending@example.org", "password": "password123"}).status_code
-        == 200
-    )
+    # Approved staff get past the password and are asked for the emailed code.
+    login = client.post("/api/v1/public/login", json={"email": "pending@example.org", "password": "password123"})
+    assert login.status_code == 401 and login.json()["code"] == "MFA_REQUIRED"

@@ -1,0 +1,343 @@
+"""Workflow notifications: who hears about which event, in the dashboard bell and by email.
+
+Every state change already writes an audit row, so audit.record() calls on_audit() and the rows are added
+to the same transaction: a rolled-back action never notifies anyone. Emails leave after the commit and carry
+only the order reference, never matter names or transcript content.
+"""
+
+import logging
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+from html import escape
+
+from sqlalchemy import event, select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.errors import NotFound
+from app.models import Assignment, Notification, OperationalSetting, Order, User
+from app.models.enums import ADMIN_ROLES, AssignmentStatus, OrderStatus, UserStatus
+from app.models.production import Quote, RevisionRequest
+
+logger = logging.getLogger(__name__)
+SETTING_KEY = "notification_templates"
+_PENDING = "pending_notification_emails"
+
+# kind: (audience, title, body, email by default). Placeholders: {reference}, {detail}.
+DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
+    "order_new": ("Admin", "New order {reference}", "A client submitted a new order for intake review.", True),
+    "payment_received_admin": ("Admin", "Payment confirmed for {reference}", "The order can move to intake approval.", False),
+    "claim_requested": ("Admin", "Task claim on {reference}", "A worker asked to take an open task.", False),
+    "task_declined": ("Admin", "Task declined on {reference}", "Reassign the task. Reason: {detail}", True),
+    "transcript_submitted": ("Admin", "Transcript submitted for {reference}", "Assign or confirm a proofreader.", False),
+    "ready_for_release": ("Admin", "{reference} is ready for release", "The review passed and needs final approval.", True),
+    "redaction_requested": ("Admin", "Redaction approval needed on {reference}", "Record the authorized party's decision.", True),
+    "revision_requested": ("Admin", "Revision requested on {reference}", "The client asked for a correction.", True),
+    "contact_message": ("Admin", "New contact message", "Topic: {detail}", True),
+    "account_pending": ("Admin", "New account awaiting approval", "Requested role: {detail}", False),
+    "task_overdue_admin": ("Admin", "Task overdue on {reference}", "The {detail} task passed its deadline.", True),
+    "quote_ready": ("Client", "Your quote for {reference} is ready", "Review and accept it before it expires.", True),
+    "quote_expiring": ("Client", "Your quote for {reference} expires soon", "Accept it to keep the quoted price.", True),
+    "payment_received": ("Client", "Payment received for {reference}", "Thank you. Your receipt is in your account.", True),
+    "order_in_production": ("Client", "{reference} is in production", "Your order was approved and is being prepared.", True),
+    "delivery_ready": ("Client", "Your transcript for {reference} is ready", "Sign in to download the approved files.", True),
+    "revision_decided": ("Client", "Update on your revision for {reference}", "Your revision request was {detail}.", True),
+    "upload_rejected": ("Client", "A file on {reference} was rejected", "It did not pass our security scan. Upload a clean copy.", True),
+    "account_approved": ("Client and worker", "Your account is approved", "You can now sign in to LexScribe Solutions.", True),
+    "task_offered": ("Worker", "New task: {reference}", "A task was assigned to you. Open it to start.", True),
+    "claim_approved": ("Worker", "Claim approved: {reference}", "You can start the task now.", True),
+    "claim_rejected": ("Worker", "Claim not approved: {reference}", "The task went back to the open list.", False),
+    "review_passed": ("Worker", "Review passed: {reference}", "Your transcript passed quality review.", False),
+    "rework_required": ("Worker", "Changes needed: {reference}", "Open the task to see the review notes.", True),
+    "task_due_soon": ("Worker", "Due soon: {reference}", "Your {detail} task is due within 24 hours.", True),
+    "task_overdue": ("Worker", "Overdue: {reference}", "Your {detail} task passed its deadline.", True),
+    "wallet_credited": ("Worker", "Earnings credited", "{detail} was added to your wallet.", True),
+    "qualification_reviewed": ("Worker", "Your qualifications were reviewed", "Status: {detail}", True),
+}  # fmt: skip
+
+
+def templates(db: Session) -> list[dict]:
+    saved = _overrides(db)
+    return [
+        {
+            "kind": kind,
+            "audience": audience,
+            "title": saved.get(kind, {}).get("title", title),
+            "body": saved.get(kind, {}).get("body", body),
+            "email": saved.get(kind, {}).get("email", email),
+            "customized": kind in saved,
+        }
+        for kind, (audience, title, body, email) in DEFAULTS.items()
+    ]
+
+
+def _overrides(db: Session) -> dict:
+    setting = db.get(OperationalSetting, SETTING_KEY)
+    return dict(setting.value) if setting and setting.value else {}
+
+
+def save_template(db: Session, admin: User, kind: str, value: dict | None) -> list[dict]:
+    """Store an admin's wording, or restore the default when value is None."""
+    from app import audit
+
+    if kind not in DEFAULTS:
+        raise NotFound("Unknown notification")
+    saved = _overrides(db)
+    if value is None:
+        saved.pop(kind, None)
+    else:
+        saved[kind] = value
+    setting = db.get(OperationalSetting, SETTING_KEY)
+    if setting is None:
+        db.add(OperationalSetting(key=SETTING_KEY, value=saved, updated_by=admin.id))
+    else:
+        setting.value, setting.updated_by = saved, admin.id
+    audit.record(
+        db,
+        actor_id=admin.id,
+        action="notification.template_updated",
+        entity_type="operational_setting",
+        entity_id=SETTING_KEY,
+        meta={"kind": kind, "restored_default": value is None},
+    )
+    db.commit()
+    return templates(db)
+
+
+def _fill(text: str, values: dict[str, str]) -> str:
+    # Unknown placeholders stay as typed, so a template mistake can never block a workflow action.
+    return re.sub(r"\{(\w+)\}", lambda m: values.get(m[1], m[0]), text)
+
+
+def admins(db: Session) -> list[User]:
+    return list(db.scalars(select(User).where(User.role.in_(ADMIN_ROLES), User.status == UserStatus.ACTIVE)))
+
+
+def send(db: Session, users, kind: str, *, reference="", detail="", href=None, actor_id=None, dedupe=None) -> None:
+    """Add one notification per active recipient to the caller's transaction."""
+    _, title, body, email = DEFAULTS[kind]
+    custom = _overrides(db).get(kind, {})
+    values = {"reference": reference, "detail": detail}
+    title = _fill(custom.get("title", title), values)[:200]
+    body = _fill(custom.get("body", body), values)
+    for user in users:
+        if user is None or user.status != UserStatus.ACTIVE or user.id == actor_id:
+            continue
+        if dedupe and db.scalar(
+            select(Notification.id).where(Notification.user_id == user.id, Notification.dedupe_key == dedupe)
+        ):
+            continue
+        db.add(Notification(user_id=user.id, kind=kind, title=title, body=body, href=href, dedupe_key=dedupe))
+        if custom.get("email", email):
+            db.info.setdefault(_PENDING, []).append(
+                {"to": user.email, "name": user.full_name, "title": title, "body": body, "href": href, "kind": kind}
+            )
+
+
+def on_audit(db: Session, *, action: str, entity_id: str, actor_id, meta: dict) -> None:
+    handler = _HANDLERS.get(action)
+    if handler:
+        handler(db, uuid.UUID(str(entity_id)), actor_id, meta)
+
+
+def _client(db, order, kind, actor, detail=""):
+    send(db, [db.get(User, order.client_id)], kind, reference=order.reference, detail=detail,
+         href=f"/client/orders/{order.id}", actor_id=actor)  # fmt: skip
+
+
+def _admins(db, order, kind, actor, detail="", href=None):
+    send(db, admins(db), kind, reference=order.reference, detail=detail,
+         href=href or f"/admin/orders/{order.id}", actor_id=actor)  # fmt: skip
+
+
+def _worker(db, task, kind, actor, worker_id=None, detail=""):
+    send(db, [db.get(User, worker_id or task.worker_id)] if (worker_id or task.worker_id) else [], kind,
+         reference=task.order.reference, detail=detail, href=f"/worker/tasks/{task.id}", actor_id=actor)  # fmt: skip
+
+
+def _order_event(*steps):
+    """steps: (audience function, kind)."""
+
+    def handle(db, entity_id, actor, meta):
+        order = db.get(Order, entity_id)
+        if order:
+            for audience, kind in steps:
+                audience(db, order, kind, actor)
+
+    return handle
+
+
+def _task_event(audience, kind):
+    def handle(db, entity_id, actor, meta):
+        task = db.get(Assignment, entity_id)
+        if task is None:
+            return
+        if audience is _worker:
+            _worker(db, task, kind, actor)
+        else:
+            _admins(db, task.order, kind, actor, detail=str(meta.get("reason") or ""))
+
+    return handle
+
+
+def _on_payment(db, entity_id, actor, meta):
+    quote = db.get(Quote, entity_id)
+    order = db.get(Order, quote.order_id) if quote else None
+    if order:
+        _client(db, order, "payment_received", actor)
+        _admins(db, order, "payment_received_admin", actor)
+
+
+def _on_claim_rejected(db, entity_id, actor, meta):
+    task = db.get(Assignment, entity_id)
+    if task and meta.get("worker_id"):
+        _worker(db, task, "claim_rejected", actor, worker_id=uuid.UUID(meta["worker_id"]))
+
+
+def _on_review(db, entity_id, actor, meta):
+    task = db.get(Assignment, entity_id)
+    if task is None:
+        return
+    passed = meta.get("outcome") == "pass"
+    _worker(db, task, "review_passed" if passed else "rework_required", actor)
+    if passed:
+        _admins(db, task.order, "ready_for_release", actor, href="/admin/tasks")
+
+
+def _on_revision_decided(db, entity_id, actor, meta):
+    revision = db.get(RevisionRequest, entity_id)
+    if revision:
+        _client(db, db.get(Order, revision.order_id), "revision_decided", actor,
+                detail="approved" if meta.get("approved") else "not approved")  # fmt: skip
+
+
+def _on_scan(db, entity_id, actor, meta):
+    from app.models import MediaFile
+
+    media = db.get(MediaFile, entity_id)
+    if media and meta.get("clean") is False:
+        _client(db, db.get(Order, media.order_id), "upload_rejected", None)
+
+
+def _on_credit(db, entity_id, actor, meta):
+    from app.models import PayrollRecord
+
+    record = db.get(PayrollRecord, entity_id)
+    if record:
+        send(db, [db.get(User, record.worker_id)], "wallet_credited",
+             detail=f"{meta.get('currency')} {meta.get('amount')}", href="/worker/wallet", actor_id=actor)  # fmt: skip
+
+
+def _on_qualification(db, entity_id, actor, meta):
+    send(db, [db.get(User, entity_id)], "qualification_reviewed", detail=str(meta.get("verification_status")),
+         href="/worker/profile", actor_id=actor)  # fmt: skip
+
+
+def _on_approved(db, entity_id, actor, meta):
+    send(db, [db.get(User, entity_id)], "account_approved", href="/login", actor_id=actor)
+
+
+_HANDLERS = {
+    "order.intake_created": _order_event((_admins, "order_new")),
+    "quote.issued": _order_event((_client, "quote_ready")),
+    "order.intake_approved": _order_event((_client, "order_in_production")),
+    "delivery.frozen": _order_event((_client, "delivery_ready")),
+    "revision.requested": _order_event((_admins, "revision_requested")),
+    "redaction.requested": _order_event((_admins, "redaction_requested")),
+    "payment.confirmed": _on_payment,
+    "task.published": _task_event(_worker, "task_offered"),
+    "task.claim_requested": _task_event(_admins, "claim_requested"),
+    "task.claim_approved": _task_event(_worker, "claim_approved"),
+    "task.claim_rejected": _on_claim_rejected,
+    "assignment.declined": _task_event(_admins, "task_declined"),
+    "transcript.submitted": _task_event(_admins, "transcript_submitted"),
+    "proofreading.returned_for_rework": _task_event(_worker, "rework_required"),
+    "qa.reviewed": _on_review,
+    "revision.decided": _on_revision_decided,
+    "media.scan_completed": _on_scan,
+    "payroll.wallet_credited": _on_credit,
+    "worker.qualification_reviewed": _on_qualification,
+    "user.approved": _on_approved,
+}
+
+
+def run_reminders(db: Session, now: datetime | None = None) -> dict[str, int]:
+    """Scheduled: deadline and quote-expiry reminders, each sent once."""
+    now = now or datetime.now(UTC)
+    soon = now + timedelta(hours=24)
+    active = (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED)
+    tasks = list(db.scalars(select(Assignment).where(Assignment.status.in_(active), Assignment.due_at <= soon)))
+    for task in tasks:
+        due = task.due_at if task.due_at.tzinfo else task.due_at.replace(tzinfo=UTC)
+        overdue = due <= now
+        # The deadline is part of the key, so moving it starts a fresh reminder.
+        key = f"{'overdue' if overdue else 'due'}:{task.id}:{due.isoformat()}"
+        send(db, [task.worker], "task_overdue" if overdue else "task_due_soon", reference=task.order.reference,
+             detail=task.role.value, href=f"/worker/tasks/{task.id}", dedupe=key)  # fmt: skip
+        if overdue:
+            send(db, admins(db), "task_overdue_admin", reference=task.order.reference, detail=task.role.value,
+                 href=f"/admin/orders/{task.order_id}", dedupe=key)  # fmt: skip
+    quotes = db.execute(
+        select(Quote, Order)
+        .join(Order, Order.id == Quote.order_id)
+        .where(
+            Quote.payment_status == "unpaid",
+            Quote.accepted_at.is_(None),
+            Quote.expires_at > now,
+            Quote.expires_at <= now + timedelta(hours=6),
+            Order.status.in_((OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW)),
+        )
+    ).all()
+    from app.services.intake import latest_quote
+
+    sent = 0
+    for quote, order in quotes:
+        if latest_quote(db, order.id).id != quote.id:
+            continue
+        sent += 1
+        send(db, [db.get(User, order.client_id)], "quote_expiring", reference=order.reference,
+             href=f"/client/orders/{order.id}", dedupe=f"quote:{quote.id}")  # fmt: skip
+    db.commit()
+    return {"tasks": len(tasks), "quotes": sent}
+
+
+def render_email(message: dict) -> tuple[str, str]:
+    url = get_settings().app_base_url.rstrip("/") + (message["href"] or "/login")
+    name, title, body = (escape(message[k]) for k in ("name", "title", "body"))
+    html = f"""<!DOCTYPE html>
+<html><body style="font-family:Mulish,system-ui,sans-serif;background:#FEFAF4;padding:32px;color:#1D224C">
+  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:32px;border:1px solid #EADFD0">
+    <p style="font-size:12px;letter-spacing:.2em;color:#B8432A;font-weight:700;text-transform:uppercase">LexScribe Solutions</p>
+    <h1 style="font-family:Georgia,serif;font-size:24px;margin:8px 0 16px">{title}</h1>
+    <p>Hi {name},</p><p>{body}</p>
+    <p style="margin:28px 0"><a href="{escape(url)}" style="background:#F0A401;color:#1D224C;padding:12px 20px;border-radius:10px;text-decoration:none;font-weight:700">Open LexScribe</a></p>
+  </div>
+</body></html>"""
+    return html, f"Hi {message['name']},\n\n{message['title']}\n{message['body']}\n\n{url}\n"
+
+
+def dispatch(messages: list[dict]) -> None:
+    """Queue emails. A broker outage is logged and never fails the action that already committed."""
+    if not get_settings().resend_api_key:
+        return
+    from app.workers.notifications import send_notification_email
+
+    for message in messages:
+        try:
+            send_notification_email.apply_async(args=[message], retry=False)
+        except Exception:
+            logger.exception("Could not queue %s email", message["kind"])
+            return
+
+
+@event.listens_for(Session, "after_commit")
+def _after_commit(session: Session) -> None:
+    messages = session.info.pop(_PENDING, None)
+    if messages:
+        dispatch(messages)
+
+
+@event.listens_for(Session, "after_rollback")
+def _after_rollback(session: Session) -> None:
+    session.info.pop(_PENDING, None)

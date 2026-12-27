@@ -29,6 +29,8 @@ class OtpVerifyIn(BaseModel):
 class LoginIn(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=1, max_length=200)
+    # Emailed code, sent on the second attempt after an MFA_REQUIRED answer.
+    code: str | None = Field(default=None, max_length=8)
 
 
 class RegisterIn(BaseModel):

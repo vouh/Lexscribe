@@ -180,10 +180,12 @@ def reject_claim(db: Session, admin: User, task_id: uuid.UUID) -> Assignment:
     task = assignments_repo.get_task(db, task_id, lock=True)
     if task is None or task.status != AssignmentStatus.WAITING_APPROVAL or task.worker_id is None:
         raise Conflict("This task has no pending claim")
+    claimant = task.worker_id
     task.worker_id = None
     task.status = AssignmentStatus.OFFERED
     task.accepted_at = None
-    audit.record(db, actor_id=admin.id, action="task.claim_rejected", entity_type="assignment", entity_id=task.id)
+    audit.record(db, actor_id=admin.id, action="task.claim_rejected", entity_type="assignment", entity_id=task.id,
+                 meta={"worker_id": str(claimant)})
     db.commit()
     return assignments_repo.get_task(db, task.id) or task
 
@@ -278,6 +280,7 @@ def update_order_details(
         order.certification_required = False
     if redacted_copy_required is not None:
         order.redacted_copy_required = redacted_copy_required
+    ai_before = (order.ai_authorized, order.external_ai_authorized)
     if ai_authorized is not None:
         order.ai_authorized = ai_authorized
         if not ai_authorized:
@@ -323,6 +326,9 @@ def update_order_details(
         action="order.task_details_updated",
         entity_type="order",
         entity_id=order.id,
+        meta={"ai_authorized": order.ai_authorized, "external_ai_authorized": order.external_ai_authorized}
+        if ai_before != (order.ai_authorized, order.external_ai_authorized)
+        else None,
     )
     db.commit()
     db.refresh(order)

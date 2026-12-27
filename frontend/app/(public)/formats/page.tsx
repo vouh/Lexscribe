@@ -58,8 +58,8 @@ export default function FormatsPage() {
           <Link href="/contact?topic=Proofreading" className="ls-more"><PublicIcon name="chat" className="size-4" /> Ask about proofreading</Link>
         </div>
         <div className="ls-panel">
-          <h2>Certified and uncertified delivery</h2>
-          <p>Choose a certified transcript or an uncertified, correctly formatted transcript for your own reporter to certify.</p>
+          <h2>Unsigned reference delivery</h2>
+          <p>We deliver a correctly formatted, unsigned transcript that your own reporter can review and certify.</p>
           <Link href="/delivery" className="ls-more"><PublicIcon name="delivery" className="size-4" /> View delivery options</Link>
         </div>
       </section>

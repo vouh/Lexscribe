@@ -17,6 +17,8 @@ export type TemplateOptions = {
   include_index?: boolean; include_appearances?: boolean; b3_ruled?: boolean;
   caption?: string; font?: "courier_new" | "times_new_roman" | "arial"; margin_inches?: number;
   stipulations?: string; recording_date?: string; parties?: string;
+  /** Split the delivery into volumes of this many pages; 0 or absent keeps one document. */
+  volume_pages?: number;
 };
 
 export type OrderSummary = {

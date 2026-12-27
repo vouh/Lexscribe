@@ -31,10 +31,10 @@ def list_deliveries(user: CurrentUser, db: DbSession) -> list[ClientDelivery]:
     # Super admins may open the client dashboard and see every delivery (oversight / testing).
     if user.role not in (UserRole.CLIENT, UserRole.SUPER_ADMIN):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Client access only")
-    query = select(Order).where(Order.status == OrderStatus.DELIVERED)
+    query = select(Order).where(Order.status.in_((OrderStatus.DELIVERED, OrderStatus.SETTLEMENT_ELIGIBLE)))
     if user.role == UserRole.CLIENT:
         query = query.where(Order.client_id == user.id)
-    orders = db.scalars(query.order_by(Order.updated_at.desc().nullslast(), Order.created_at.desc())).all()
+    orders = db.scalars(query).all()
     deliveries = []
     for order in orders:
         from app.services.delivery import latest
@@ -46,8 +46,8 @@ def list_deliveries(user: CurrentUser, db: DbSession) -> list[ClientDelivery]:
                 id=order.id,
                 reference=order.reference,
                 matter_name=frozen.snapshot.get("matter_name"),
-                delivered_at=order.updated_at or order.created_at,
+                delivered_at=frozen.created_at,
                 transcript=[DeliverySegment(**segment) for segment in frozen.snapshot.get("transcript", [])],
             )
         )
-    return deliveries
+    return sorted(deliveries, key=lambda d: d.delivered_at, reverse=True)

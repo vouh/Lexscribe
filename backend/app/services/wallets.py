@@ -118,6 +118,9 @@ def adjust(
         created_by=admin.id,
     )
     db.add(tx)
+    from app import audit
+    audit.record(db, actor_id=admin.id, action=f"wallet.{tx_type.value}", entity_type="wallet", entity_id=w.id,
+                 meta={"worker_id": str(worker_id), "amount": str(amount), "currency": w.currency, "note": note})
     db.commit()
     db.refresh(w)
     return wallet_out(w)

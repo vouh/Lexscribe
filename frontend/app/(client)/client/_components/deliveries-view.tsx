@@ -24,11 +24,8 @@ export function DeliveriesView() {
   return (
     <div className="w-full space-y-5">
       <header>
-        <h1 className="font-display text-2xl font-semibold text-navy">Delivered transcripts</h1>
+        <h2 className="font-display text-2xl font-semibold text-navy">Delivered transcripts</h2>
         <p className="mt-1 text-sm text-muted">Final transcripts approved by our team.</p>
-        <div className="mt-3 flex gap-4 text-sm font-semibold text-violet">
-          <Link href="/client/new-order">New order</Link><Link href="/client/orders">Track orders and downloads</Link>
-        </div>
       </header>
       {data.length === 0 ? (
         <Card>

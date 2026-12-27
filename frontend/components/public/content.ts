@@ -58,9 +58,9 @@ export const steps = [
     href: "/how-it-works/upload",
     image: "/landing/upload-recreated.webp",
     title: "Upload Confidential Media",
-    body: "Direct-to-Cloudflare R2 encrypted uploads with automated virus scanning and media duration verification.",
+    body: "Encrypted uploads to private storage, with automated virus scanning and media duration verification.",
     details: [
-      ["Prepare your order", "Tell us the transcript format, certification requirements, number of speakers, audio quality, and turnaround you need."],
+      ["Prepare your order", "Tell us the transcript format, number of speakers, audio quality, and turnaround you need."],
       ["Upload through the client portal", "Upload audio or video recordings securely through the client portal. Encrypted uploads are scanned for viruses, and the media duration is verified."],
       ["Include reference material", "Provide a matter glossary, name spellings, exhibits, or prior volumes to help your transcriber prepare an accurate record."],
     ],
@@ -73,7 +73,7 @@ export const steps = [
     body: "Every transcript is prepared by a vetted legal transcriber and verified word-for-word against the audio.",
     details: [
       ["Confidential handling", "Your recording is handled confidentially by the legal transcribers assigned to your order."],
-      ["Assigned legal transcribers", "Work is routed to eligible transcribers based on jurisdiction, transcript type, and clearance. Jobs requiring a CSR signature are assigned only to CSRs."],
+      ["Assigned legal transcribers", "Work is routed to eligible transcribers based on jurisdiction, transcript type, and clearance."],
       ["Verification against the audio", "Every transcript is verified word-for-word against the original recording. Matter glossaries keep names and terminology consistent."],
     ],
   },

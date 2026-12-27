@@ -24,7 +24,7 @@ services:
 
   worker:
     build: { context: ., dockerfile: infrastructure/docker/backend.Dockerfile }
-    command: celery -A app.workers.celery_app worker --loglevel=info
+    command: celery -A app.workers.celery_app worker --beat --schedule=/tmp/celerybeat-schedule --loglevel=info
     env_file: backend/.env.example
     environment:
       DATABASE_URL: postgresql+psycopg://lexscribe:lexscribe@db:5432/lexscribe

@@ -1,27 +1,61 @@
 "use client";
 
-import {useState} from "react";
-import {api} from "@/lib/api/client";
-import {useResource} from "@/lib/api/use-resource";
-import {errorMessage} from "@/lib/api/worker";
-import {Card,Button} from "@/components/ui/primitives";
-import {ErrorCard,LoadingCard} from "@/components/ui/states";
-type Row={id:string;order_id:string;worker_id:string;role:string;currency:string;amount:string;retained:string;release_at:string|null;status:string};
-export default function PayrollPage(){
-  const {data,error,loading,reload}=useResource(()=>api<Row[]>("/admin/payroll"));
-  const [message,setMessage]=useState("");
-  if(loading&&!data)return <LoadingCard rows={4}/>;
-  if(error)return <ErrorCard error={error} onRetry={reload}/>;
-  return <Card><h1 className="font-display text-2xl text-navy">Payroll</h1>
-    <p className="my-3 text-sm text-muted">Admin-set task pay is recorded on delivery. Disputed earnings remain blocked.</p>
-    <Button variant="secondary" onClick={()=>void api("/admin/payroll/release-retention",{method:"POST"}).then(reload).catch(e=>setMessage(errorMessage(e)))}>
-      Release expired retention
-    </Button>
-    {message&&<p role="alert" className="my-2 text-error">{message}</p>}
-    <div className="overflow-auto"><table className="mt-4 w-full text-left text-sm text-navy">
-      <thead><tr><th>Worker</th><th>Role</th><th>Amount</th><th>Retained</th><th>Status</th><th>Release</th></tr></thead>
-      <tbody>{data?.map(r=><tr key={r.id} className="border-t border-line"><td className="py-2">{r.worker_id}</td><td>{r.role}</td>
-        <td>{r.currency} {r.amount}</td><td>{r.retained}</td><td>{r.status}</td><td>{r.release_at?new Date(r.release_at).toLocaleDateString():"—"}</td></tr>)}</tbody>
-    </table></div>
-  </Card>;
+import Link from "next/link";
+import { useState } from "react";
+import { Wallet } from "lucide-react";
+import { Badge, Button, Card, CardTitle, EmptyState, type BadgeTone } from "@/components/ui/primitives";
+import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
+import { DataTable } from "@/components/ui/data-table";
+import { operationsApi } from "@/lib/api/operations";
+import { downloadFile } from "@/lib/api/production";
+import { useResource } from "@/lib/api/use-resource";
+import { errorMessage } from "@/lib/api/worker";
+import { dateOnly, money, words } from "@/lib/order-labels";
+
+const TONES: Record<string, BadgeTone> = { paid: "success", payable: "info", disputed: "error" };
+
+export default function PayrollPage() {
+  const { data, error, loading, reload } = useResource(operationsApi.payroll);
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  if (loading && !data) return <LoadingCard rows={6} />;
+  if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
+
+  async function act(work: () => Promise<unknown>) {
+    setBusy(true); setFailure(null);
+    try { await work(); reload(); } catch (e) { setFailure(errorMessage(e)); } finally { setBusy(false); }
+  }
+  const rows = data.filter((r) => !status || r.status === status);
+
+  return (
+    <Card>
+      <CardTitle action={<Link href="/admin/wallets" className="text-sm font-semibold text-violet">Wallets and payouts</Link>}>Payroll</CardTitle>
+      <p className="text-sm text-muted">Agreed task pay is recorded on delivery. Disputed earnings stay blocked until the revision is resolved.</p>
+      <div className="my-4 flex flex-wrap items-center gap-3">
+        <select aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-btn border border-line bg-surface px-3 py-3 text-sm text-navy">
+          <option value="">All statuses</option>
+          {[...new Set(data.map((r) => r.status))].map((s) => <option key={s} value={s}>{words(s)}</option>)}
+        </select>
+        <Button variant="secondary" disabled={busy} onClick={() => void act(operationsApi.releaseRetention)}>Release expired retention</Button>
+        <Button variant="secondary" disabled={busy} onClick={() => void act(() => downloadFile("/admin/payroll.csv", "lexscribe-payroll.csv"))}>Export CSV</Button>
+      </div>
+      <InlineError message={failure} />
+      {rows.length === 0 ? <EmptyState icon={Wallet} title="No payroll records" description="Records are created when an order is delivered." /> : (
+        <DataTable headers={["Worker", "Order", "Role", "Amount", "Retained", "Status", "Retention ends"]} minWidth={860}>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td className="font-semibold">{r.worker}</td>
+              <td><Link href={`/admin/orders/${r.order_id}`} className="text-violet">{r.reference}</Link></td>
+              <td>{words(r.role)}</td>
+              <td className="tabular-nums">{money(r.amount, r.currency)}</td>
+              <td className="tabular-nums">{money(r.retained, r.currency)}</td>
+              <td><Badge tone={TONES[r.status] ?? "neutral"}>{words(r.status)}</Badge></td>
+              <td>{r.release_at ? dateOnly(r.release_at) : "—"}</td>
+            </tr>
+          ))}
+        </DataTable>
+      )}
+    </Card>
+  );
 }

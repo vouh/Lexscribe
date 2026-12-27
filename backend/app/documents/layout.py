@@ -139,13 +139,46 @@ def paginate(order, segments, speakers, glossary=(), *, timestamps=None, redacte
         {"title": "Matter glossary", "lines": [
             private(f"{g.term}: {g.expansion or ''}") for g in glossary
         ] or ["None recorded"]},
-        {"title": "Sensitive-data index", "lines": [
-            f"{e['category']} — page {e['page']}, line {e['line']}" for e in index
-        ] or ["None found"]},
+        {"title": "Sensitive-data index", "lines": sensitive_index_lines(index)},
     ])
     return {"template": template, "pages": pages, "lines_per_page": lines_per_page,
             "font_size_pt": font_size, "line_height_pt": line_height,
             "front": front, "back": back, "sensitive_index": index}
+
+
+def volumes(layout):
+    """Split into separately bound volumes whose page numbers continue. Empty when one document is enough."""
+    size, pages = layout["template"]["options"].get("volume_pages", 0), layout["pages"]
+    if not size or len(pages) <= size:
+        return []
+    starts = range(0, len(pages), size)
+    result = []
+    for number, start in enumerate(starts, 1):
+        chunk = pages[start:start + size]
+        first, last = start + 1, start + len(chunk)
+        index = [e for e in layout["sensitive_index"] if first <= e["page"] <= last]
+        front = []
+        for part in layout["front"]:
+            lines = part["lines"]
+            if part["title"] == "Title":
+                lines = [*lines, f"VOLUME {number} OF {len(starts)}", f"Pages {first}–{last}"]
+            elif part["title"] == "Index":
+                lines = [f"Transcript body · pages {first}–{last}"]
+            front.append({**part, "lines": lines})
+        back = []
+        for part in layout["back"]:
+            if part["title"] == "Sensitive-data index":
+                part = {**part, "lines": sensitive_index_lines(index)}
+            elif part["title"] == "Changes and signature" and last != len(pages):
+                continue  # the deponent signs once, at the end of the record
+            back.append(part)
+        result.append({**layout, "pages": chunk, "first_page": first, "last_page": last, "number": number,
+                       "front": front, "back": back, "sensitive_index": index})
+    return result
+
+
+def sensitive_index_lines(index):
+    return [f"{e['category']} — page {e['page']}, line {e['line']}" for e in index] or ["None found"]
 
 
 def layout_html(layout, reference):
