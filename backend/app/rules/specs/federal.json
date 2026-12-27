@@ -1,1 +1,40 @@
-{"transcript_type": "federal", "version": 0, "rules": {}}
+{
+  "transcript_type": "federal",
+  "version": 1,
+  "label": "Federal deposition / hearing style",
+  "source": "LexScribe Federal v0 — public federal deposition conventions (replace with firm sample when available)",
+  "verbatim_default": "true",
+  "rules": {
+    "page": {
+      "width_in": 8.5,
+      "height_in": 11,
+      "font_size_pt": 12,
+      "line_height_pt": 24,
+      "lines_per_page": 25,
+      "double_spaced": true,
+      "chars_per_line_min": 56,
+      "chars_per_line_max": 63,
+      "line_numbers": true
+    },
+    "tabs": {
+      "q_a_tab": 5,
+      "text_after_q_a_tab": 10,
+      "speaker_tab": 15
+    },
+    "speech": {
+      "q_a_markers": true,
+      "speaker_colon": true,
+      "preserve_true_verbatim": true
+    },
+    "timestamps": {
+      "optional": true,
+      "placement": "margin"
+    },
+    "worker_guidance": [
+      "Preserve true verbatim testimony.",
+      "Use clear speaker labels and Q/A without periods where examination style applies.",
+      "Keep line-numbered pages consistent for federal filing packages.",
+      "Tag sensitive content; do not erase the underlying words."
+    ]
+  }
+}

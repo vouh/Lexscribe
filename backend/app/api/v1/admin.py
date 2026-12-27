@@ -1,3 +1,487 @@
+"""Admin API — assessments, scores, leaderboard, command intel, work history (Dev 2 engines)."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
 from fastapi import APIRouter
+from pydantic import BaseModel, Field
+
+from app.core.errors import Conflict
+from app.models.assessments import McqQuestion
+from app.models.enums import (
+    AssignmentRole,
+    AssignmentStatus,
+    CaseType,
+    DeliveryTier,
+    PaymentTierUnit,
+    TranscriptType,
+    VerbatimMode,
+)
+from app.schemas.admin_users import (
+    ApproveUserIn,
+    ManagedUserCreateOut,
+    ManagedUserIn,
+    ManagedUserOut,
+    ManagedUserPatch,
+)
+from app.schemas.assessments import (
+    AssessmentSetIn,
+    AssessmentSetOut,
+    GradeLedgerRow,
+    McqQuestionAdminOut,
+    McqQuestionIn,
+    McqResultOut,
+    ScorePatchIn,
+)
+from app.schemas.leaderboard import LeaderboardRowOut
+from app.schemas.worker import GlossaryTermOut, OrderSummary, WorkspaceOut
+from app.security.rbac import CurrentAdmin, DbSession
+from app.services import ai_controls, assessments, command_intel, commercial_settings, leaderboard, payment_tiers, tasks, transcripts, wallets, work_history
+from app.repositories import assignments as assignments_repo
+from app.services import users as user_admin
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+class AiAccessIn(BaseModel):
+    enabled: bool
+
+
+@router.get("/ai-access")
+def get_ai_access(_: CurrentAdmin, db: DbSession) -> dict[str, bool]:
+    return {"enabled": ai_controls.global_enabled(db)}
+
+
+@router.put("/ai-access")
+def put_ai_access(body: AiAccessIn, admin: CurrentAdmin, db: DbSession) -> dict[str, bool]:
+    return ai_controls.set_global(db, admin=admin, enabled=body.enabled)
+
+
+class ClientAudioRateIn(BaseModel):
+    rate_per_audio_minute: Decimal = Field(ge=0, max_digits=10, decimal_places=4)
+
+
+@router.get("/commercial-settings/client-rate")
+def get_client_rate(_: CurrentAdmin, db: DbSession) -> dict:
+    return commercial_settings.public_pricing(db)
+
+
+@router.put("/commercial-settings/client-rate")
+def put_client_rate(body: ClientAudioRateIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return commercial_settings.set_client_audio_minute_rate(db, admin=admin, rate=body.rate_per_audio_minute)
+
+
+# ---- Task publishing and claim review ----
+
+
+class TaskCreateIn(BaseModel):
+    order_id: uuid.UUID
+    role: AssignmentRole = AssignmentRole.TRANSCRIBER
+    due_at: datetime
+    worker_id: uuid.UUID | None = None
+    estimated_pay: Decimal = Field(ge=0)
+    pay_currency: str = Field(default="USD", min_length=3, max_length=3)
+
+
+class ProofreadingFinalizeIn(BaseModel):
+    approve: bool
+
+
+class OrderDetailsPatch(BaseModel):
+    matter_name: str | None = None
+    transcript_type: TranscriptType | None = None
+    case_type: CaseType | None = None
+    delivery_tier: DeliveryTier | None = None
+    verbatim_mode: VerbatimMode | None = None
+    timestamps_required: bool | None = None
+    certification_required: bool | None = None
+    redacted_copy_required: bool | None = None
+    ai_authorized: bool | None = None
+    external_ai_authorized: bool | None = None
+    max_ai_runs: int | None = None
+    proceeding_type: str | None = None
+    timestamp_mode: str | None = None
+    timestamp_interval_seconds: int | None = Field(default=None, ge=1, le=3600)
+    protected_identities: dict[str, str] | None = None
+    protect_identities: bool | None = None
+    template_options: dict | None = None
+    redaction_categories: list[str] | None = None
+    redaction_policy_approved: bool | None = None
+
+
+class GlossaryTermIn(BaseModel):
+    term: str = Field(min_length=1, max_length=200)
+    expansion: str | None = Field(default=None, max_length=2000)
+    category: str | None = Field(default=None, max_length=40)
+
+
+def _task_out(task) -> dict:
+    return {
+        "id": str(task.id),
+        "role": task.role.value,
+        "status": task.status.value,
+        "due_at": task.due_at,
+        "order": OrderSummary.model_validate(task.order).model_dump(mode="json"),
+        "worker_id": str(task.worker_id) if task.worker_id else None,
+        "worker_name": task.worker.full_name if task.worker else None,
+        "worker_email": task.worker.email if task.worker else None,
+        "estimated_pay": float(task.estimated_pay or 0),
+        "pay_currency": task.pay_currency,
+    }
+
+
+@router.get("/tasks/orders")
+def task_orders(_: CurrentAdmin, db: DbSession) -> list[dict]:
+    return [OrderSummary.model_validate(order).model_dump(mode="json") for order in tasks.list_orders(db)]
+
+
+@router.get("/tasks")
+def admin_tasks(_: CurrentAdmin, db: DbSession) -> list[dict]:
+    return [_task_out(task) for task in tasks.list_tasks(db)]
+
+
+@router.get("/tasks/claims")
+def task_claims(_: CurrentAdmin, db: DbSession) -> list[dict]:
+    return [_task_out(task) for task in tasks.list_tasks(db, claims_only=True)]
+
+
+@router.post("/tasks", status_code=201)
+def create_task(body: TaskCreateIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    task = tasks.create_task(
+        db,
+        admin=admin,
+        order_id=body.order_id,
+        role=body.role,
+        due_at=body.due_at,
+        worker_id=body.worker_id,
+        estimated_pay=body.estimated_pay,
+        pay_currency=body.pay_currency,
+    )
+    return _task_out(task)
+
+
+@router.post("/tasks/{task_id}/approve-claim")
+def approve_task_claim(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return _task_out(tasks.approve_claim(db, admin, task_id))
+
+
+@router.post("/tasks/{task_id}/reject-claim")
+def reject_task_claim(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return _task_out(tasks.reject_claim(db, admin, task_id))
+
+
+@router.get("/tasks/{task_id}/workspace", response_model=WorkspaceOut)
+def proofread_workspace(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> WorkspaceOut:
+    task = assignments_repo.get_task(db, task_id)
+    if task is None or task.role != AssignmentRole.PROOFREADER or task.status != AssignmentStatus.SUBMITTED_QA:
+        raise Conflict("Proofreading task is not ready for final admin review")
+    return transcripts.workspace(db, admin, task_id)
+
+
+@router.post("/tasks/{task_id}/finalize")
+def finalize_proofreading(
+    task_id: uuid.UUID, body: ProofreadingFinalizeIn, admin: CurrentAdmin, db: DbSession
+) -> dict:
+    task = tasks.finalize_proofreading(db, admin, task_id, approve=body.approve)
+    return _task_out(task)
+
+
+@router.patch("/tasks/orders/{order_id}")
+def patch_task_order(order_id: uuid.UUID, body: OrderDetailsPatch, admin: CurrentAdmin, db: DbSession) -> dict:
+    order = tasks.update_order_details(db, admin=admin, order_id=order_id, **body.model_dump(exclude_unset=True))
+    return OrderSummary.model_validate(order).model_dump(mode="json")
+
+
+@router.get("/tasks/orders/{order_id}/protected-identities")
+def protected_identities(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    from app import audit
+    from app.core.errors import NotFound
+    from app.models import Order
+
+    order = db.get(Order, order_id)
+    if order is None:
+        raise NotFound("Order not found")
+    audit.record(db, actor_id=admin.id, action="order.protected_identities_viewed", entity_type="order", entity_id=order_id)
+    db.commit()
+    return {"identities": order.protected_identities}
+
+
+@router.get("/tasks/orders/{order_id}/glossary", response_model=list[GlossaryTermOut])
+def list_order_glossary(order_id: uuid.UUID, _: CurrentAdmin, db: DbSession) -> list[GlossaryTermOut]:
+    return [GlossaryTermOut.model_validate(t) for t in tasks.list_glossary(db, order_id)]
+
+
+@router.post("/tasks/orders/{order_id}/glossary", response_model=GlossaryTermOut, status_code=201)
+def add_order_glossary(
+    order_id: uuid.UUID, body: GlossaryTermIn, admin: CurrentAdmin, db: DbSession
+) -> GlossaryTermOut:
+    term = tasks.add_glossary_term(
+        db,
+        admin=admin,
+        order_id=order_id,
+        term=body.term,
+        expansion=body.expansion,
+        category=body.category,
+    )
+    return GlossaryTermOut.model_validate(term)
+
+
+@router.delete("/tasks/orders/{order_id}/glossary/{term_id}")
+def delete_order_glossary(
+    order_id: uuid.UUID, term_id: uuid.UUID, admin: CurrentAdmin, db: DbSession
+) -> dict:
+    tasks.delete_glossary_term(db, admin=admin, order_id=order_id, term_id=term_id)
+    return {"ok": True}
+
+
+# ---- Assessments builder ----
+
+
+@router.get("/assessments", response_model=list[AssessmentSetOut])
+def list_assessments(_: CurrentAdmin, db: DbSession) -> list[AssessmentSetOut]:
+    return assessments.list_sets(db)
+
+
+@router.post("/assessments", response_model=AssessmentSetOut, status_code=201)
+def create_assessment(body: AssessmentSetIn, admin: CurrentAdmin, db: DbSession) -> AssessmentSetOut:
+    return assessments.create_set(db, admin, body)
+
+
+@router.get("/assessments/scores", response_model=list[GradeLedgerRow])
+def assessment_scores(_: CurrentAdmin, db: DbSession) -> list[GradeLedgerRow]:
+    return assessments.grade_ledger(db)
+
+
+@router.patch("/assessments/results/{result_id}/score", response_model=McqResultOut)
+def patch_assessment_score(
+    result_id: uuid.UUID, body: ScorePatchIn, _: CurrentAdmin, db: DbSession
+) -> McqResultOut:
+    return assessments.patch_score(db, result_id, body.score_pct)
+
+
+@router.patch("/assessments/{set_id}", response_model=AssessmentSetOut)
+def update_assessment(set_id: uuid.UUID, body: AssessmentSetIn, _: CurrentAdmin, db: DbSession) -> AssessmentSetOut:
+    return assessments.update_set(db, set_id, body)
+
+
+@router.get("/assessments/{set_id}/questions", response_model=list[McqQuestionAdminOut])
+def list_questions(set_id: uuid.UUID, _: CurrentAdmin, db: DbSession) -> list[McqQuestionAdminOut]:
+    return [_q_out(q) for q in assessments.list_questions(db, set_id)]
+
+
+@router.post("/assessments/{set_id}/questions", response_model=McqQuestionAdminOut, status_code=201)
+def add_question(set_id: uuid.UUID, body: McqQuestionIn, _: CurrentAdmin, db: DbSession) -> McqQuestionAdminOut:
+    return _q_out(assessments.add_question(db, set_id, body))
+
+
+def _q_out(q: McqQuestion) -> McqQuestionAdminOut:
+    return McqQuestionAdminOut(
+        id=q.id,
+        prompt=q.prompt,
+        options=q.options or [],
+        correct_option_key=q.correct_option_key,
+        sort_order=q.sort_order,
+        marks=float(q.marks),
+    )
+
+
+# ---- Leaderboard ----
+
+
+@router.get("/leaderboard", response_model=list[LeaderboardRowOut])
+def admin_leaderboard(admin: CurrentAdmin, db: DbSession) -> list[LeaderboardRowOut]:
+    return [
+        LeaderboardRowOut.model_validate(r)
+        for r in leaderboard.build(db, viewer=admin)
+    ]
+
+
+# ---- Command intel (CEO-style, transcription KPIs only) ----
+
+
+@router.get("/command-intel")
+def get_command_intel(_: CurrentAdmin, db: DbSession) -> dict:
+    return command_intel.snapshot(db)
+
+
+# ---- Work history ----
+
+
+@router.get("/work-history")
+def admin_work_history(_: CurrentAdmin, db: DbSession, limit: int = 100, offset: int = 0) -> list[dict]:
+    return work_history.list_for_admin(db, limit=limit, offset=offset)
+
+
+# ---- Payment tiers ----
+
+
+class TierCreateIn(BaseModel):
+    name: str
+    currency: str = "USD"
+    rate: Decimal
+    unit: PaymentTierUnit = PaymentTierUnit.PER_TASK
+    description: str | None = None
+
+
+class TierUpdateIn(BaseModel):
+    name: str | None = None
+    currency: str | None = None
+    rate: Decimal | None = None
+    unit: PaymentTierUnit | None = None
+    is_active: bool | None = None
+    description: str | None = None
+
+
+class TierAssignIn(BaseModel):
+    worker_ids: list[uuid.UUID]
+
+
+@router.get("/payment-tiers")
+def list_payment_tiers(_: CurrentAdmin, db: DbSession, active_only: bool = False) -> list[dict]:
+    return payment_tiers.list_tiers(db, active_only=active_only)
+
+
+@router.post("/payment-tiers", status_code=201)
+def create_payment_tier(body: TierCreateIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return payment_tiers.create_tier(
+        db,
+        admin=admin,
+        name=body.name,
+        currency=body.currency,
+        rate=body.rate,
+        unit=body.unit,
+        description=body.description,
+    )
+
+
+@router.patch("/payment-tiers/{tier_id}")
+def update_payment_tier(tier_id: uuid.UUID, body: TierUpdateIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return payment_tiers.update_tier(db, tier_id, admin=admin, **body.model_dump(exclude_unset=True))
+
+
+@router.post("/payment-tiers/{tier_id}/assign")
+def assign_payment_tier(tier_id: uuid.UUID, body: TierAssignIn, _: CurrentAdmin, db: DbSession) -> dict:
+    return payment_tiers.assign_workers(db, tier_id, body.worker_ids)
+
+
+@router.post("/payment-tiers/unassign")
+def unassign_payment_tier(body: TierAssignIn, _: CurrentAdmin, db: DbSession) -> dict:
+    return payment_tiers.unassign_workers(db, body.worker_ids)
+
+
+# ---- Wallets / finance ----
+
+
+class WalletAdjustIn(BaseModel):
+    worker_id: uuid.UUID
+    amount: Decimal
+    note: str | None = None
+
+
+class WalletPayoutIn(BaseModel):
+    worker_id: uuid.UUID
+    amount: Decimal = Field(gt=0)
+    note: str | None = None
+
+
+class PushPayableIn(BaseModel):
+    worker_ids: list[uuid.UUID] | None = None
+
+
+@router.get("/wallets")
+def list_wallets(_: CurrentAdmin, db: DbSession) -> list[dict]:
+    return wallets.list_all(db)
+
+
+@router.get("/wallets/{worker_id}/transactions")
+def worker_wallet_txs(worker_id: uuid.UUID, _: CurrentAdmin, db: DbSession) -> list[dict]:
+    return wallets.list_transactions(db, worker_id)
+
+
+@router.post("/wallets/adjustments")
+def wallet_adjustment(body: WalletAdjustIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return wallets.adjust(db, admin=admin, worker_id=body.worker_id, amount=body.amount, note=body.note)
+
+
+@router.post("/wallets/payouts")
+def wallet_payout(body: WalletPayoutIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return wallets.record_payout(db, admin=admin, worker_id=body.worker_id, amount=body.amount, note=body.note)
+
+
+@router.post("/wallets/push-payable")
+def push_payable_to_wallets(body: PushPayableIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    return wallets.push_payable(db, admin=admin, worker_ids=body.worker_ids)
+
+
+@router.post("/wallets/credit-record/{record_id}")
+def credit_one_record(record_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return wallets.credit_payroll_record(db, admin=admin, record_id=record_id)
+
+
+# ---- Users & roles (WAP-style: admins create/approve/change; super_admin can assign admin) ----
+
+
+@router.get("/users", response_model=list[ManagedUserOut])
+def list_users(_: CurrentAdmin, db: DbSession) -> list[ManagedUserOut]:
+    return user_admin.list_users(db)
+
+
+@router.post("/users", response_model=ManagedUserCreateOut, status_code=201)
+def create_user(body: ManagedUserIn, admin: CurrentAdmin, db: DbSession) -> ManagedUserCreateOut:
+    return user_admin.create_user(db, admin, body)
+
+
+@router.patch("/users/{user_id}", response_model=ManagedUserOut)
+def update_user(user_id: uuid.UUID, body: ManagedUserPatch, admin: CurrentAdmin, db: DbSession) -> ManagedUserOut:
+    return user_admin.update_user(db, admin, user_id, body)
+
+
+@router.post("/users/{user_id}/approve", response_model=ManagedUserOut)
+def approve_user(user_id: uuid.UUID, body: ApproveUserIn, admin: CurrentAdmin, db: DbSession) -> ManagedUserOut:
+    return user_admin.approve_user(db, admin, user_id, body)
+
+
+@router.post("/users/{user_id}/reject")
+def reject_user(user_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return user_admin.reject_user(db, admin, user_id)
+
+
+@router.post("/users/{user_id}/resend-invite")
+def resend_invite(user_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    return user_admin.resend_invite(db, admin, user_id)
+
+
+# ---- Resources (notes for workers; simple CRUD — no extra admin product surface) ----
+
+
+@router.get("/resources")
+def list_resources(_: CurrentAdmin, db: DbSession) -> list:
+    from app.services import resources
+
+    return resources.list_all(db)
+
+
+@router.post("/resources", status_code=201)
+def create_resource(body: dict, admin: CurrentAdmin, db: DbSession):
+    from app.schemas.resources import ResourceNoteIn
+    from app.services import resources
+
+    return resources.create(db, admin, ResourceNoteIn.model_validate(body))
+
+
+@router.patch("/resources/{note_id}")
+def update_resource(note_id: uuid.UUID, body: dict, admin: CurrentAdmin, db: DbSession):
+    from app.schemas.resources import ResourceNotePatch
+    from app.services import resources
+
+    return resources.update(db, admin, note_id, ResourceNotePatch.model_validate(body))
+
+
+@router.delete("/resources/{note_id}")
+def delete_resource(note_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
+    from app.services import resources
+
+    return resources.delete(db, admin, note_id)

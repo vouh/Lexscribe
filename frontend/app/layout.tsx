@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Fraunces, Mulish, IBM_Plex_Mono } from "next/font/google";
+import { ConfirmModalProvider } from "@/components/ui/confirm-modal-provider";
+import { ErrorModalProvider } from "@/components/ui/error-modal-provider";
 import "./globals.css";
 
 const fraunces = Fraunces({ variable: "--font-fraunces", subsets: ["latin"] });
@@ -11,8 +13,8 @@ const plexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "LexScribe Solutions", template: "%s · LexScribe" },
-  description: "Secure legal transcription & proofreading — Texas UFM, Federal and Plain Verbatim.",
+  title: { default: "LexScribe Solutions", template: "%s | LexScribe" },
+  description: "Secure legal transcription & proofreading: Texas UFM, Federal and Plain Verbatim.",
 };
 
 // Runs before first paint so a saved (or system) dark preference never flashes the light theme.
@@ -28,7 +30,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
-      <body className="min-h-full">{children}</body>
+      <body className="min-h-full">
+        <ErrorModalProvider>
+          <ConfirmModalProvider>{children}</ConfirmModalProvider>
+        </ErrorModalProvider>
+      </body>
     </html>
   );
 }

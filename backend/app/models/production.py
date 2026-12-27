@@ -1,0 +1,82 @@
+"""Client intake, locked quotes, payment evidence and immutable delivery versions."""
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .base import Base, IdMixin, TimestampMixin
+
+
+class OrderIntake(IdMixin, TimestampMixin, Base):
+    __tablename__ = "order_intakes"
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), unique=True)
+    details: Mapped[dict] = mapped_column(JSON)
+
+
+class Quote(IdMixin, TimestampMixin, Base):
+    __tablename__ = "quotes"
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), index=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(String(3), default="USD")
+    breakdown: Mapped[dict] = mapped_column(JSON)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    payment_status: Mapped[str] = mapped_column(String(30), default="unpaid")
+    checkout_session_id: Mapped[str | None] = mapped_column(String(200), unique=True)
+    payment_intent_id: Mapped[str | None] = mapped_column(String(200))
+    payment_plan: Mapped[str] = mapped_column(String(20), default="full")
+    balance_session_id: Mapped[str | None] = mapped_column(String(200), unique=True)
+    balance_payment_intent_id: Mapped[str | None] = mapped_column(String(200))
+
+
+class PaymentEvent(IdMixin, TimestampMixin, Base):
+    __tablename__ = "payment_events"
+    provider_id: Mapped[str] = mapped_column(String(200), unique=True)
+    quote_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("quotes.id"))
+
+
+class DeliveryVersion(IdMixin, TimestampMixin, Base):
+    __tablename__ = "delivery_versions"
+    __table_args__ = (UniqueConstraint("order_id", "version", name="uq_delivery_order_version"),)
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    source_hash: Mapped[str] = mapped_column(String(64))
+    snapshot: Mapped[dict] = mapped_column(JSON)
+    artifacts: Mapped[dict] = mapped_column(JSON)  # checksums, filenames and template metadata
+    pdf: Mapped[bytes] = mapped_column(LargeBinary)
+    docx: Mapped[bytes] = mapped_column(LargeBinary)
+    redacted_pdf: Mapped[bytes | None] = mapped_column(LargeBinary)
+    redacted_docx: Mapped[bytes | None] = mapped_column(LargeBinary)
+    approved_by: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
+
+
+class RevisionRequest(IdMixin, TimestampMixin, Base):
+    __tablename__ = "revision_requests"
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), index=True)
+    delivery_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("delivery_versions.id"))
+    requested_by: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="requested")
+    decision_notes: Mapped[str | None] = mapped_column(Text)
+
+
+class FormatReport(IdMixin, TimestampMixin, Base):
+    __tablename__ = "format_reports"
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), index=True)
+    worker_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
+    result: Mapped[dict] = mapped_column(JSON)
+    source_hash: Mapped[str] = mapped_column(String(64))

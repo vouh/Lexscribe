@@ -1,10 +1,6 @@
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { ClientAuthGate } from "@/components/auth/client-auth-gate";
 
-// Client Dashboard — Owner: Dev 1 (Ndung'u). TODO(auth): real user from session.
+// Client Dashboard — Owner: Dev 1 (Ndung'u). Signed-in client accounts only.
 export default function ClientLayout({ children }: LayoutProps<"/">) {
-  return (
-    <DashboardShell role="client" userName="Demo User">
-      {children}
-    </DashboardShell>
-  );
+  return <ClientAuthGate>{children}</ClientAuthGate>;
 }

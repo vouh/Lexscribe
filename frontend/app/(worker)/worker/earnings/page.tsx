@@ -1,17 +1,21 @@
 import type { Metadata } from "next";
-import { Wallet } from "lucide-react";
-import { Card, EmptyState, PageHeader } from "@/components/ui/primitives";
+import { EarningsView } from "@/app/(worker)/worker/_components/earnings-view";
+import { WalletView } from "@/app/(worker)/worker/_components/wallet-view";
 
 export const metadata: Metadata = { title: "Earnings" };
 
-// TODO(api): GET /api/v1/worker/earnings — read-only view of payroll_records for this worker.
+// Data: GET /api/v1/worker/earnings — read-only view of this worker's payroll_records.
 export default function Page() {
   return (
     <>
-      <PageHeader eyebrow="Worker Dashboard" title="Earnings" description="Your pay per job, calculated from locked quote inputs." />
-      <Card>
-        <EmptyState icon={Wallet} title="No earnings recorded yet" description="Earnings appear once a job you worked on passes QA. Amounts come from the backend payroll engine, never the browser." />
-      </Card>
+      <div className="space-y-10">
+        <section aria-label="Earnings summary">
+          <EarningsView />
+        </section>
+        <section aria-label="Wallet and payment history">
+          <WalletView />
+        </section>
+      </div>
     </>
   );
 }

@@ -1,0 +1,48 @@
+"""ORM models. Importing this package registers every table on Base.metadata (used by Alembic)."""
+
+from .assessments import McqAssessmentSet, McqQuestion, McqResult, McqResultAnswer
+from .assignments import Assignment, QaReview
+from .audit import AuditLog
+from .base import Base
+from .contact import ContactMessage
+from .finance import PaymentTier, RateTableEntry, Wallet, WalletTransaction
+from .identity import User, WorkerProfile
+from .orders import MediaFile, Order
+from .payroll import PayrollRecord
+from .resources import ResourceNote
+from .redaction import RedactionRequest
+from .sensitive import SensitiveIndex, SensitiveTag
+from .transcription import GlossaryTerm, SegmentCorrection, Speaker, TranscriptionJob, TranscriptSegment
+from .settings import OperationalSetting
+from .production import OrderIntake, Quote, PaymentEvent, DeliveryVersion, RevisionRequest, FormatReport
+
+__all__ = [
+    "Assignment",
+    "AuditLog",
+    "Base",
+    "ContactMessage",
+    "GlossaryTerm",
+    "McqAssessmentSet",
+    "McqQuestion",
+    "McqResult",
+    "McqResultAnswer",
+    "MediaFile",
+    "Order",
+    "OperationalSetting",
+    "PaymentTier",
+    "PayrollRecord",
+    "QaReview",
+    "RateTableEntry",
+    "RedactionRequest",
+    "ResourceNote",
+    "SegmentCorrection",
+    "SensitiveIndex",
+    "SensitiveTag",
+    "Speaker",
+    "TranscriptSegment",
+    "TranscriptionJob",
+    "User",
+    "Wallet",
+    "WalletTransaction",
+    "WorkerProfile",
+]

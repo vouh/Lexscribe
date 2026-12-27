@@ -1,0 +1,87 @@
+"""Public surface contracts: password recovery and email OTP."""
+
+from pydantic import BaseModel, Field
+
+
+class PasswordRecoveryIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
+class PasswordResetIn(BaseModel):
+    # Redis one-time token (?token=) or signed invite JWT (?invite=)
+    token: str | None = Field(default=None, min_length=10)
+    invite: str | None = Field(default=None, min_length=10)
+    new_password: str = Field(min_length=8)
+
+
+class OtpChallengeIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    scope: str = "login"
+    resend: bool = False
+
+
+class OtpVerifyIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    scope: str = "login"
+    code: str = Field(min_length=4, max_length=8)
+
+
+class LoginIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class RegisterIn(BaseModel):
+    """Self-registration. Account stays PENDING until an admin approves and assigns the role."""
+
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=8, max_length=200)
+    full_name: str = Field(min_length=2, max_length=200)
+    username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9._-]{1,63}$")
+    # Requested role (client or worker). Admin may change it on approval.
+    role: str = Field(default="client", max_length=40)
+    # Issued by POST /public/register/verify once the emailed code is confirmed.
+    email_proof: str = Field(min_length=10)
+
+
+class RegisterStartIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+class RegisterStartOut(BaseModel):
+    ok: bool
+    resends_remaining: int
+
+
+class RegisterVerifyIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class RegisterVerifyOut(BaseModel):
+    email_proof: str
+
+
+class RegisterOut(BaseModel):
+    ok: bool = True
+    status: str = "pending"
+    username: str
+    message: str
+
+
+class SessionOut(BaseModel):
+    """Who is signed in, and where they belong. `home` is the dashboard for their role."""
+
+    email: str
+    full_name: str
+    username: str
+    role: str
+    home: str
+    permissions: list[str]
+    super_admin: bool
+    must_change_password: bool = False
+
+
+class ChangePasswordIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=8, max_length=200)

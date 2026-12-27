@@ -1,1 +1,43 @@
-{"transcript_type": "texas_ufm", "version": 0, "rules": {}}
+{
+  "transcript_type": "texas_ufm",
+  "version": 1,
+  "label": "Texas Uniform Format Manual",
+  "source": "https://www.txcourts.gov/media/190785/Uniform-Format-Manual-07012010.pdf",
+  "verbatim_default": "true",
+  "rules": {
+    "page": {
+      "width_in": 8.5,
+      "height_in": 11,
+      "font_size_pt": 12,
+      "line_height_pt": 24,
+      "lines_per_page": 25,
+      "double_spaced": true,
+      "chars_per_line_min": 56,
+      "chars_per_line_max": 63,
+      "pitch_cpi": [9, 10],
+      "format_box_required": true,
+      "blank_lines_forbidden": true
+    },
+    "tabs": {
+      "q_a_tab": 5,
+      "text_after_q_a_tab": 10,
+      "speaker_tab": 15
+    },
+    "speech": {
+      "q_a_markers": true,
+      "speaker_colon": true,
+      "interruptions_as_dashes": true,
+      "preserve_true_verbatim": true
+    },
+    "timestamps": {
+      "optional": true,
+      "placement": "left_of_line_numbers_or_right_of_format_box"
+    },
+    "worker_guidance": [
+      "Use Q. and A. for examination exchanges.",
+      "Each full page must contain 25 numbered double-spaced lines.",
+      "Do not clean up grammar — true verbatim for court records.",
+      "Tag sensitive data in place; never delete words silently."
+    ]
+  }
+}

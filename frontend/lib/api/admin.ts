@@ -1,0 +1,255 @@
+/**
+ * Admin API client for Dev 2 engines (assessments, leaderboard, command intel).
+ */
+
+import { api } from "@/lib/api/client";
+import type { AssignmentRole, AssignmentStatus, LeaderboardRow, OrderSummary, WorkHistoryRow, Workspace } from "@/lib/api/worker-types";
+
+const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
+
+export type AssessmentSet = {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  instructions: string;
+  passing_score_pct: number;
+  is_timed: boolean;
+  time_limit_minutes: number | null;
+  is_active: boolean;
+  allow_retakes: boolean;
+  max_attempts: number;
+  question_count: number;
+  result_count: number;
+  marks_total: number;
+};
+
+export type GradeLedgerRow = {
+  kind: string;
+  result_id: string;
+  source_id: string;
+  title: string;
+  worker_id: string;
+  worker_display_name: string;
+  score_pct: number | null;
+  passed: boolean | null;
+  completed_at: string | null;
+};
+
+export type CommandIntel = {
+  active_roster: number;
+  assignments_in_progress: number;
+  assignments_in_qa: number;
+  assignments_offered: number;
+  assignments_completed: number;
+  workers_verified: number;
+  workers_pending_verification: number;
+  avg_quality_index: number | null;
+  orders_total: number;
+  top_workers: {
+    rank: number;
+    display_name: string;
+    composite: number;
+    qa_index: number | null;
+    assessment_score: number | null;
+  }[];
+  alarms: { severity: string; code: string; message: string }[];
+};
+
+/** Account managed by a super admin (GET/POST/PATCH /api/v1/admin/users). */
+export type ManagedUser = {
+  id: string;
+  email: string;
+  full_name: string;
+  username: string;
+  role: string;
+  skills: string[];
+  status: "active" | "pending" | "suspended";
+  mfa_enabled: boolean;
+  ai_enabled: boolean;
+  must_change_password?: boolean;
+  created_at: string;
+};
+
+export type ManagedUserInput = {
+  email: string;
+  full_name: string;
+  username: string;
+  role: string;
+  skills?: string[];
+  temporary_password?: string;
+  send_invite?: boolean;
+};
+
+export type ManagedUserCreateResult = ManagedUser & { invite_url?: string | null };
+
+export type AdminTask = {
+  id: string;
+  role: AssignmentRole;
+  status: AssignmentStatus;
+  due_at: string;
+  order: OrderSummary;
+  worker_id: string | null;
+  worker_name: string | null;
+  worker_email: string | null;
+  estimated_pay: number;
+  pay_currency: string;
+};
+
+export type AssignableRole = "admin" | "transcriber" | "proofreader" | "certifier" | "client";
+
+export const ROLE_LABELS: Record<string, string> = {
+  super_admin: "Super Admin",
+  admin: "Admin",
+  transcriber: "Transcriber",
+  proofreader: "Proofreader",
+  certifier: "Certifier",
+  client: "Client",
+};
+
+export const adminApi = {
+  users: () => api<ManagedUser[]>("/admin/users"),
+  createUser: (body: ManagedUserInput) =>
+    api<ManagedUserCreateResult>("/admin/users", { method: "POST", ...json(body) }),
+  updateUser: (id: string, body: { role?: string; skills?: string[]; status?: string; ai_enabled?: boolean }) =>
+    api<ManagedUser>(`/admin/users/${id}`, { method: "PATCH", ...json(body) }),
+  approveUser: (id: string, role: string) =>
+    api<ManagedUser>(`/admin/users/${id}/approve`, { method: "POST", ...json({ role }) }),
+  rejectUser: (id: string) => api<{ ok: boolean; deleted: boolean }>(`/admin/users/${id}/reject`, { method: "POST" }),
+  aiAccess: () => api<{ enabled: boolean }>("/admin/ai-access"),
+  setAiAccess: (enabled: boolean) => api<{ enabled: boolean }>("/admin/ai-access", { method: "PUT", ...json({ enabled }) }),
+  clientRate: () => api<{ basis: string; rate_per_audio_minute: string | null; currency: string; configured: boolean }>("/admin/commercial-settings/client-rate"),
+  setClientRate: (rate_per_audio_minute: string) =>
+    api("/admin/commercial-settings/client-rate", { method: "PUT", ...json({ rate_per_audio_minute }) }),
+  resendInvite: (id: string) =>
+    api<{ ok: boolean; invite_url: string; sent_to: string }>(`/admin/users/${id}/resend-invite`, {
+      method: "POST",
+    }),
+  assessments: () => api<AssessmentSet[]>("/admin/assessments"),
+  createAssessment: (body: Partial<AssessmentSet> & { title: string; category: string }) =>
+    api<AssessmentSet>("/admin/assessments", { method: "POST", ...json(body) }),
+  updateAssessment: (id: string, body: Record<string, unknown>) =>
+    api<AssessmentSet>(`/admin/assessments/${id}`, { method: "PATCH", ...json(body) }),
+  scores: () => api<GradeLedgerRow[]>("/admin/assessments/scores"),
+  patchScore: (resultId: string, score_pct: number) =>
+    api(`/admin/assessments/results/${resultId}/score`, { method: "PATCH", ...json({ score_pct }) }),
+  addQuestion: (
+    setId: string,
+    body: {
+      prompt: string;
+      options: { key: string; label: string }[];
+      correct_option_key: string;
+      sort_order?: number;
+      marks: number;
+    },
+  ) => api(`/admin/assessments/${setId}/questions`, { method: "POST", ...json(body) }),
+  questions: (setId: string) => api(`/admin/assessments/${setId}/questions`),
+  leaderboard: () => api<LeaderboardRow[]>("/admin/leaderboard"),
+  commandIntel: () => api<CommandIntel>("/admin/command-intel"),
+  workHistory: (limit = 100, offset = 0) =>
+    api<WorkHistoryRow[]>(`/admin/work-history?limit=${limit}&offset=${offset}`),
+
+  taskOrders: () => api<OrderSummary[]>("/admin/tasks/orders"),
+  tasks: () => api<AdminTask[]>("/admin/tasks"),
+  taskWorkspace: (id: string) => api<Workspace>(`/admin/tasks/${id}/workspace`),
+  finalizeProofreading: (id: string, approve: boolean) =>
+    api<AdminTask>(`/admin/tasks/${id}/finalize`, { method: "POST", ...json({ approve }) }),
+  createTask: (body: {
+    order_id: string;
+    role: AssignmentRole;
+    due_at: string;
+    worker_id: string | null;
+    estimated_pay: number;
+    pay_currency: string;
+  }) => api<AdminTask>("/admin/tasks", { method: "POST", ...json(body) }),
+  protectedIdentities: (orderId: string) => api<{ identities: Record<string, string> | null }>(`/admin/tasks/orders/${orderId}/protected-identities`),
+  updateTaskOrder: (orderId: string, body: Partial<OrderSummary> & { protected_identities?: Record<string, string> }) =>
+    api<OrderSummary>(`/admin/tasks/orders/${orderId}`, { method: "PATCH", ...json(body) }),
+  orderGlossary: (orderId: string) =>
+    api<{ id: string; term: string; expansion: string | null; category: string | null }[]>(
+      `/admin/tasks/orders/${orderId}/glossary`,
+    ),
+  addOrderGlossary: (
+    orderId: string,
+    body: { term: string; expansion?: string | null; category?: string | null },
+  ) =>
+    api<{ id: string; term: string; expansion: string | null; category: string | null }>(
+      `/admin/tasks/orders/${orderId}/glossary`,
+      { method: "POST", ...json(body) },
+    ),
+  deleteOrderGlossary: (orderId: string, termId: string) =>
+    api<{ ok: boolean }>(`/admin/tasks/orders/${orderId}/glossary/${termId}`, { method: "DELETE" }),
+  approveTaskClaim: (id: string) => api<AdminTask>(`/admin/tasks/${id}/approve-claim`, { method: "POST" }),
+  rejectTaskClaim: (id: string) => api<AdminTask>(`/admin/tasks/${id}/reject-claim`, { method: "POST" }),
+
+  paymentTiers: (activeOnly = false) =>
+    api<PaymentTier[]>(`/admin/payment-tiers?active_only=${activeOnly}`),
+  createPaymentTier: (body: {
+    name: string;
+    currency: string;
+    rate: number;
+    unit: string;
+    description?: string;
+  }) => api<PaymentTier>("/admin/payment-tiers", { method: "POST", ...json(body) }),
+  updatePaymentTier: (id: string, body: Record<string, unknown>) =>
+    api<PaymentTier>(`/admin/payment-tiers/${id}`, { method: "PATCH", ...json(body) }),
+  assignPaymentTier: (id: string, worker_ids: string[]) =>
+    api(`/admin/payment-tiers/${id}/assign`, { method: "POST", ...json({ worker_ids }) }),
+  unassignPaymentTier: (worker_ids: string[]) =>
+    api(`/admin/payment-tiers/unassign`, { method: "POST", ...json({ worker_ids }) }),
+
+  wallets: () => api<AdminWallet[]>("/admin/wallets"),
+  walletTransactions: (workerId: string) => api(`/admin/wallets/${workerId}/transactions`),
+  walletAdjust: (body: { worker_id: string; amount: number; note?: string }) =>
+    api("/admin/wallets/adjustments", { method: "POST", ...json(body) }),
+  walletPayout: (body: { worker_id: string; amount: number; note?: string }) =>
+    api("/admin/wallets/payouts", { method: "POST", ...json(body) }),
+  pushPayable: (worker_ids?: string[]) =>
+    api("/admin/wallets/push-payable", { method: "POST", ...json({ worker_ids: worker_ids ?? null }) }),
+
+  resources: () => api<ResourceNote[]>("/admin/resources"),
+  createResource: (body: {
+    title: string;
+    body: string;
+    category?: string;
+    link_url?: string | null;
+    sort_order?: number;
+    is_published?: boolean;
+  }) => api<ResourceNote>("/admin/resources", { method: "POST", ...json(body) }),
+  updateResource: (id: string, body: Record<string, unknown>) =>
+    api<ResourceNote>(`/admin/resources/${id}`, { method: "PATCH", ...json(body) }),
+  deleteResource: (id: string) => api<{ ok: boolean }>(`/admin/resources/${id}`, { method: "DELETE" }),
+};
+
+export type ResourceNote = {
+  id: string;
+  title: string;
+  body: string;
+  category: string;
+  link_url: string | null;
+  sort_order: number;
+  is_published: boolean;
+  created_at: string;
+};
+
+export type PaymentTier = {
+  id: string;
+  name: string;
+  currency: string;
+  rate: number;
+  unit: string;
+  is_active: boolean;
+  description: string | null;
+  applies_to: string;
+};
+
+export type AdminWallet = {
+  id: string;
+  worker_id: string;
+  worker_name: string;
+  worker_email: string;
+  pay_tier: string;
+  balance: number;
+  currency: string;
+  updated_at: string | null;
+};

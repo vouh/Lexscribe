@@ -14,10 +14,17 @@ venv/
 .ruff_cache/
 *.egg-info/
 
-# Env & secrets
+# Env & secrets (big .env + small .env.local overlays; never commit keys)
 .env
 .env.*
+env.local
+**/env.local
 !.env.example
+!**/.env.example
+
+# Database dumps (contain user data) and local run logs
+backups/
+tmp/
 
 # OS / editors
 .DS_Store
