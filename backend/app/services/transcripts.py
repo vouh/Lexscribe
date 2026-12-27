@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app import audit
 from app.core.config import get_settings
-from app.core.errors import Conflict, DomainError, NotFound
+from app.core.errors import Conflict, DomainError, EligibilityError, NotFound
 from app.models import Assignment, SegmentCorrection, Speaker, TranscriptSegment, User
 from app.models.enums import EDITABLE_ASSIGNMENT_STATUSES, ScanStatus, SegmentReviewStatus
 from app.redaction import invalid_tag_codes
@@ -27,7 +27,7 @@ from app.schemas.worker import (
     WorkspaceOut,
 )
 from app.security.signing import presign_download
-from app.services import assignments
+from app.services import assignments, eligibility
 
 
 def workspace(db: Session, worker: User, assignment_id: uuid.UUID) -> WorkspaceOut:
@@ -35,6 +35,10 @@ def workspace(db: Session, worker: User, assignment_id: uuid.UUID) -> WorkspaceO
 
     a = assignments.get_scoped(db, worker, assignment_id)
     assignments.require_content_access(a)
+    # Opening unfinished work waits for compulsory assessments. Saving does not, so an open editor never loses text.
+    if a.worker_id == worker.id and a.status in EDITABLE_ASSIGNMENT_STATUSES:
+        if reasons := eligibility.compulsory_blockers(db, worker):
+            raise EligibilityError(reasons)
     speakers = transcripts_repo.speakers_for_order(db, a.order_id)
     segments = transcripts_repo.segments_for_order(db, a.order_id)
     audit.record(db, actor_id=worker.id, action="transcript.opened", entity_type="assignment", entity_id=a.id)

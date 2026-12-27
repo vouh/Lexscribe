@@ -46,10 +46,6 @@ export default function ContactMessagesPage() {
 
   return (
     <div className="space-y-4">
-      <Card>
-        <CardTitle action={<Button onClick={messages.reload}>Refresh</Button>}>Enquiries</CardTitle>
-        <p className="text-sm text-muted">Messages sent through the public Contact Us page.</p>
-      </Card>
       <InlineError message={error} />
       {messages.loading ? (
         <LoadingCard />

@@ -1,8 +1,10 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
-import { CheckCircle, Copy, Search, ShieldCheck, UserCog, UserPlus, XCircle } from "lucide-react";
-import { Card, CardTitle, Button, EmptyState } from "@/components/ui/primitives";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useState } from "react";
+import { CheckCircle, Copy, ShieldCheck, XCircle } from "lucide-react";
+import { Card, Button } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import {
   ROLE_LABELS,
@@ -28,7 +30,26 @@ function actionError(e: unknown): string {
   return e instanceof Error ? e.message : "Action failed.";
 }
 
-type Tab = "all" | "pending" | "active" | "suspended";
+const STATUSES = [["pending", "Pending"], ["all", "All"], ["active", "Active"], ["suspended", "Suspended"]] as const;
+
+/** The chosen status is kept in the address as ?status=, so the buttons can sit in the page's tabs row. */
+function useStatus() {
+  const wanted = useSearchParams().get("status");
+  return STATUSES.find(([key]) => key === wanted)?.[0] ?? "pending";
+}
+
+export function AccountStatusFilter() {
+  const pathname = usePathname();
+  const status = useStatus();
+  return (
+    <nav aria-label="Account status" className="flex max-w-full flex-wrap gap-1 rounded-btn border border-line bg-surface p-1">
+      {STATUSES.map(([key, label]) => (
+        <Link key={key} href={`${pathname}?tab=users&status=${key}`} aria-current={key === status ? "page" : undefined}
+          className={cn("grow rounded-[7px] px-4 py-2.5 text-center text-sm font-semibold", key === status ? "bg-amber text-on-accent" : "text-navy hover:bg-cream")}>{label}</Link>
+      ))}
+    </nav>
+  );
+}
 
 /** Admins and super admins can create/assign any operational role including admin (WAP-style). */
 const ASSIGNABLE: AssignableRole[] = ["admin", "transcriber", "proofreader", "certifier", "client"];
@@ -82,36 +103,20 @@ function TaskRoleChecks({ skills, onChange }: { skills: string[]; onChange: (ski
   );
 }
 
-export function UserManagement({ initialTab = "pending", compact = false }: { initialTab?: Tab; compact?: boolean }) {
+export function UserManagement() {
   const { data, error, loading, reload } = useResource(() => adminApi.users());
-  const aiAccess = useResource(() => adminApi.aiAccess());
   const session = useResource(() => publicApi.session());
   const superAdmin = session.data?.super_admin ?? false;
   const roles = assignableFor(superAdmin);
 
-  const [tab, setTab] = useState<Tab>(initialTab);
-  const [q, setQ] = useState("");
+  const status = useStatus();
   const [selected, setSelected] = useState<ManagedUser | null>(null);
-  const [creating, setCreating] = useState(false);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [aiBusy, setAiBusy] = useState(false);
 
-  const filtered = useMemo(() => {
-    const list = data ?? [];
-    return list.filter((u) => {
-      if (tab === "pending" && u.status !== "pending") return false;
-      if (tab === "active" && u.status !== "active") return false;
-      if (tab === "suspended" && u.status !== "suspended") return false;
-      if (!q.trim()) return true;
-      const hay = `${u.full_name} ${u.email} ${u.username} ${u.role}`.toLowerCase();
-      return hay.includes(q.trim().toLowerCase());
-    });
-  }, [data, tab, q]);
-
-  const pendingCount = (data ?? []).filter((u) => u.status === "pending").length;
+  const shown = (data ?? []).filter((u) => status === "all" || u.status === status);
 
   async function run(action: () => Promise<unknown>, ok: string) {
     setBusy(true);
@@ -121,7 +126,6 @@ export function UserManagement({ initialTab = "pending", compact = false }: { in
       await action();
       setMsg(ok);
       setSelected(null);
-      setCreating(false);
       reload();
     } catch (e) {
       setErr(actionError(e));
@@ -130,30 +134,8 @@ export function UserManagement({ initialTab = "pending", compact = false }: { in
     }
   }
 
-  async function setGlobalAi(enabled: boolean) {
-    setAiBusy(true);
-    setErr(null);
-    setMsg(null);
-    try {
-      await adminApi.setAiAccess(enabled);
-      setMsg(enabled ? "AI access is enabled globally. Individual worker permissions and task authorization still apply." : "AI is disabled for all workers.");
-      aiAccess.reload();
-    } catch (e) {
-      setErr(actionError(e));
-    } finally {
-      setAiBusy(false);
-    }
-  }
-
   return (
     <>
-      <div className="mb-8 flex flex-wrap items-start justify-end gap-4">
-        <Button onClick={() => { setCreating(true); setSelected(null); setErr(null); }}>
-          <UserPlus className="size-4" />
-          New account
-        </Button>
-      </div>
-
       {(msg || err || inviteUrl) && (
         <div className="mb-4 space-y-2">
           {msg && <p className="text-sm text-emerald">{msg}</p>}
@@ -184,70 +166,14 @@ export function UserManagement({ initialTab = "pending", compact = false }: { in
         </div>
       )}
 
-      {!compact && <section className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-card border border-line bg-surface px-5 py-4">
-        <div>
-          <p className="text-sm font-semibold text-navy">AI access for workers</p>
-          <p className="mt-1 text-xs text-muted">Global control; each worker and each task also has its own permission.</p>
-        </div>
-        <Button
-          variant={aiAccess.data?.enabled ? "secondary" : "primary"}
-          disabled={aiBusy || !aiAccess.data}
-          onClick={() => void setGlobalAi(!aiAccess.data?.enabled)}
-        >
-          {aiBusy ? "Saving…" : aiAccess.data?.enabled ? "Disable AI for everyone" : "Enable AI globally"}
-        </Button>
-      </section>}
-
-      <Card>
-        <div className="mb-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                ["pending", `Pending${pendingCount ? ` (${pendingCount})` : ""}`],
-                ["all", "All"],
-                ["active", "Active"],
-                ["suspended", "Suspended"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTab(key)}
-                className={cn(
-                  "rounded-pill px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.08em]",
-                  tab === key ? "bg-amber text-on-accent" : "bg-cream text-muted hover:text-navy",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <label className="relative block w-full sm:w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted" />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Search name, email, username…"
-              className="w-full rounded-pill border border-line bg-surface py-2 pr-3 pl-9 text-sm text-navy placeholder:text-muted focus:border-navy focus:outline-none"
-            />
-          </label>
-        </div>
-
-        {loading && !data ? (
-          <LoadingCard rows={5} />
-        ) : error || !data ? (
-          <ErrorCard error={error} onRetry={reload} />
-        ) : filtered.length === 0 ? (
-          <EmptyState
-            icon={UserCog}
-            title={tab === "pending" ? "No pending accounts" : "No accounts found"}
-            description={
-              tab === "pending"
-                ? "Self-registered users appear here until you approve or reject them."
-                : "Try another tab or search."
-            }
-          />
-        ) : (
+      {loading && !data ? (
+        <LoadingCard rows={5} />
+      ) : error || !data ? (
+        <ErrorCard error={error} onRetry={reload} />
+        ) : shown.length === 0 ? (
+        <p role="status" className="sr-only">No accounts</p>
+      ) : (
+        <Card>
           <div className="-mx-5 overflow-x-auto">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="bg-skeleton text-navy">
@@ -260,7 +186,7 @@ export function UserManagement({ initialTab = "pending", compact = false }: { in
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((u) => (
+                {shown.map((u) => (
                   <tr key={u.id} className="border-t border-line/60">
                     <td className="px-5 py-3 font-medium text-navy">{u.full_name}</td>
                     <td className="px-5 py-3 text-muted">@{u.username}</td>
@@ -286,7 +212,6 @@ export function UserManagement({ initialTab = "pending", compact = false }: { in
                         variant="ghost"
                         onClick={() => {
                           setSelected(u);
-                          setCreating(false);
                           setErr(null);
                         }}
                       >
@@ -298,8 +223,8 @@ export function UserManagement({ initialTab = "pending", compact = false }: { in
               </tbody>
             </table>
           </div>
-        )}
-      </Card>
+        </Card>
+      )}
 
       {selected && (
           <AccountModal
@@ -353,32 +278,6 @@ export function UserManagement({ initialTab = "pending", compact = false }: { in
         />
       )}
 
-      {creating && (
-        <CreateAccountModal
-          roles={roles}
-          busy={busy}
-          error={err}
-          onClose={() => { if (!busy) setCreating(false); }}
-          onCreate={(body) =>
-            void (async () => {
-              setBusy(true);
-              setErr(null);
-              setMsg(null);
-              try {
-                const created = await adminApi.createUser(body);
-                setInviteUrl(created.invite_url ?? null);
-                setMsg(`Created @${created.username} as ${ROLE_LABELS[created.role]}.`);
-                setCreating(false);
-                reload();
-              } catch (e) {
-                setErr(actionError(e));
-              } finally {
-                setBusy(false);
-              }
-            })()
-          }
-        />
-      )}
     </>
   );
 }
@@ -524,165 +423,6 @@ function AccountModal({
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-function CreateAccountModal({
-  roles,
-  busy,
-  error,
-  onClose,
-  onCreate,
-}: {
-  roles: AssignableRole[];
-  busy: boolean;
-  error: string | null;
-  onClose: () => void;
-  onCreate: (body: {
-    email: string;
-    full_name: string;
-    username: string;
-    role: string;
-    skills?: string[];
-    temporary_password?: string;
-    send_invite: boolean;
-  }) => void;
-}) {
-  const [fullName, setFullName] = useState("");
-  const [username, setUsername] = useState("");
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<string>(roles.includes("transcriber") ? "transcriber" : (roles[0] ?? "client"));
-  const [skills, setSkills] = useState<string[]>(defaultTaskSkills(role));
-  const [sendInvite, setSendInvite] = useState(true);
-  const [password, setPassword] = useState("");
-  const [localErr, setLocalErr] = useState<string | null>(null);
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!fullName.trim() || !username.trim() || !email.trim()) {
-      setLocalErr("Name, username and email are required.");
-      return;
-    }
-    if (!sendInvite && password.length < 8) {
-      setLocalErr("Provide a temporary password, or keep “Send invite link” on.");
-      return;
-    }
-    setLocalErr(null);
-    onCreate({
-      email: email.trim(),
-      full_name: fullName.trim(),
-      username: username.trim(),
-      role,
-      skills: isWorkerRole(role) ? skills : [],
-      send_invite: sendInvite,
-      temporary_password: sendInvite ? undefined : password,
-    });
-  }
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-xs"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <form
-        onSubmit={submit}
-        className="max-h-[85dvh] w-full max-w-lg overflow-y-auto rounded-card border border-line bg-surface p-6 shadow-pop"
-      >
-        <div className="mb-5 flex items-start justify-between">
-          <div>
-            <CardTitle>New account</CardTitle>
-            <p className="mt-1 text-xs text-muted">
-              Create admin, worker or client accounts. Share the invite link so they set their own password.
-            </p>
-          </div>
-          <button type="button" onClick={onClose} className="text-muted hover:text-navy" aria-label="Close">
-            <XCircle className="size-5" />
-          </button>
-        </div>
-
-        <div className="space-y-4">
-          {(
-            [
-              ["Full name", fullName, setFullName, "Kelvin Kibiru", "text"],
-              ["Username", username, setUsername, "Kibiru", "text"],
-              ["Email", email, setEmail, "you@lexscribe.com", "email"],
-            ] as const
-          ).map(([label, value, set, ph, type]) => (
-            <div key={label}>
-              <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted">{label}</label>
-              <input
-                type={type}
-                value={value}
-                onChange={(e) => set(e.target.value)}
-                placeholder={ph}
-                className="mt-1.5 w-full rounded-lg border border-line bg-cream/40 px-3 py-2.5 text-sm text-navy focus:border-navy focus:outline-none"
-              />
-            </div>
-          ))}
-          <div>
-            <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted">Role</label>
-            <select
-              value={role}
-              onChange={(e) => {
-                const nextRole = e.target.value;
-                setRole(nextRole);
-                if (isWorkerRole(nextRole)) setSkills((current) => [...new Set([...current, ...defaultTaskSkills(nextRole)])]);
-              }}
-              className="mt-1.5 w-full rounded-lg border border-line bg-cream/40 px-3 py-2.5 text-sm text-navy focus:border-navy focus:outline-none"
-            >
-              {roles.map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABELS[r]}
-                </option>
-              ))}
-            </select>
-          </div>
-          {isWorkerRole(role) && <TaskRoleChecks skills={skills} onChange={setSkills} />}
-          <label className="flex items-start gap-3 rounded-lg border border-line bg-cream/30 px-3 py-3 text-sm text-navy">
-            <input
-              type="checkbox"
-              checked={sendInvite}
-              onChange={(e) => setSendInvite(e.target.checked)}
-              className="mt-0.5"
-            />
-            <span>
-              <span className="font-semibold">Send invite link</span>
-              <span className="mt-0.5 block text-xs text-muted">
-                Recommended. They get a link to set their password; you can copy it to share.
-              </span>
-            </span>
-          </label>
-          {!sendInvite && (
-            <div>
-              <label className="block text-[10px] font-semibold uppercase tracking-wider text-muted">
-                Temporary password
-              </label>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="At least 8 characters"
-                className="mt-1.5 w-full rounded-lg border border-line bg-cream/40 px-3 py-2.5 text-sm text-navy focus:border-navy focus:outline-none"
-              />
-              <p className="mt-1 text-[11px] text-muted">Share securely — they must change it on first sign-in.</p>
-            </div>
-          )}
-        </div>
-
-        <InlineError message={localErr || error} />
-
-        <div className="mt-6 flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={busy}>
-            Create account
-          </Button>
-        </div>
-      </form>
     </div>
   );
 }

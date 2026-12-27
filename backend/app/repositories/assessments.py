@@ -20,6 +20,18 @@ def active_sets(db: Session) -> Sequence[McqAssessmentSet]:
     ).all()
 
 
+def compulsory_not_passed(db: Session, worker_id: uuid.UUID) -> Sequence[McqAssessmentSet]:
+    """Active compulsory assessments this worker has not passed yet."""
+    passed = select(McqResult.id).where(
+        McqResult.worker_id == worker_id, McqResult.source_id == McqAssessmentSet.id, McqResult.passed.is_(True)
+    )
+    return db.scalars(
+        select(McqAssessmentSet)
+        .where(McqAssessmentSet.is_active.is_(True), McqAssessmentSet.is_compulsory.is_(True), ~passed.exists())
+        .order_by(McqAssessmentSet.title)
+    ).all()
+
+
 def questions(db: Session, set_id: uuid.UUID) -> list[McqQuestion]:
     return list(
         db.scalars(
@@ -35,7 +47,8 @@ def result_count(db: Session, set_id: uuid.UUID) -> int:
 
 
 def result_for(db: Session, worker_id: uuid.UUID, source_id: uuid.UUID) -> McqResult | None:
-    return db.scalar(select(McqResult).where(McqResult.worker_id == worker_id, McqResult.source_id == source_id))
+    return db.scalar(select(McqResult).where(McqResult.worker_id == worker_id, McqResult.source_id == source_id)
+                     .order_by(McqResult.attempt_count.desc(), McqResult.completed_at.desc()).limit(1))
 
 
 def results_for_worker(db: Session, worker_id: uuid.UUID) -> Sequence[McqResult]:

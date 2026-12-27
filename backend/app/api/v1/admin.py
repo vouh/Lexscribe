@@ -28,11 +28,11 @@ from app.schemas.admin_users import (
     ManagedUserPatch,
 )
 from app.schemas.assessments import (
+    AssessmentBuilderIn,
     AssessmentSetIn,
     AssessmentSetOut,
     GradeLedgerRow,
     McqQuestionAdminOut,
-    McqQuestionIn,
     McqResultOut,
     ScorePatchIn,
 )
@@ -321,9 +321,11 @@ def list_questions(set_id: uuid.UUID, _: CurrentAdmin, db: DbSession) -> list[Mc
     return [_q_out(q) for q in assessments.list_questions(db, set_id)]
 
 
-@router.post("/assessments/{set_id}/questions", response_model=McqQuestionAdminOut, status_code=201)
-def add_question(set_id: uuid.UUID, body: McqQuestionIn, _: CurrentAdmin, db: DbSession) -> McqQuestionAdminOut:
-    return _q_out(assessments.add_question(db, set_id, body))
+@router.put("/assessments/{set_id}/builder", response_model=AssessmentSetOut)
+def save_assessment_builder(
+    set_id: uuid.UUID, body: AssessmentBuilderIn, _: CurrentAdmin, db: DbSession
+) -> AssessmentSetOut:
+    return assessments.save_builder(db, set_id, body)
 
 
 def _q_out(q: McqQuestion) -> McqQuestionAdminOut:
@@ -332,6 +334,7 @@ def _q_out(q: McqQuestion) -> McqQuestionAdminOut:
         prompt=q.prompt,
         options=q.options or [],
         correct_option_key=q.correct_option_key,
+        details=q.details or {},
         sort_order=q.sort_order,
         marks=float(q.marks),
     )

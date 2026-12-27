@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models import Order, User, WorkerProfile
 from app.models.enums import AssignmentRole, VerificationStatus
+from app.repositories import assessments as assessments_repo
 from app.repositories import assignments as assignments_repo
 
 ROLE_SKILL = {
@@ -45,6 +46,21 @@ def profile_blockers(profile: WorkerProfile | None, now: datetime | None = None)
     return reasons
 
 
+def compulsory_blockers(db: Session, worker: User) -> list[str]:
+    """Assessments an administrator made compulsory that this worker still has to pass."""
+    reasons = []
+    for assessment in assessments_repo.compulsory_not_passed(db, worker.id):
+        result = assessments_repo.result_for(db, worker.id, assessment.id)
+        attempts = assessment.max_attempts if assessment.allow_retakes else 1
+        if result and result.status == "pending_review":
+            reasons.append(f"Your compulsory assessment “{assessment.title}” is waiting for admin marking")
+        elif result and result.attempt_count >= attempts:
+            reasons.append(f"No attempts left for the compulsory assessment “{assessment.title}”. Contact an administrator")
+        else:
+            reasons.append(f"Pass the compulsory assessment “{assessment.title}” (pass mark {float(assessment.passing_score_pct):g}%)")
+    return reasons
+
+
 def check(
     db: Session,
     *,
@@ -56,7 +72,7 @@ def check(
 ) -> list[str]:
     if profile is None:
         return profile_blockers(None)
-    reasons = profile_blockers(profile, now)
+    reasons = profile_blockers(profile, now) + compulsory_blockers(db, worker)
     if "Texas" not in (profile.jurisdictions or []):
         reasons.append("Your profile is not approved for Texas work")
     if str(order.transcript_type) not in (profile.transcript_types or []):

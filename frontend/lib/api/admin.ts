@@ -9,6 +9,7 @@ import type { AssignmentRole, AssignmentStatus, LeaderboardRow, OrderSummary, Wo
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
 
 export type AssessmentSet = {
+  assessment_type: "mcq" | "audio" | "written";
   id: string;
   title: string;
   category: string;
@@ -18,6 +19,7 @@ export type AssessmentSet = {
   is_timed: boolean;
   time_limit_minutes: number | null;
   is_active: boolean;
+  is_compulsory: boolean;
   allow_retakes: boolean;
   max_attempts: number;
   question_count: number;
@@ -25,7 +27,22 @@ export type AssessmentSet = {
   marks_total: number;
 };
 
+export const ASSESSMENT_TYPES: Record<string, string> = { preshift: "Pre-shift", onboarding: "Onboarding", training: "Training" };
+
+export const ASSESSMENT_KINDS = { mcq: "Multiple choice", audio: "Audio task", written: "Written answers" };
+export type QuestionDetails = { reference_answer: string; audio_id: string | null; task_mode: "transcribe" | "proofread"; transcript_type: "texas_ufm" | "federal" | "plain_verbatim"; starter_text: string };
+export type AssessmentQuestion = { id: string; prompt: string; options: { key: string; label: string }[]; correct_option_key: string; marks: number; details?: QuestionDetails };
+/** Marks stay text so 33.33 is sent exactly. A new question has no id. */
+export type AssessmentQuestionInput = Omit<AssessmentQuestion, "id" | "marks"> & { id: string | null; marks: string };
+
+/** Admin star reviews of one worker, newest first. */
+export type WorkerReviews = {
+  id: string; name: string; email: string; role: string; average: number | null;
+  reviews: { id: string; stars: number; comment: string; by: string; created_at: string }[];
+};
+
 export type GradeLedgerRow = {
+  status: string;
   kind: string;
   result_id: string;
   source_id: string;
@@ -128,17 +145,13 @@ export const adminApi = {
     api<AssessmentSet>("/admin/assessments", { method: "POST", ...json(body) }),
   updateAssessment: (id: string, body: Record<string, unknown>) =>
     api<AssessmentSet>(`/admin/assessments/${id}`, { method: "PATCH", ...json(body) }),
-  addQuestion: (
-    setId: string,
-    body: {
-      prompt: string;
-      options: { key: string; label: string }[];
-      correct_option_key: string;
-      sort_order?: number;
-      marks: number;
-    },
-  ) => api(`/admin/assessments/${setId}/questions`, { method: "POST", ...json(body) }),
-  questions: (setId: string) => api(`/admin/assessments/${setId}/questions`),
+  /** Settings and the full question list, saved together. */
+  saveAssessment: (id: string, body: AssessmentSet & { questions: AssessmentQuestionInput[] }) =>
+    api<AssessmentSet>(`/admin/assessments/${id}/builder`, { method: "PUT", ...json(body) }),
+  questions: (setId: string) => api<AssessmentQuestion[]>(`/admin/assessments/${setId}/questions`),
+  workerReviews: () => api<WorkerReviews[]>("/admin/worker-reviews"),
+  reviewWorker: (id: string, stars: number, comment: string) => api(`/admin/workers/${id}/reviews`, { method: "POST", ...json({ stars, comment }) }),
+  removeWorkerReview: (id: string) => api(`/admin/worker-reviews/${id}`, { method: "DELETE" }),
   workHistory: (limit: number, offset: number) =>
     api<WorkHistoryRow[]>(`/admin/work-history?limit=${limit}&offset=${offset}`),
   leaderboard: () => api<LeaderboardRow[]>("/admin/leaderboard"),

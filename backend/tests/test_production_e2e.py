@@ -10,7 +10,8 @@ from sqlalchemy import select
 
 from app.models import MediaFile, OperationalSetting, Order, PayrollRecord, TranscriptSegment
 from app.models.enums import MediaKind, OrderStatus, PayrollStatus, ScanStatus, UserRole
-from app.models.production import DeliveryVersion, PaymentEvent, Quote, RevisionRequest
+from app.models.assignments import QaReview
+from app.models.production import FormatReport, DeliveryVersion, PaymentEvent, Quote, RevisionRequest
 from app.payments.checkout import apply_paid_session
 from tests.conftest import make_worker, token_for
 
@@ -429,10 +430,7 @@ def test_intake_payment_assignment_qa_frozen_delivery_and_revision(client, db):
     assert frozen.pdf.startswith(b"%PDF") and frozen.docx.startswith(b"PK")
     assert db.get(Order, oid).status == OrderStatus.DELIVERED
     assert len(list(db.scalars(select(PayrollRecord)))) == 2
-    analytics = client.get("/api/v1/admin/qa-analytics", headers=token_for(admin))
-    assert analytics.status_code == 200, analytics.text
-    assert any(w["id"] == str(transcriber.id) and w["score"] == 100 for w in analytics.json()["workers"])
-    assert analytics.json()["format_reports"]
+    assert float(db.scalar(select(QaReview.score))) == 100 and db.scalar(select(FormatReport.id))
     post(client, admin, f"/admin/orders/{oid}/push")
     url = f"/api/v1/client/orders/{oid}/deliveries/{frozen.id}/pdf"
     original = client.get(url, headers=token_for(customer)).content

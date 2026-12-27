@@ -1,5 +1,4 @@
 import {
-  BarChart3,
   ClipboardCheck,
   ClipboardList,
   CreditCard,
@@ -79,7 +78,7 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "Workers", href: "/admin/workers", icon: Users },
         { label: "Clients", href: "/admin/clients", icon: Users },
         { label: "History", href: "/admin/history", icon: History },
-        { label: "QA Analytics", href: "/admin/qa", icon: BarChart3 },
+        { label: "QA Review", href: "/admin/qa", icon: CircleCheck },
       ],
     },
     {

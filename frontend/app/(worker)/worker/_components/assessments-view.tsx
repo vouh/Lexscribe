@@ -1,5 +1,9 @@
 "use client";
 
+import Link from "next/link";
+import { MediaPlayer } from "@/features/editor/media-player";
+import { FORMAT_LABEL } from "@/lib/order-labels";
+import { ASSESSMENT_KINDS } from "@/lib/api/admin";
 import { useState } from "react";
 import { ClipboardCheck } from "lucide-react";
 import { Badge, Button, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
@@ -35,7 +39,7 @@ export function AssessmentsView() {
       const qs = await workerApi.assessmentTake(a.id);
       setActive(a);
       setQuestions(qs);
-      setAnswers({});
+      setAnswers(Object.fromEntries(qs.filter((q) => q.question_type === "audio" && q.task_mode === "proofread").map((q) => [q.id, q.starter_text])));
     } catch (e) {
       setErr(errorMessage(e));
     } finally {
@@ -45,6 +49,7 @@ export function AssessmentsView() {
 
   async function submit() {
     if (!active) return;
+    if (questions?.some((q) => q.question_type !== "mcq" && !answers[q.id]?.trim())) { setErr("Answer every question before submitting."); return; }
     setBusy(true);
     setErr(null);
     try {
@@ -75,7 +80,15 @@ export function AssessmentsView() {
                 {qi + 1}. {q.prompt}{" "}
                 <span className="text-xs font-normal text-muted">({q.marks} marks)</span>
               </p>
-              <div className="mt-2 space-y-2">
+              {q.question_type === "audio" && <div className="my-3 space-y-3">
+                <div className="flex flex-wrap items-center gap-3 text-xs text-muted"><span>{q.task_mode === "proofread" ? "Proofread the transcript" : "Transcribe the recording"} · {FORMAT_LABEL[q.transcript_type ?? ""] ?? q.transcript_type}</span>
+                  <Link target="_blank" href={`/formats/${q.transcript_type === "texas_ufm" ? "texas-ufm" : q.transcript_type === "plain_verbatim" ? "plain-verbatim" : "federal"}`} className="font-semibold text-violet">Format guide</Link></div>
+                {q.audio && <MediaPlayer media={q.audio} onTime={() => undefined} title={`Question ${qi + 1}`} />}
+              </div>}
+              {q.question_type !== "mcq" ? <label className="mt-3 block text-sm text-navy">{q.question_type === "audio" ? "Your transcript" : "Your answer"}<textarea
+                value={answers[q.id] ?? ""} onChange={(event) => setAnswers((previous) => ({ ...previous, [q.id]: event.target.value }))}
+                rows={q.question_type === "audio" ? 16 : 6} maxLength={100000} disabled={busy}
+                className={`mt-1 block w-full resize-y rounded-btn border border-line bg-surface px-3 py-3 text-sm text-navy ${q.question_type === "audio" ? "font-mono leading-relaxed" : ""}`} /></label> : <div className="mt-2 space-y-2">
                 {q.options.map((opt, i) => {
                   const key = optionKey(opt, i);
                   return (
@@ -94,7 +107,7 @@ export function AssessmentsView() {
                     </label>
                   );
                 })}
-              </div>
+              </div>}
             </li>
           ))}
         </ol>
@@ -121,19 +134,17 @@ export function AssessmentsView() {
       {result && (
         <Card className="border-amber/40 bg-cream/40">
           <p className="font-display text-xl font-bold text-navy">
-            {result.passed ? "Passed" : "Not passed"} — {result.score_pct}%
+            {result.status === "pending_review" ? "Waiting for admin marking" : `${result.passed ? "Passed" : "Not passed"} — ${result.score_pct}%`}
           </p>
           <p className="mt-1 text-sm text-muted">
             {result.title_snapshot} · attempt {result.attempt_count}
-            {result.passed
-              ? " · Pre-shift / onboarding gate updated when category applies."
-              : " · Retake if your remaining attempts allow."}
+
           </p>
         </Card>
       )}
       <InlineError message={err} />
       <Card>
-        <CardTitle>Available assessments</CardTitle>
+        <CardTitle action={<Button variant="secondary" onClick={list.reload}>Refresh</Button>}>Assessments</CardTitle>
         {list.data.length === 0 ? (
           <EmptyState
             icon={ClipboardCheck}
@@ -142,15 +153,17 @@ export function AssessmentsView() {
           />
         ) : (
           <ul className="divide-y divide-line-neutral">
-            {list.data.map((a) => (
+            {[...list.data].sort((a, b) => Number(b.is_compulsory && !b.passed) - Number(a.is_compulsory && !a.passed)).map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
                 <div>
                   <p className="font-semibold text-navy">{a.title}</p>
                   <p className="text-xs text-muted">
-                    {a.category} · {a.question_count} questions · pass {a.passing_score_pct}%
+                    {ASSESSMENT_KINDS[a.assessment_type]} · {a.question_count} questions · pass {a.passing_score_pct}%
                     {a.is_timed && a.time_limit_minutes ? ` · ${a.time_limit_minutes} min` : ""}
                   </p>
                   <div className="mt-1 flex flex-wrap gap-2">
+                    {a.is_compulsory && <Badge tone={a.passed ? "neutral" : "warning"}>Compulsory</Badge>}
+                    {a.pending_review && <Badge tone="warning">Awaiting marking</Badge>}
                     {a.passed != null && (
                       <Badge tone={a.passed ? "success" : "error"}>{a.passed ? "Passed" : "Failed"}</Badge>
                     )}
@@ -167,7 +180,7 @@ export function AssessmentsView() {
                   onClick={() => void start(a)}
                   title={a.attempt_blocked_reason ?? undefined}
                 >
-                  {a.can_attempt ? "Take test" : "No attempts left"}
+                  {a.pending_review ? "Awaiting marking" : a.can_attempt ? "Take test" : "No attempts left"}
                 </Button>
               </li>
             ))}

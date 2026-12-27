@@ -143,7 +143,7 @@ def save_notification_settings(body: EmailsIn, admin: CurrentAdmin, db: DbSessio
 @router.get("/admin/support")
 def inbox(_: CurrentAdmin, db: DbSession, q: str = Query(default="", max_length=200),
           offset: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200)):
-    query = select(SupportThread).join(User, User.id == SupportThread.user_id)
+    query = select(SupportThread).join(User, User.id == SupportThread.user_id).where(SupportThread.audience != "legacy")
     if q.strip():
         term = f"%{q.strip()}%"
         query = query.where(or_(User.full_name.ilike(term), User.email.ilike(term)))

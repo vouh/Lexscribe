@@ -1,7 +1,7 @@
 """ORM models. Importing this package registers every table on Base.metadata (used by Alembic)."""
 
-from .assessments import McqAssessmentSet, McqQuestion, McqResult, McqResultAnswer
-from .assignments import Assignment, QaReview, TaskClaim
+from .assessments import AssessmentAudio, McqAssessmentSet, McqQuestion, McqResult, McqResultAnswer
+from .assignments import Assignment, QaReview, TaskClaim, WorkerRating
 from .audit import AuditLog
 from .base import Base
 from .contact import ContactMessage
@@ -20,7 +20,9 @@ from .production import OrderIntake, Quote, PaymentEvent, DeliveryAttachment, De
 
 __all__ = [
     "Assignment",
+    "AssessmentAudio",
     "TaskClaim",
+    "WorkerRating",
     "AuditLog",
     "Base",
     "ContactMessage",

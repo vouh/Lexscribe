@@ -1,0 +1,104 @@
+[
+  {
+    "key": "client-order-preparation",
+    "audience": "client",
+    "title": "Preparing a transcription order",
+    "category": "orders",
+    "sort_order": 10,
+    "link_url": "/client/orders",
+    "body": "Before creating an order, have your recording and instructions ready.\n\nInclude the service you need (transcription or proofreading), approximate recording length, number of speakers, requested deadline and transcript format. For proofreading, also supply the transcript to be checked against the recording.\n\nTell us about required redaction, timestamps, a specific template or any certification requirement. Provide approved names, spellings and exhibit references where available.\n\nUse My Orders to submit the details and upload files through the secure order form. Review the quotation and payment requirements shown for your order. If a requirement is unclear, ask Support before proceeding."
+  },
+  {
+    "key": "client-transcript-requirements",
+    "audience": "client",
+    "title": "Choosing your transcript requirements",
+    "category": "formats",
+    "sort_order": 20,
+    "link_url": "/client/support",
+    "body": "Select the format requested for your matter: Texas UFM, federal format or plain verbatim. Supply any court-specific instructions or approved template with your order.\n\nTell us whether timestamps, particular speaker labels, indexes, exhibits or a certificate are required. If you are unsure, ask the team to review the requirement rather than choosing a format by guesswork.\n\nA reference transcript and an officially certified record are different deliverables. Certification requires separate eligibility checks and authorised sign-off; it is not included automatically.\n\nFor legal proceedings, do not request changes that alter the testimony. Explain any special privacy or naming instructions so the team can confirm the applicable handling."
+  },
+  {
+    "key": "client-private-files",
+    "audience": "client",
+    "title": "Keeping recordings and case details private",
+    "category": "privacy",
+    "sort_order": 30,
+    "link_url": "/client/orders",
+    "body": "Upload recordings, source transcripts and case documents through your secure order. Do not send confidential recordings through social-media messages or public comments.\n\nShare only information needed for the assignment, and confirm you are authorised to provide the material. Use your own account and keep login details private.\n\nState any sensitive-data, restricted-access or redaction instructions in the order. Redaction is a controlled review process; the team may ask you to clarify instructions before producing a delivery copy.\n\nIf you sent a file to the wrong place or suspect unauthorised access, contact Support immediately with the order reference and what happened. Do not repost the sensitive material in the support message."
+  },
+  {
+    "key": "client-delivery-review",
+    "audience": "client",
+    "title": "Reviewing your delivered transcript",
+    "category": "delivery",
+    "sort_order": 40,
+    "link_url": "/client/transcripts",
+    "body": "Open Delivered Transcripts to view the released document or download the available delivery files. Follow any payment step shown before access is released.\n\nCheck the order name, speaker names, requested format and any agreed redaction or certificate requirements. If something needs review, identify the page, line or recording timestamp and describe the issue clearly.\n\nUse the order's revision controls where available, or contact Support with the order reference. Keep corrections within the secure portal. A change to the original scope or requested format may need a separate review.\n\nThe production team reviews submitted work before authorised release. Do not assume an unreleased draft is the final approved document."
+  },
+  {
+    "key": "client-order-help",
+    "audience": "client",
+    "title": "Getting help with an order",
+    "category": "support",
+    "sort_order": 50,
+    "link_url": "/client/support",
+    "body": "Use Support in your dashboard for questions about an order, an upload, a quote, payment or a delivered transcript.\n\nInclude the order reference, a short description and the action you were trying to complete. For a transcript issue, include the relevant page, line or timestamp. Never include passwords or payment-card details.\n\nAsk the team before relying on a special deadline, discount, certification or court-filing requirement. Social messages do not replace the quotation and instructions recorded for your order.\n\nFor a possible confidentiality incident, explain what happened promptly without copying the confidential file into the chat."
+  },
+  {
+    "key": "worker-segment-first",
+    "audience": "worker",
+    "title": "The segment-first workflow",
+    "category": "transcription",
+    "sort_order": 10,
+    "body": "The recording is the source of truth. Segments organise the record.\n\n1. Check your assigned task, deadline, format, permissions and instructions.\n2. Listen first to understand the speakers, events and difficult passages.\n3. Create a segment at each genuine speaker change or relevant event boundary. Check its playback timestamp and correct boundaries when needed.\n4. Label speakers and distinguish dialogue from events. Transcribe according to the assigned verbatim rules.\n5. Flag uncertainty and tag sensitive text. Never invent missing words or events.\n6. Replay every segment before marking it verified.\n7. Check coverage, formatting and the available document preview before submitting for independent review."
+  },
+  {
+    "key": "worker-ai-controls",
+    "audience": "worker",
+    "title": "Working with and without AI",
+    "category": "transcription",
+    "sort_order": 20,
+    "body": "Follow the AI permission shown for the task. Permission to use AI on one task does not authorise it on another.\n\nAI OFF: listen, create the speaker/event segments and transcribe manually. Use only approved tools.\n\nAI ON: listen first, create and label the segment skeleton, then run an authorised model through the platform. Review word alignment, speakers and any unassigned or ambiguous text.\n\nIn both modes, replay every segment. Correct names, numbers, omissions and invented text; AI confidence does not replace listening. Record genuine events from the source, not an AI guess.\n\nNever send client recordings to a personal AI account. If the approved service fails or permissions look wrong, save your work and contact Support before changing the workflow."
+  },
+  {
+    "key": "worker-uncertainty",
+    "audience": "worker",
+    "title": "Unclear speech, speakers and events",
+    "category": "quality",
+    "sort_order": 30,
+    "body": "Replay a difficult passage carefully, using the available speed and seek controls. Follow the task's approved notation for inaudible or unintelligible speech and flag the exact passage. Do not fill gaps with likely words.\n\nFor simultaneous speakers, flag overlap and preserve the issue for review rather than silently dropping one voice. Leave an unknown speaker unresolved until supported by the recording or approved case information.\n\nIf a word crosses a segment boundary, adjust the timing or division and recheck both neighbouring segments.\n\nAdd a parenthetical event only when the recording or approved instructions support it. Do not invent courtroom actions. Escalate language, identity or format requirements outside your clearance."
+  },
+  {
+    "key": "worker-sensitive-data",
+    "audience": "worker",
+    "title": "Sensitive information and redaction",
+    "category": "privacy",
+    "sort_order": 40,
+    "body": "A sensitive-data tag identifies information for review. It is not permission to erase the original transcript.\n\nApply the appropriate tag to the exact word or phrase under the task's rules. Possible categories include identifiers, financial information, dates of birth, addresses and protected names. Use the case-specific configuration; do not assume one rule applies to every matter.\n\nCheck the sensitive-data index and explicitly record none found when applicable. Escalate ambiguous instructions. Only an authorised reviewer may approve the redacted delivery copy.\n\nKeep recordings and transcripts within approved systems. If material is misplaced, shared with an unapproved tool or accessed outside your assignment, stop and report it immediately through Support without reposting the sensitive file."
+  },
+  {
+    "key": "worker-before-qa",
+    "audience": "worker",
+    "title": "Before submitting to QA",
+    "category": "quality",
+    "sort_order": 50,
+    "body": "Before marking work complete:\n\n• Replay and verify every segment against the recording.\n• Check speaker identities, chronology, boundaries and any coverage gaps.\n• Resolve or clearly report uncertainty and overlapping speech.\n• Review sensitive-data tags and the required index.\n• Run the available format checks and inspect the document preview.\n• Confirm the requested template, output and certificate requirements.\n• Save changes and submit through the task's review controls.\n\nIndependent review is required. Do not send work directly to the client or certify a record without authority. If QA returns work, make the requested corrections within the assigned workflow and preserve the review history."
+  },
+  {
+    "key": "worker-training-boundaries",
+    "audience": "worker",
+    "title": "Training and permission boundaries",
+    "category": "training",
+    "sort_order": 60,
+    "link_url": "/worker/assessments",
+    "body": "Check Assessments for the tests assigned to you and read each test's instructions, pass mark and permitted tools. MCQs are automatically marked; audio and written answers wait for admin marking and feedback.\n\nComplete the required confidentiality, verification and readiness steps before taking work. Passing an internal assessment does not give a professional court-reporter licence or permission to certify official records.\n\nOnly accept work within your approved skills, formats and sensitivity clearance. A dual-role worker must still follow independent-review rules.\n\nReport a broken recording, unavailable approved tool, failed export or grading concern to Support. Explain the affected assessment or task and what happened; do not bypass permissions or use real client material in an unauthorised test."
+  },
+  {
+    "key": "worker-glossary",
+    "audience": "worker",
+    "title": "Transcription quick glossary",
+    "category": "glossary",
+    "sort_order": 70,
+    "body": "Source audio — the original recording used to check the transcript.\nSegment — a timed unit of dialogue or a supported action/event.\nDiarisation — an AI estimate of who spoke when.\nWord alignment — start/end timing attached to recognised words.\nTrue verbatim — the spoken words, including repetitions and false starts as required by the rules.\nColloquy — exchanges outside examination Q/A dialogue.\nParenthetical — a controlled annotation of a supported event.\nSensitive tag — a marker identifying possible private information for review.\nRedacted derivative — an authorised delivery copy with approved information obscured; the master is preserved.\nQA — independent quality review before authorised release.\nValidator — an automatic check against configured document rules."
+  }
+]

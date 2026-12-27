@@ -57,6 +57,7 @@ export function OverviewView() {
               <li key={b}>{b}</li>
             ))}
           </ul>
+          {data.blockers.some((b) => /assessment|test/i.test(b)) && <Link href="/worker/assessments" className="mt-3 inline-block text-sm font-semibold text-violet underline">Go to assessments</Link>}
         </Card>
       )}
 

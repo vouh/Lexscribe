@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, MessageCircle, Plus, Search, Send } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { supportApi, type SupportAudience, type SupportMessage } from "@/lib/api/support";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
@@ -30,7 +30,6 @@ export function MemberSupport({ audience }: { audience: SupportAudience }) {
 }
 
 export function AdminSupport() {
-  const router = useRouter();
   const activeId = useSearchParams().get("conversation");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -39,7 +38,10 @@ export function AdminSupport() {
   const { data, error, loading, reload } = useResource(() => supportApi.inbox(query, page), [query, page]);
   useChatPolling(reload);
 
-  function select(id: string) { router.replace(`/admin/support?conversation=${encodeURIComponent(id)}`); }
+  // Only the address changes, so choosing a chat never asks the site for the page again.
+  function select(id: string | null) {
+    window.history.replaceState(null, "", id ? `/admin/support?conversation=${encodeURIComponent(id)}` : "/admin/support");
+  }
 
   return <div className="grid h-[calc(100dvh-12rem)] min-h-[450px] overflow-hidden rounded-card border border-line bg-surface md:grid-cols-[300px_minmax(0,1fr)]">
     <aside className={`${activeId ? "hidden md:flex" : "flex"} min-h-0 flex-col border-r border-line`}>
@@ -79,7 +81,7 @@ export function AdminSupport() {
     </aside>
     <main className={`${activeId ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-col`}>
       {activeId ? <Conversation key={activeId} threadId={activeId} admin onSent={reload}
-        onBack={() => router.replace("/admin/support")} />
+        onBack={() => select(null)} />
         : <div className="flex flex-1 flex-col items-center justify-center gap-3 text-muted"><MessageCircle className="size-8" /><p className="text-sm">Select a conversation</p></div>}
     </main>
   </div>;

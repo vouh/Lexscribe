@@ -1,12 +1,46 @@
 # LexScribe Development and Operations
 
+## Operations document review and text resources
+
+
+From `backend`, preview with `.\.venv\Scripts\python.exe scripts/import_operations_resources.py`. To publish missing notes locally, add `--apply --actor-id <active-admin-uuid>`. The importer is restricted to development and a local database, writes the notes and audit entries in one transaction, and preserves existing notes on repeat runs, including admin edits and unpublished status. This content import does not implement the new CRM, change business terms or constitute staff acknowledgement.
+
+## Assessment types and marking
+
+The admin builder supports **Multiple choice**, **Audio task** and **Written answers**, independently of the assessment's purpose (onboarding, pre-shift or training). Questions must still total exactly 100 marks before activation. Existing assessments remain multiple choice.
+
+Audio questions require a private uploaded recording that passes virus scanning and duration verification. Each question chooses transcription or proofreading and a required Texas UFM, Federal or Plain Verbatim format. Proofreading questions require a supplied starter transcript. Workers use the shared audio player and a transcript answer field, with a link to the existing format guide. A separate reference answer/marking guide is visible only to admins.
+
+Multiple choice submissions are graded automatically. Written and audio submissions are saved as **Awaiting marking** with no assumed score/pass, block another attempt while pending, and appear under **Assessments → Review submissions** / **Assessment Scores**. Admins mark each saved answer within its snapshotted maximum and provide feedback. Only a completed passing grade updates the relevant worker assessment gate. Question prompts, marks and marking-guide snapshots preserve the assessment that was actually submitted, even if its draft later changes. A marked practical submission is read-only.
+
+Migration `0027` adds these fields and private assessment audio metadata. The local database was backed up before applying it. Audio uploads use the existing private store and scanner settings; no external audio is fetched automatically.
+
+To repeat the actual local audio integration check from `backend`:
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+.\.venv\Scripts\python.exe scripts/verify_assessment_audio.py
+```
+
+This uses isolated in-memory accounts/results and a synthetic silent WAV in the local test store. It exercises real scanning, measured duration, private playback, worker submission and admin marking without changing real accounts or assessments.
+
 ## Dashboard navigation and account management
 
 **Admin → Workers** shows workers as rows; **Details** opens the existing qualification review form. **Admin → Clients** lists client accounts with search and status filters. **Admin → Settings → Roles** opens account creation and role assignment in a modal; the full Users & Roles page remains available. Admins can assign operational and admin roles. Only an existing super admin can grant the super admin role, and existing super admin accounts remain protected against edits here.
 
 Only the most specific matching sidebar link is highlighted. Assessment Scores must never highlight both itself and its parent Assessments link.
 
-Public-page banners must not show marketing headlines or explanatory descriptions. Keep their navigation and breadcrumbs compact; content belongs in the page body.
+**Admin → QA Analysis** is a task-based review list at `/admin/qa`, replacing the worker charts and format-report history. Submitted, returned and completed transcription/proofreading tasks show their recorded quality score, format-check result and review status. Each row opens `/admin/qa/{task_id}` with the audio, transcript, rubric results and review notes. Scores/checks for an older transcript hash are labelled **Previous version**; missing scores are never treated as zero. Proofread submissions retain the existing final approve/return workflow. The older `/admin/tasks/{task_id}` review link redirects here.
+
+**Worker reviews.** Admins rate a worker from 1 to 5 stars with an optional comment, from Admin → Workers (Review on a row) or `/admin/workers/reviews`. Only admins see them, and they do not change assessment, QA or leaderboard scores. Needs migration `0026`.
+
+**Assessment builder.** `/admin/assessments/{id}` edits settings and questions together and saves them in one request. An assessment can be activated only when its marks total 100, and must be deactivated before it is edited.
+
+**Compulsory assessments.** An admin can mark any assessment compulsory and set its pass mark. While it is active, a worker who has not passed it cannot claim, be assigned, start or open an unfinished task. Saving in an already open editor still works, so no text is lost. Onboarding (once) and pre-shift (every 12 hours) checks still apply as before. Needs migration `0028`.
+
+**HTTP 431 on localhost.** Every project run on `localhost` shares one cookie jar, and Node refuses more than 16 KB of headers. `npm run dev` and `npm start` therefore allow 64 KB. If it still appears, clear the cookies for `localhost`.
+
+The home page keeps its full hero with the "Court-ready legal transcripts for your firm" headline. Other public-page banners must not show marketing headlines, explanatory descriptions or breadcrumbs. Keep their navigation compact; content belongs in the page body.
 
 ## Client order entry
 

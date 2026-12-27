@@ -138,6 +138,7 @@ def test_legacy_preview_history_is_admin_only_and_cannot_receive_replies(client,
     request(client, viewer, "GET", f"/support/threads/{old.id}?audience=client", status=404, as_member=True)
     request(client, viewer, "GET", f"/support/threads/{old.id}?audience=worker", status=404, as_member=True)
     assert request(client, viewer, "GET", f"/admin/support/{old.id}")["messages"][0]["body"] == "Previous mixed preview"
+    assert str(old.id) not in [row["id"] for row in request(client, viewer, "GET", "/admin/support")["items"]]
     send(client, viewer, old.id, status=409)
     assert request(client, viewer, "POST", "/support/threads", {"audience": "worker"})["id"] != str(old.id)
 

@@ -729,8 +729,6 @@ body {
 .ls-photoCard .ls-more { grid-column: 1 / -1; margin-top: 0; }
 .ls-inline { color: var(--color-navy); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 
-.ls-hero.ls-landingHero { min-height: 360px; }
-.ls-landingHero .ls-heroContent { padding-block: 24px; }
 .ls-subhero { min-height: 0; }
 .ls-subheroShade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(29,34,76,.96), rgba(29,34,76,.78)); }
 .ls-subheroContent { width: 100%; max-width: 1440px; margin: 0 auto; padding: 18px 48px 24px; }

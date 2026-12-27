@@ -15,7 +15,7 @@ import type { Editor } from "@tiptap/react";
 import { CheckCircle2, PenLine, Plus, Send, Trash2, X } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-modal-provider";
 import { Button, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
-import { errorCode, errorMessage, notifyAssignmentsChanged, workerApi } from "@/lib/api/worker";
+import { errorCode, errorMessage, errorStatus, notifyAssignmentsChanged, workerApi } from "@/lib/api/worker";
 import { TermList } from "./glossary-panel";
 import { caseTypeLabel, dueFmt, transcriptTypeLabel } from "@/lib/worker-labels";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
@@ -91,6 +91,14 @@ function PickAssignment() {
 function LoadedWorkspace({ assignmentId }: { assignmentId: string }) {
   const { data, error, loading, reload, setData } = useResource(() => workerApi.workspace(assignmentId), [assignmentId]);
   if (loading && !data) return <LoadingCard rows={8} />;
+  // 422 here means a compulsory assessment has to be passed before this task opens.
+  if (errorStatus(error) === 422) return (
+    <Card>
+      <h1 className="font-display text-xl font-bold text-navy">Pass your assessment to open this task</h1>
+      <p className="mt-2 text-sm text-navy">{errorMessage(error)}</p>
+      <Link href="/worker/assessments" className="mt-4 inline-flex rounded-btn bg-amber px-5 py-2.5 text-sm font-semibold text-on-accent hover:bg-amber-hover">Go to assessments</Link>
+    </Card>
+  );
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   return <WorkspaceBody ws={data} setWs={(ws) => setData(ws)} />;
 }

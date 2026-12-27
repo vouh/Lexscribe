@@ -280,6 +280,9 @@ export type Overview = {
 };
 
 export type AvailableAssessment = {
+  assessment_type: "mcq" | "audio" | "written";
+  pending_review: boolean;
+  is_compulsory: boolean;
   id: string;
   title: string;
   category: string;
@@ -300,6 +303,11 @@ export type AvailableAssessment = {
 };
 
 export type AssessmentQuestion = {
+  question_type: "mcq" | "audio" | "written";
+  task_mode: "transcribe" | "proofread" | null;
+  transcript_type: string | null;
+  starter_text: string;
+  audio: Media | null;
   id: string;
   prompt: string;
   options: { key?: string; label?: string; [k: string]: unknown }[] | string[];
@@ -308,11 +316,14 @@ export type AssessmentQuestion = {
 };
 
 export type McqResult = {
+  status: "pending_review" | "graded";
+  assessment_type: string;
+  feedback: string | null;
   id: string;
   source_id: string;
   title_snapshot: string;
-  score_pct: number;
-  passed: boolean;
+  score_pct: number | null;
+  passed: boolean | null;
   attempt_count: number;
   completed_at: string;
 };

@@ -237,12 +237,7 @@ export function PublicPage({ eyebrow, image = "/landing/library-recreated.webp",
         <Image src={image} alt="" fill preload sizes="100vw" className="ls-cover" />
         <div className="ls-subheroShade" />
         <PublicHeader />
-        <div className="ls-subheroContent">
-          <nav className="ls-breadcrumb" aria-label="Breadcrumb">
-            <Link href="/">Home</Link><span aria-hidden>/</span><span aria-current="page">{eyebrow}</span>
-          </nav>
-          <h1 className="sr-only">{eyebrow}</h1>
-        </div>
+        <h1 className="sr-only">{eyebrow}</h1>
       </section>
       <main className="ls-container ls-submain">{children}</main>
     </PublicShell>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Trophy, Users } from "lucide-react";
+import Link from "next/link";
+import { Star, Trophy, Users } from "lucide-react";
 import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { DashboardModal } from "@/components/ui/dashboard-modal";
@@ -10,6 +11,7 @@ import { api } from "@/lib/api/client";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
 import { FORMAT_LABEL, words } from "@/lib/order-labels";
+import { WorkerReviewDialog } from "./_components/worker-review-dialog";
 import { LeaderboardView } from "./_components/leaderboard-view";
 
 type Worker = {
@@ -21,6 +23,7 @@ export default function WorkersPage() {
   const { data, error, loading, reload } = useResource(() => api<Worker[]>("/admin/workers"));
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Worker | null>(null);
+  const [reviewing, setReviewing] = useState<Worker | null>(null);
   const [ranking, setRanking] = useState(false);
   if (loading && !data) return <LoadingCard rows={6} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
@@ -29,7 +32,10 @@ export default function WorkersPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <label className="block w-full max-w-md text-sm text-navy">Search workers<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} className={inputClass} /></label>
-        <Button onClick={() => setRanking(true)}><Trophy className="size-4" aria-hidden />Leaderboard</Button>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/admin/workers/reviews" className="inline-flex items-center justify-center gap-2 rounded-btn border border-line bg-surface px-5 py-2.5 text-sm font-semibold text-navy hover:bg-cream"><Star className="size-4" aria-hidden />Reviews</Link>
+          <Button onClick={() => setRanking(true)}><Trophy className="size-4" aria-hidden />Leaderboard</Button>
+        </div>
       </div>
       <Card>
         {workers.length === 0 ? <EmptyState icon={Users} title="No workers found" description="" /> :
@@ -41,11 +47,15 @@ export default function WorkersPage() {
               <td><Badge tone={worker.nda_signed ? "success" : "warning"}>{worker.nda_signed ? "Signed" : "Required"}</Badge></td>
               <td><Badge tone={worker.onboarding_passed ? "success" : "warning"}>{worker.onboarding_passed ? "Passed" : "Required"}</Badge></td>
               <td>{words(worker.clearance_level)}</td>
-              <td><Button variant="secondary" className="px-3 py-1.5" onClick={() => setSelected(worker)} aria-label={`Details for ${worker.name}`}>Details</Button></td>
+              <td><div className="flex justify-end gap-2">
+                <Button variant="secondary" className="px-3 py-1.5" onClick={() => setReviewing(worker)} aria-label={`Review ${worker.name}`}>Review</Button>
+                <Button variant="secondary" className="px-3 py-1.5" onClick={() => setSelected(worker)} aria-label={`Details for ${worker.name}`}>Details</Button>
+              </div></td>
             </tr>)}
           </DataTable>}
       </Card>
       {ranking && <DashboardModal title="Leaderboard" onClose={() => setRanking(false)}><LeaderboardView /></DashboardModal>}
+      {reviewing && <WorkerReviewDialog worker={reviewing} onClose={() => setReviewing(null)} />}
       {selected && <DashboardModal title={selected.name} onClose={() => setSelected(null)}>
         <WorkerCard worker={selected} onSaved={() => { reload(); setSelected(null); }} />
       </DashboardModal>}

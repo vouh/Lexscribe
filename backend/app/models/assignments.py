@@ -38,6 +38,17 @@ class Assignment(IdMixin, TimestampMixin, Base):
     worker: Mapped[User | None] = relationship()
 
 
+class WorkerRating(IdMixin, TimestampMixin, Base):
+    """An admin's own review of a worker. Not used by assessments, QA scores or the leaderboard."""
+
+    __tablename__ = "worker_ratings"
+
+    worker_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
+    rated_by: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
+    stars: Mapped[int] = mapped_column(Integer)  # 1 to 5
+    comment: Mapped[str] = mapped_column(Text, default="", server_default="")
+
+
 class TaskClaim(IdMixin, TimestampMixin, Base):
     """A worker's request for an open task. pending, approved, rejected, or withdrawn (taken back after starting)."""
 

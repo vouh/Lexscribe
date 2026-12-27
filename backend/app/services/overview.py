@@ -49,5 +49,5 @@ def overview(db: Session, worker: User) -> OverviewOut:
         latest_reviews=reviews.reviews_for_worker(db, worker, limit=3),
         clearance_level=profile.clearance_level if profile else None,
         csr_eligible=bool(profile and profile.csr_eligible),
-        blockers=eligibility.profile_blockers(profile, now),
+        blockers=eligibility.profile_blockers(profile, now) + eligibility.compulsory_blockers(db, worker),
     )

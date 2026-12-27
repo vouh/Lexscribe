@@ -28,7 +28,7 @@ from app.schemas.production import (
     UploadIn,
 )
 from app.security.rbac import CurrentAdmin, CurrentUser, CurrentWorker, DbSession
-from app.services import delivery, final_copy, intake, stages, uploads
+from app.services import delivery, final_copy, intake, stages, uploads, worker_ratings
 
 router = APIRouter(tags=["production"])
 
@@ -139,60 +139,15 @@ def admin_redaction_decide(
     )
 
 
-@router.get("/admin/qa-analytics")
-def qa_analytics(admin: CurrentAdmin, db: DbSession):
-    from app.models import Assignment, QaReview, User, WorkerProfile
-    from app.models.production import FormatReport
-    from app.repositories import reviews as reviews_repo
-    from app.services.qa import QUALITY_WINDOW, quality_index
-
-    workers = []
-    for user, profile in db.execute(
-        select(User, WorkerProfile).join(WorkerProfile, User.id == WorkerProfile.user_id)
-    ):
-        if user.role not in {UserRole.TRANSCRIBER, UserRole.PROOFREADER}:
-            continue
-        quality = quality_index(reviews_repo.recent_scores(db, user.id, QUALITY_WINDOW))
-        categories = {}
-        for review in db.scalars(select(QaReview).join(Assignment).where(Assignment.worker_id == user.id)):
-            for category, count in (review.error_categories or {}).items():
-                categories[category] = categories.get(category, 0) + count
-        workers.append(
-            {
-                "id": str(user.id),
-                "name": user.full_name,
-                "score": quality.value,
-                "scored_jobs": quality.scored_jobs,
-                "tier": quality.tier,
-                "errors": categories,
-            }
-        )
-    reports = db.execute(
-        select(FormatReport, Order.reference)
-        .join(Order, Order.id == FormatReport.order_id)
-        .order_by(FormatReport.created_at.desc())
-        .limit(200)
-    )
-    return {
-        "workers": workers,
-        "format_reports": [
-            {
-                "id": str(r.id),
-                "reference": reference,
-                "worker_id": str(r.worker_id),
-                "source_hash": r.source_hash,
-                "result": r.result,
-                "created_at": r.created_at,
-            }
-            for r, reference in reports
-        ],
-    }
-
-
 class AgreementAcceptance(BaseModel):
     resource_id: uuid.UUID
     version: str
     accepted: bool
+
+
+class WorkerRatingIn(BaseModel):
+    stars: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=2000)
 
 
 class WorkerQualification(BaseModel):
@@ -230,6 +185,23 @@ def worker_qualifications(admin: CurrentAdmin, db: DbSession):
         for u, p in rows
         if u.role in {UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CERTIFIER}
     ]
+
+
+@router.get("/admin/worker-reviews")
+def worker_reviews(admin: CurrentAdmin, db: DbSession):
+    return worker_ratings.overview(db)
+
+
+@router.post("/admin/workers/{worker_id}/reviews", status_code=201)
+def review_worker(worker_id: uuid.UUID, body: WorkerRatingIn, admin: CurrentAdmin, db: DbSession):
+    worker_ratings.rate(db, admin, worker_id, body.stars, body.comment)
+    return {"saved": True}
+
+
+@router.delete("/admin/worker-reviews/{rating_id}")
+def remove_worker_review(rating_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
+    worker_ratings.remove(db, admin, rating_id)
+    return {"removed": True}
 
 
 @router.put("/admin/workers/{worker_id}/qualification")

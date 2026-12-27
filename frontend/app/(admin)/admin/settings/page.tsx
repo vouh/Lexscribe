@@ -1,16 +1,14 @@
 "use client";
 
-import { UserManagement } from "@/components/admin/user-management";
+import { EmailNotificationSettings } from "@/components/support/notification-settings";
+import { AccountStatusFilter, UserManagement } from "@/components/admin/user-management";
 import { PageTabs } from "@/components/ui/page-tabs";
 import { AuditView } from "./_components/audit-view";
-import { SystemView } from "./_components/system-view";
-
-const UsersView = () => <UserManagement />;
 
 const TABS = [
-  { key: "users", label: "Users & Roles", View: UsersView },
+  { key: "users", label: "Users & Roles", View: UserManagement, Aside: AccountStatusFilter },
   { key: "audit", label: "Audit Logs", View: AuditView },
-  { key: "system", label: "System", View: SystemView },
+  { key: "emails", label: "Notification emails", View: EmailNotificationSettings },
 ];
 
 export default function SettingsPage() {
