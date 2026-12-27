@@ -59,15 +59,25 @@ def submit_review(db: Session, reviewer: User, assignment_id: uuid.UUID, body: Q
         raise DomainError(f"Unknown error categories: {', '.join(sorted(unknown))}", code="INVALID_CATEGORY")
 
     reviewed = assignments_repo.submitted_transcription(db, mine.order_id)
+    from app.services.scoping import is_scoping
+    scoping = is_scoping(db, mine.order_id)
+    if reviewed is None and scoping:
+        reviewed = mine
     if reviewed is None:
         raise Conflict("There is no submitted transcript waiting for review on this order")
-    if reviewed.worker_id == reviewer.id:
+    if reviewed.worker_id == reviewer.id and not scoping:
         raise DomainError("You cannot review your own transcript", code="SELF_REVIEW")
 
     score = job_score(body.accuracy, body.formatting, body.verification, body.first_pass)
     from app.repositories import transcripts as transcripts_repo
     if body.approve and any(s.flagged and s.critical for s in transcripts_repo.segments_for_order(db, mine.order_id)):
         raise Conflict("Resolve critical segment flags before approving")
+    if body.approve:
+        from app.models.enums import SegmentReviewStatus
+        segs = transcripts_repo.segments_for_order(db, mine.order_id)
+        if not segs or any(s.review_status == SegmentReviewStatus.PENDING or s.timing_estimated for s in segs):
+            raise Conflict("Verify every edited segment against the audio before approving")
+    from app.services.redaction_workflow import current_hash
     # Critical errors block release whatever the arithmetic says (ops plan §06).
     if body.critical_errors > 0:
         outcome = QaOutcome.BLOCKED
@@ -91,11 +101,18 @@ def submit_review(db: Session, reviewer: User, assignment_id: uuid.UUID, body: Q
         error_categories={k: v for k, v in body.error_categories.items() if v > 0},
         critical_errors=body.critical_errors,
         notes=body.notes,
+        source_hash=current_hash(db, mine.order),
     )
     db.add(review)
 
     now = datetime.now(UTC)
     order = mine.order
+    if scoping:
+        if order.status == OrderStatus.DRAFT_IN_PROGRESS:
+            orchestration.transition(order, OrderStatus.VERIFICATION)
+            orchestration.transition(order, OrderStatus.INDEPENDENT_QA)
+        elif order.status == OrderStatus.REWORK_REQUIRED:
+            orchestration.transition(order, OrderStatus.INDEPENDENT_QA)
     if outcome == QaOutcome.PASS:
         # Proofreading is complete; hold delivery for an admin's final sign-off.
         mine.status = AssignmentStatus.SUBMITTED_QA

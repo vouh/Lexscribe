@@ -72,8 +72,8 @@ export function OverviewView() {
         <Kpi
           icon={Wallet}
           label="Earnings This Month"
-          value={formatCurrency(data.earnings_this_month)}
-          note="From the payroll engine"
+          value={formatCurrency(data.earnings_this_month, data.earnings_currency)}
+          note="View earnings for all currencies"
         />
       </div>
 

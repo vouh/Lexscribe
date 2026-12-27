@@ -5,7 +5,7 @@ The draft is a working aid only. Every segment starts as `pending` and a worker 
 
 import time
 import uuid
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 from sqlalchemy import delete, select
@@ -231,9 +231,30 @@ def run_job(db: Session, job_id: uuid.UUID, *, replace_stub: bool = False, force
         if media is None or media.scan_status != ScanStatus.CLEAN:
             raise RuntimeError("Recording is missing or has not passed the virus scan")
         adapter = transcription.adapter_for(order, job.model_used)  # re-checks AI consent at run time
-        source = media_source(media)
-        result = adapter.transcribe(source)
+        from app.repositories.orders import original_recordings
+        parts, words, snapshots = [], [], []
+        offset, all_timed, estimated = 0, True, False
+        recordings = original_recordings(db, order.id)
+        for recording in recordings:
+            if recording.scan_status != ScanStatus.CLEAN:
+                raise RuntimeError("Every recording must pass scanning")
+            draft = adapter.transcribe(media_source(recording))
+            snapshots.append({"media_id": str(recording.id), "offset_ms": offset, "result": asdict(draft)})
+            parts.extend(replace(s, start_ms=s.start_ms + offset, end_ms=s.end_ms + offset,
+                                 speaker_label=f"{len(snapshots)}-{s.speaker_label}" if s.speaker_label and len(recordings) > 1 else s.speaker_label)
+                         for s in draft.segments)
+            if draft.words is None:
+                all_timed = False
+            else:
+                words.extend(replace(w, start_ms=w.start_ms + offset if w.start_ms is not None else None,
+                    end_ms=w.end_ms + offset if w.end_ms is not None else None,
+                    speaker_label=f"{len(snapshots)}-{w.speaker_label}" if w.speaker_label and len(recordings) > 1 else w.speaker_label)
+                    for w in draft.words)
+            estimated = estimated or draft.timing_estimated
+            offset += (recording.duration_seconds or 0) * 1000
+        result = DraftResult(model=job.model_used, segments=parts, words=words if all_timed else None, timing_estimated=estimated)
         job.source_result = asdict(result)
+        job.source_result["recordings"] = snapshots
         if force:
             old = transcripts_repo.segments_for_order(db, order.id)
             corrections = list(db.scalars(select(SegmentCorrection).where(

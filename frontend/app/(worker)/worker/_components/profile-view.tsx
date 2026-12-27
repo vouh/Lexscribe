@@ -39,6 +39,9 @@ function ProfileShell({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
 
   return (
     <div className="w-full pb-10">
+      {!profile.nda_signed && <Link href="/worker/agreement" className="mb-4 block rounded-btn border border-line bg-surface p-3 text-sm font-semibold text-violet">
+        Read and sign the confidentiality agreement
+      </Link>}
       {/* GS Deck–style banner restyled with LexScribe navy/amber */}
       <div className="relative h-44 overflow-hidden rounded-card bg-gradient-to-br from-navy via-navy-2 to-navy md:h-52">
         <div className="absolute inset-0 bg-[radial-gradient(600px_200px_at_80%_0%,rgba(240,164,1,0.22),transparent_65%)]" />

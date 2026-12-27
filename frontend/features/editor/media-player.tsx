@@ -21,8 +21,13 @@ export type PlayerHandle = {
 /** HTML5 audio/video player over a short-lived media URL. Reports position for segment sync. */
 export const MediaPlayer = forwardRef<
   PlayerHandle,
-  { media: Media; onTime: (ms: number) => void; title?: string; children?: ReactNode }
->(function MediaPlayer({ media, onTime, title, children }, ref) {
+  { media: Media; onTime: (ms: number) => void; title?: string; children?: ReactNode; onRefresh?: () => Promise<void> }
+>(function MediaPlayer({ media: bundle, onTime, title, children, onRefresh }, ref) {
+    const [recordingIndex, setRecordingIndex] = useState(0);
+    const pendingSeek = useRef<number | null>(null);
+    const recording = bundle.recordings?.[recordingIndex];
+    const media = recording ? { ...recording, reason: bundle.reason } : bundle;
+    const offset = recording?.offset_ms ?? 0;
     const el = useRef<HTMLMediaElement | null>(null);
     const [playing, setPlaying] = useState(false);
     const [speed, setSpeed] = useState(1);
@@ -37,6 +42,7 @@ export const MediaPlayer = forwardRef<
       setPlaying(false);
       setPos(0);
       setDuration((media.duration_seconds ?? 0) * 1000);
+      onTime(offset);
     }, [src, media.duration_seconds]);
 
     useEffect(() => {
@@ -61,6 +67,17 @@ export const MediaPlayer = forwardRef<
       }
     }
 
+    function seekGlobal(ms: number) {
+      const target = bundle.recordings?.findIndex((r, i, all) =>
+        ms >= r.offset_ms && (i === all.length - 1 || ms < all[i + 1].offset_ms)) ?? -1;
+      if (target >= 0 && target !== recordingIndex) {
+        pendingSeek.current = Math.max(0, ms - (bundle.recordings?.[target].offset_ms ?? 0));
+        setRecordingIndex(target);
+      } else if (el.current) {
+        el.current.currentTime = Math.max(0, ms - offset) / 1000;
+      }
+    }
+
     useImperativeHandle(ref, () => ({
       toggle: () => {
         void togglePlay();
@@ -69,17 +86,17 @@ export const MediaPlayer = forwardRef<
         el.current?.pause();
       },
       skip: (ms) => {
-        if (el.current) el.current.currentTime = Math.max(0, el.current.currentTime + ms / 1000);
+        seekGlobal(offset + (el.current?.currentTime ?? 0) * 1000 + ms);
       },
       seek: (ms) => {
-        if (el.current) el.current.currentTime = ms / 1000;
+        seekGlobal(ms);
       },
       changeSpeed: (direction) =>
         setSpeed((s) => {
           const i = SPEEDS.indexOf(s as (typeof SPEEDS)[number]);
           return SPEEDS[Math.min(SPEEDS.length - 1, Math.max(0, i + direction))];
         }),
-      currentMs: () => Math.round((el.current?.currentTime ?? 0) * 1000),
+      currentMs: () => offset + Math.round((el.current?.currentTime ?? 0) * 1000),
     }));
 
     function bindMedia(node: HTMLMediaElement | null) {
@@ -88,12 +105,17 @@ export const MediaPlayer = forwardRef<
 
     function onMeta(e: React.SyntheticEvent<HTMLMediaElement>) {
       setDuration(e.currentTarget.duration * 1000);
+      if (pendingSeek.current !== null) {
+        e.currentTarget.currentTime = pendingSeek.current / 1000;
+        pendingSeek.current = null;
+      }
+      e.currentTarget.playbackRate = speed;
     }
 
     function onTick(e: React.SyntheticEvent<HTMLMediaElement>) {
       const ms = Math.round(e.currentTarget.currentTime * 1000);
       setPos(ms);
-      onTime(ms);
+      onTime(offset + ms);
     }
 
     const unavailable = !media.available || !src;
@@ -101,6 +123,12 @@ export const MediaPlayer = forwardRef<
     return (
       <section className="rounded-card border-2 border-navy/10 bg-surface px-5 py-5 shadow-sm sm:px-7 sm:py-6">
         {title && <h2 className="mb-4 font-display text-lg font-semibold text-navy">{title}</h2>}
+        {(bundle.recordings?.length ?? 0) > 1 && <label className="mb-3 block text-sm text-navy">Recording
+          <select className="ml-2 rounded-btn border border-line bg-surface p-2" value={recordingIndex}
+            onChange={e => { pendingSeek.current = 0; setRecordingIndex(Number(e.target.value)); }}>
+            {bundle.recordings?.map((r,i) => <option key={r.id} value={i}>Recording {i+1} · starts {formatMs(r.offset_ms)}</option>)}
+          </select>
+        </label>}
         {unavailable ? (
           <p className="mb-4 text-sm text-navy-soft">
             <strong className="text-navy">Recording unavailable.</strong> {media.reason ?? ""} You can still review the
@@ -189,6 +217,8 @@ export const MediaPlayer = forwardRef<
         )}
 
         {children && <div className="mt-4 border-t border-line-neutral pt-4">{children}</div>}
+        {loadError && onRefresh && <button type="button" className="mt-3 text-sm font-semibold text-violet"
+          onClick={() => void onRefresh().catch(() => setLoadError(true))}>Reload recording link</button>}
       </section>
     );
   },

@@ -5,6 +5,8 @@ import uuid
 from fastapi import APIRouter
 from fastapi.responses import Response
 
+from app.schemas.production import RedactionDecision
+
 from app.schemas.assessments import (
     AvailableAssessmentOut,
     McqResultOut,
@@ -55,6 +57,22 @@ from app.services import (
 )
 
 router = APIRouter(prefix="/worker", tags=["worker"])
+
+
+@router.get("/assignments/{assignment_id}/references")
+def reference_files(assignment_id: uuid.UUID, worker: CurrentWorker, db: DbSession):
+    from sqlalchemy import select
+    from app.models import MediaFile
+    from app.models.enums import MediaKind, ScanStatus
+    from app.security.signing import presign_download
+    a = assignments.get_scoped(db, worker, assignment_id)
+    assignments.require_content_access(a)
+    files = list(db.scalars(select(MediaFile).where(MediaFile.order_id == a.order_id,
+        MediaFile.kind.in_([MediaKind.WORKING, MediaKind.SOURCE_TRANSCRIPT]), MediaFile.scan_status == ScanStatus.CLEAN)))
+    from app import audit
+    audit.record(db, actor_id=worker.id, action="reference.links_issued", entity_type="assignment", entity_id=a.id)
+    db.commit()
+    return [{"id": str(f.id), "mime_type": f.mime_type, "url": presign_download(f.r2_key)} for f in files]
 
 
 @router.get("/overview", response_model=OverviewOut)
@@ -230,16 +248,16 @@ def redaction_request(assignment_id: uuid.UUID, worker: CurrentWorker, db: DbSes
 
 
 @router.post("/assignments/{assignment_id}/redaction/decide")
-def redaction_decide(assignment_id: uuid.UUID, body: dict, worker: CurrentWorker, db: DbSession) -> dict:
+def redaction_decide(assignment_id: uuid.UUID, body: RedactionDecision, worker: CurrentWorker, db: DbSession) -> dict:
     from app.services import redaction_workflow
 
     return redaction_workflow.decide(
         db,
         worker,
         assignment_id,
-        approve=bool(body.get("approve")),
-        notes=body.get("notes"),
-        include_timestamps=bool(body.get("include_timestamps", False)),
+        approve=body.approve,
+        notes=body.notes,
+        include_timestamps=body.include_timestamps,
     )
 
 

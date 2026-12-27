@@ -13,21 +13,21 @@ export function EarningsView() {
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
 
-  const { summary, records } = data;
-  const tiles = [
+  const { summaries, records } = data;
+  const tiles = summaries.flatMap(summary => [
     { label: "This month", value: summary.this_month, note: "Allocated this calendar month" },
     { label: "Payable", value: summary.payable, note: "Paid at the monthly payroll cut-off" },
     { label: "Held", value: summary.held, note: "5% retained for 7 days after delivery" },
-    { label: "Paid", value: summary.paid, note: "Disbursed to date" },
-  ];
+    { label: "Paid", value: summary.paid, note: "Credited to wallet" },
+  ].map(tile => ({...tile, currency: summary.currency})));
 
   return (
     <div className="space-y-6">
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
         {tiles.map((t) => (
-          <Card key={t.label}>
+          <Card key={`${t.currency}-${t.label}`}>
             <p className="text-sm font-semibold text-navy">{t.label}</p>
-            <p className="font-display text-2xl font-bold text-navy">{formatCurrency(t.value)}</p>
+            <p className="font-display text-2xl font-bold text-navy">{formatCurrency(t.value, t.currency)}</p>
             <p className="mt-1 text-xs text-muted">{t.note}</p>
           </Card>
         ))}
@@ -58,8 +58,8 @@ export function EarningsView() {
                   <tr key={r.id} className="border-t border-line-neutral text-navy">
                     <td className="px-5 py-3 capitalize">{r.role}</td>
                     <td className="px-5 py-3">{dateFmt.format(new Date(r.created_at))}</td>
-                    <td className="px-5 py-3 font-semibold">{formatCurrency(r.calculated_amount)}</td>
-                    <td className="px-5 py-3">{formatCurrency(r.retained_amount)}</td>
+                    <td className="px-5 py-3 font-semibold">{formatCurrency(r.calculated_amount, r.currency)}</td>
+                    <td className="px-5 py-3">{formatCurrency(r.retained_amount, r.currency)}</td>
                     <td className="px-5 py-3">
                       {r.retention_release_at ? dateFmt.format(new Date(r.retention_release_at)) : "—"}
                     </td>

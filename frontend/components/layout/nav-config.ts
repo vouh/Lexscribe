@@ -38,7 +38,7 @@ export const roleMeta: Record<Role, { label: string; home: string; eyebrow: stri
 /** Shared System section for client (settings are admin-only). */
 const systemPlaceholder: NavSection = {
   title: "System",
-  items: [{ label: "Resources", href: "#resources", icon: Library }],
+  items: [{ label: "Resources", href: "/formats", icon: Library }],
 };
 
 // Sidebar navigation per role. Worker routes match SDD Area 3 / Dev 2 plan.
@@ -77,11 +77,11 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "Overview", href: "/admin", icon: Home },
         { label: "Command Center", href: "/admin/command", icon: LayoutDashboard },
         { label: "Tasks", href: "/admin/tasks", icon: ClipboardList },
-        { label: "Orders", href: "#orders", icon: ClipboardList },
-        { label: "Assignments", href: "#assignments", icon: CircleCheck },
-        { label: "Workers & CSR", href: "#workers", icon: Users },
-        { label: "Redaction Approvals", href: "#redactions", icon: ShieldCheck },
-        { label: "QA Analytics", href: "#qa", icon: BarChart3 },
+        { label: "Orders", href: "/admin/orders", icon: ClipboardList },
+        { label: "Assignments", href: "/admin/tasks", icon: CircleCheck },
+        { label: "Worker Qualifications", href: "/admin/workers", icon: Users },
+        { label: "Redaction Approvals", href: "/admin/redactions", icon: ShieldCheck },
+        { label: "QA Analytics", href: "/admin/qa", icon: BarChart3 },
         { label: "Leaderboard", href: "/admin/leaderboard", icon: Trophy },
         { label: "Work History", href: "/admin/work-history", icon: History },
       ],
@@ -98,8 +98,8 @@ export const navByRole: Record<Role, NavSection[]> = {
       items: [
         { label: "Wallets", href: "/admin/wallets", icon: Wallet },
         { label: "Payment Tiers", href: "/admin/payment-tiers", icon: Tag },
-        { label: "Payroll & Margins", href: "#payroll", icon: Wallet },
-        { label: "Payments & Invoices", href: "#payments", icon: CreditCard },
+        { label: "Payroll", href: "/admin/payroll", icon: Wallet },
+        { label: "Payments & Invoices", href: "/admin/orders", icon: CreditCard },
       ],
     },
     {
@@ -108,14 +108,14 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "Contact Messages", href: "/admin/contact-messages", icon: Inbox },
         { label: "Users & Roles", href: "/admin/users", icon: UserCog },
         { label: "Resources", href: "/admin/resources", icon: Library },
-        { label: "Pricing & Rules", href: "#pricing", icon: Tag },
-        { label: "Audit Logs", href: "#audit", icon: FileText },
+        { label: "Pricing & Rules", href: "/admin/payment-tiers", icon: Tag },
+        { label: "Audit Logs", href: "/admin/audit", icon: FileText },
         { label: "Notification Templates", href: "#notifications", icon: Bell },
       ],
     },
     {
       title: "System",
-      items: [{ label: "Settings", href: "#settings", icon: Settings }],
+      items: [{ label: "Settings", href: "/admin/settings", icon: Settings }],
     },
   ],
   // Owner: Dev 1 (Ndung'u) — frontend/app/(client)/
@@ -124,9 +124,9 @@ export const navByRole: Record<Role, NavSection[]> = {
       title: "Workspace",
       items: [
         { label: "Overview", href: "/client", icon: Home },
-        { label: "New Order", href: "#new-order", icon: Upload },
-        { label: "My Orders", href: "#orders", icon: ClipboardList },
-        { label: "Invoices", href: "#invoices", icon: Receipt },
+        { label: "New Order", href: "/client/new-order", icon: Upload },
+        { label: "My Orders", href: "/client/orders", icon: ClipboardList },
+        { label: "Invoices", href: "/client/invoices", icon: Receipt },
       ],
     },
     systemPlaceholder,

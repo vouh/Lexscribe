@@ -8,14 +8,14 @@ export default function DeliveryPage() {
   return (
     <PublicPage
       eyebrow="Delivery"
-      title="Certified and uncertified delivery"
+      title="Reviewed, unsigned transcript delivery"
       description="Download immutable originals and approved redacted derivatives in DOCX and PDF, verified against 25-line rules."
       image="/landing/law-recreated.webp"
     >
       <div className="ls-grid2">
         <section className="ls-panel">
-          <h2>Certified transcripts</h2>
-          <p>Certified transcripts are signed by a Texas CSR or, for a transcription of a non-stenographic recording, by a court-approved transcriber. Federal records are certified by an official court reporter.</p>
+          <h2>Launch delivery scope</h2>
+          <p>We provide unsigned reference transcripts and proofreading. Certification and official filing require a separately approved pathway.</p>
         </section>
         <section className="ls-panel">
           <h2>Uncertified transcripts</h2>

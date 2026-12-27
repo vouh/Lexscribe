@@ -11,15 +11,16 @@ import { formats } from "./content";
 import { LoginButton } from "./public-shell";
 
 const tiers = [
-  { id: "standard", name: "Standard", delivery: "4 to 5 business days", rate: 1.5 },
-  { id: "expedited", name: "Expedited", delivery: "2 business days", rate: 2.25 },
-  { id: "rush", name: "Rush", delivery: "24 hours", rate: 3 },
-  { id: "same-day", name: "Same-day", delivery: "Up to 8 hours", rate: 4 },
+  { id: "standard", name: "Standard", delivery: "4 to 5 business days" },
+  { id: "expedited", name: "Expedited", delivery: "2 business days" },
+  { id: "rush", name: "Rush", delivery: "24 hours" },
+  { id: "same-day", name: "Same-day", delivery: "Up to 8 hours" },
 ];
 
 type Pricing = {
   rate_per_audio_minute: string | null;
   configured: boolean;
+  quote_rules: { tier_multipliers: Record<string, string>; surcharges: Record<string, string> };
 };
 
 const money = (value: number) =>
@@ -90,25 +91,26 @@ export function QuoteEstimator({ initialFormat = "texas-ufm" }: { initialFormat?
   const configured = pricing.data?.configured && pricing.data.rate_per_audio_minute != null
     ? Number(pricing.data.rate_per_audio_minute)
     : null;
-  const standardRate = configured !== null && Number.isFinite(configured) && configured >= 0 ? configured : 1.5;
+  const standardRate = configured !== null && Number.isFinite(configured) && configured > 0 ? configured : 0;
   const selectedTier = tiers.find((t) => t.id === tier) ?? tiers[0];
-  const base = standardRate * (selectedTier.rate / 1.5);
+  const rules = pricing.data?.quote_rules;
+  const base = Math.round(standardRate * Number(rules?.tier_multipliers[selectedTier.id.replaceAll("-", "_")] ?? 0) * 100) / 100;
   const selectedFormat = formats.find((f) => f.slug === format) ?? formats[0];
 
   const lines: { label: string; rate: number }[] = [
     { label: `${selectedTier.name} transcription`, rate: base },
   ];
-  if (quality === "poor") lines.push({ label: "Poor or inconsistent audio", rate: 0.5 });
+  if (quality === "poor") lines.push({ label: "Poor or inconsistent audio", rate: Number(rules?.surcharges.poor_audio ?? 0) });
   if (validSpeakers && speakerCount > 2) {
-    lines.push({ label: `Additional speakers (${speakerCount - 2})`, rate: (speakerCount - 2) * 0.25 });
+    lines.push({ label: `Additional speakers (${speakerCount - 2})`, rate: (speakerCount - 2) * Number(rules?.surcharges.extra_speaker ?? 0) });
   }
-  if (accents) lines.push({ label: "Heavy accents or non-native speakers", rate: 0.5 });
-  if (strict) lines.push({ label: "Strict verbatim", rate: 0.25 });
-  if (timestamps) lines.push({ label: "Timestamping", rate: 0.2 });
+  if (accents) lines.push({ label: "Heavy accents or non-native speakers", rate: Number(rules?.surcharges.heavy_accents ?? 0) });
+  if (strict) lines.push({ label: "Strict verbatim", rate: Number(rules?.surcharges.true_verbatim ?? 0) });
+  if (timestamps) lines.push({ label: "Timestamping", rate: Number(rules?.surcharges.timestamps ?? 0) });
 
   const perMinute = lines.reduce((sum, line) => sum + line.rate, 0);
   const total = Math.round((perMinute * duration + Number.EPSILON) * 100) / 100;
-  const ready = valid && !!pricing.data && !pricing.error && !pricing.loading;
+  const ready = valid && !!pricing.data?.configured && !!rules && !pricing.error && !pricing.loading;
 
   const contactParams = new URLSearchParams({
     topic: "Transcription",
@@ -198,6 +200,8 @@ export function QuoteEstimator({ initialFormat = "texas-ufm" }: { initialFormat?
             <p className="ls-estimateMessage" role="alert">We couldn&apos;t load current pricing. Please try again.</p>
             <button type="button" className="ls-primary" onClick={pricing.reload}>Try again</button>
           </div>
+        ) : !pricing.data?.configured || !rules || standardRate <= 0 ? (
+          <p className="ls-estimateMessage">Current pricing needs confirmation. Contact our team for a quote.</p>
         ) : !valid ? (
           <p className="ls-estimateMessage" role="alert">
             {!validDuration

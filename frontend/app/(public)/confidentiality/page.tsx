@@ -11,6 +11,8 @@ const items = [
   ["Confidentiality agreements", "Every transcriber signs a confidentiality agreement and passes a formatting test before receiving live work."],
   ["Immutable originals", "Approved redactions create separate derivative copies. Your original transcript remains unchanged."],
   ["Audit trail", "The platform records an audit trail and chain of custody for each order, including who handled the record and which version they handled."],
+  ["AI authorization", "AI assistance is optional. Client consent and administrator permission are required. Every assisted draft still receives human verification and independent QA."],
+  ["Retention and deletion", "Original recordings and approved transcript versions are retained. Automatic deletion is currently disabled. Contact our team about case-specific retention and legal-hold requirements."],
 ];
 
 export default function ConfidentialityPage() {

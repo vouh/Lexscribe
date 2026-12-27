@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /*
- * LexScribe design tokens — source of truth: docs/design/design-system.md
+ * LexScribe design tokens — source of truth: docs/System_Design.md#docs-design-design-system
  * Exposed to Tailwind as utilities (bg-navy, text-muted, rounded-card, shadow-card …).
  */
 @theme {

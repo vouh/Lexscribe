@@ -4,7 +4,7 @@
  * TODO: generate types from the backend OpenAPI schema (e.g. openapi-typescript) once endpoints exist.
  */
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001";
 
 /** Point local demo `/dev/media/…` links at the same API host the app uses (avoids stale :8000 defaults). */
 export function resolveMediaUrl(url: string | null | undefined): string | null {

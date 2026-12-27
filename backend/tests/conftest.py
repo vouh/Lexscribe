@@ -85,6 +85,8 @@ def make_worker(db: Session, *, role: UserRole = UserRole.TRANSCRIBER, eligible:
     now = datetime.now(UTC)
     defaults = dict(
         skills=["transcription", "proofreading"],
+        jurisdictions=["Texas"],
+        transcript_types=["texas_ufm", "federal", "plain_verbatim"],
         certifications=[],
         clearance_level=ClearanceLevel.CONFIDENTIAL,
         verification_status=VerificationStatus.VERIFIED if eligible else VerificationStatus.PENDING,
@@ -118,6 +120,7 @@ def make_order(db: Session, **overrides) -> Order:
         case_type=CaseType.CIVIL,
         delivery_tier=DeliveryTier.STANDARD,
         status=OrderStatus.ASSIGNED,
+        commercial_gate_required=False,
         required_clearance=ClearanceLevel.STANDARD,
     )
     fields.update(overrides)

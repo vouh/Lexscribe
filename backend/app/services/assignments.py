@@ -111,6 +111,9 @@ def accept(db: Session, worker: User, assignment_id: uuid.UUID) -> Assignment:
     a = get_scoped(db, worker, assignment_id)
     if a.status != AssignmentStatus.OFFERED:
         raise Conflict(f"Assignment is already {a.status}")
+    from app.services.intake import require_payment, require_recordings
+    require_payment(db, a.order)
+    require_recordings(db, a.order)
 
     reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=a.order, role=a.role)
     if reasons:
@@ -119,7 +122,8 @@ def accept(db: Session, worker: User, assignment_id: uuid.UUID) -> Assignment:
     now = datetime.now(UTC)
     a.status = AssignmentStatus.IN_PROGRESS
     a.accepted_at = now
-    if a.role == AssignmentRole.TRANSCRIBER and a.order.status == OrderStatus.ASSIGNED:
+    from app.services.scoping import is_scoping
+    if (a.role == AssignmentRole.TRANSCRIBER or is_scoping(db, a.order_id)) and a.order.status == OrderStatus.ASSIGNED:
         orchestration.transition(a.order, OrderStatus.DRAFT_IN_PROGRESS)
 
     audit.record(db, actor_id=worker.id, action="assignment.accepted", entity_type="assignment", entity_id=a.id)
@@ -184,8 +188,14 @@ def submit(
         verbatim_mode=str(getattr(a.order.verbatim_mode, "value", a.order.verbatim_mode)),
         segments=segments,
         speaker_name=speakers,
+        order=a.order,
+        glossary=transcripts_repo.glossary_for_order(db, a.order_id),
     )
+    from app.models.production import FormatReport
+    from app.services.redaction_workflow import current_hash
+    db.add(FormatReport(order_id=a.order_id, worker_id=worker.id, result=lint.as_dict(), source_hash=current_hash(db, a.order)))
     if not lint.ok:
+        db.commit()
         first = lint.issues[0].message if lint.issues else "Format validation failed"
         raise DomainError(f"Format check failed: {first}", code="FORMAT_LINT_FAILED")
 

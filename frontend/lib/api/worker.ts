@@ -68,7 +68,7 @@ export const workerApi = {
   redactionStatus: (id: string) => api<Record<string, unknown>>(`/worker/assignments/${id}/redaction`),
   requestRedaction: (id: string) =>
     api<Record<string, unknown>>(`/worker/assignments/${id}/redaction/request`, { method: "POST" }),
-  decideRedaction: (id: string, body: { approve: boolean; notes?: string; include_timestamps?: boolean }) =>
+  decideRedaction: (id: string, body: { approve: boolean; notes: string; include_timestamps?: boolean }) =>
     api<Record<string, unknown>>(`/worker/assignments/${id}/redaction/decide`, { method: "POST", ...json(body) }),
   saveSegment: (id: string, patch: SegmentPatch) =>
     api<Segment>(`/worker/segments/${id}`, { method: "PATCH", ...json(patch) }),

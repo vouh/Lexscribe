@@ -70,6 +70,10 @@ def resolve_template(order, *, strict=False):
     catalog_version = {"B1": "V3", "B2": "V6", "B3": "V7", "B4": "V8",
                        "B5": "V10" if mode == "clean" else "V9"}[base]
     options = order.template_options or {}
+    if strict and kind != "plain_verbatim" and (
+        options.get("font", "courier_new") != "courier_new" or options.get("margin_inches", .8) > 1.1
+    ):
+        raise DomainError("Court reference layouts require Courier and margins that fit 25 double-spaced lines.", code="INVALID_TEMPLATE")
     return {
         "valid": True, "base": base, "label": BASE_LABELS[base],
         "version": order.template_version, "proceeding": proceeding,

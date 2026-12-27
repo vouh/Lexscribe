@@ -34,6 +34,8 @@ class WorkerProfile(TimestampMixin, Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"), primary_key=True)
     skills: Mapped[list[str]] = mapped_column(JSON, default=list)
+    jurisdictions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    transcript_types: Mapped[list[str]] = mapped_column(JSON, default=list)
     # [{"name", "issuer", "evidence_r2_key", "expires_at"}]
     certifications: Mapped[list[dict]] = mapped_column(JSON, default=list)
     csr_eligible: Mapped[bool] = mapped_column(Boolean, default=False)

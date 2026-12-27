@@ -7,7 +7,6 @@ from sqlalchemy import select
 
 from app.models import Order
 from app.models.enums import OrderStatus, UserRole
-from app.repositories import transcripts as transcripts_repo
 from app.security.rbac import CurrentUser, DbSession
 
 router = APIRouter(prefix="/client", tags=["client"])
@@ -38,22 +37,17 @@ def list_deliveries(user: CurrentUser, db: DbSession) -> list[ClientDelivery]:
     orders = db.scalars(query.order_by(Order.updated_at.desc().nullslast(), Order.created_at.desc())).all()
     deliveries = []
     for order in orders:
-        speakers = {speaker.id: speaker.display_name or f"Speaker {speaker.label}" for speaker in transcripts_repo.speakers_for_order(db, order.id)}
-        segments = transcripts_repo.segments_for_order(db, order.id)
+        from app.services.delivery import latest
+        frozen = latest(db, order.id)
+        if frozen is None:
+            continue
         deliveries.append(
             ClientDelivery(
                 id=order.id,
                 reference=order.reference,
-                matter_name=order.matter_name,
+                matter_name=frozen.snapshot.get("matter_name"),
                 delivered_at=order.updated_at or order.created_at,
-                transcript=[
-                    DeliverySegment(
-                        start_ms=segment.start_ms,
-                        speaker=speakers.get(segment.speaker_id),
-                        text=segment.text,
-                    )
-                    for segment in segments
-                ],
+                transcript=[DeliverySegment(**segment) for segment in frozen.snapshot.get("transcript", [])],
             )
         )
     return deliveries

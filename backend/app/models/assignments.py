@@ -53,5 +53,6 @@ class QaReview(IdMixin, TimestampMixin, Base):
     error_categories: Mapped[dict[str, int]] = mapped_column(JSON, default=dict)
     critical_errors: Mapped[int] = mapped_column(Integer, default=0)
     notes: Mapped[str | None] = mapped_column(Text)
+    source_hash: Mapped[str | None] = mapped_column(String(64))
 
     assignment: Mapped[Assignment] = relationship()

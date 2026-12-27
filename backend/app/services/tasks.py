@@ -57,17 +57,24 @@ def create_task(
 ) -> Assignment:
     if role == AssignmentRole.CERTIFIER:
         raise DomainError("Certified records are not offered at launch; publish an unofficial/reference task instead", code="CERTIFICATION_NOT_IN_LAUNCH_SCOPE")
-    order = db.get(Order, order_id)
+    order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
     if order is None:
         raise NotFound("Order not found")
+    from app.services.intake import require_payment, require_recordings
+    require_payment(db, order)
+    require_recordings(db, order)
     if order.certification_required:
         raise DomainError("Certified records are not offered at launch; change the order to unofficial/reference delivery first", code="CERTIFICATION_NOT_IN_LAUNCH_SCOPE")
     existing_task = None
+    from app.services.scoping import is_scoping
+    scoping = is_scoping(db, order.id)
     if role == AssignmentRole.PROOFREADER:
-        if order.status != OrderStatus.INDEPENDENT_QA:
+        if order.status not in ({OrderStatus.ELIGIBILITY_CHECK, OrderStatus.ASSIGNED} if scoping else {OrderStatus.INDEPENDENT_QA}):
             raise Conflict("Proofreading can only be assigned after a transcript is submitted")
-        if assignments_repo.submitted_transcription(db, order.id) is None:
+        if not scoping and assignments_repo.submitted_transcription(db, order.id) is None:
             raise Conflict("A submitted transcript is required before assigning proofreading")
+        if scoping and order.status == OrderStatus.ELIGIBILITY_CHECK:
+            orchestration.transition(order, OrderStatus.ASSIGNED)
         existing_task = db.scalar(
             select(Assignment).where(
                 Assignment.order_id == order.id,
@@ -77,20 +84,29 @@ def create_task(
         )
         if existing_task is not None and (existing_task.worker_id is not None or existing_task.status != AssignmentStatus.OFFERED):
             raise Conflict("This order already has an active proofreading assignment")
+    elif scoping:
+        raise Conflict("Publish a proofreading assignment for this order")
     elif order.status == OrderStatus.ELIGIBILITY_CHECK:
         orchestration.transition(order, OrderStatus.ASSIGNED)
     elif order.status == OrderStatus.ASSIGNED:
         pass
     else:
         raise Conflict("Only eligible orders can be published for this task role")
+    if role == AssignmentRole.TRANSCRIBER:
+        existing_task = db.scalar(select(Assignment).where(
+            Assignment.order_id == order.id,
+            Assignment.role == AssignmentRole.TRANSCRIBER,
+            Assignment.status != AssignmentStatus.DECLINED,
+        ).with_for_update())
+        if existing_task is not None and (existing_task.worker_id is not None or existing_task.status != AssignmentStatus.OFFERED):
+            raise Conflict("This order already has an active transcription assignment")
     if worker_id is not None:
         worker = db.get(User, worker_id)
         if worker is None or worker.role not in WORKER_ROLES or worker.status != UserStatus.ACTIVE:
             raise NotFound("Active worker not found")
-        if role == AssignmentRole.PROOFREADER:
-            reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=order, role=role)
-            if reasons:
-                raise EligibilityError(reasons)
+        reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=order, role=role)
+        if reasons:
+            raise EligibilityError(reasons)
     task = existing_task or Assignment(
         order_id=order.id,
         worker_id=worker_id,
@@ -177,11 +193,14 @@ def finalize_proofreading(db: Session, admin: User, task_id: uuid.UUID, *, appro
     if task is None or task.role != AssignmentRole.PROOFREADER or task.status != AssignmentStatus.SUBMITTED_QA:
         raise Conflict("This proofreading task is not waiting for admin approval")
     transcription = assignments_repo.submitted_transcription(db, task.order_id)
-    if transcription is None:
+    from app.services.scoping import is_scoping
+    if transcription is None and not is_scoping(db, task.order_id):
         raise Conflict("The submitted transcription could not be found")
 
     now = datetime.now(UTC)
     if approve:
+        from app.services.delivery import freeze
+        freeze(db, admin, task.order)
         from app.rules.templates import resolve_template
         template = resolve_template(task.order, strict=True)
         if template["initials_required"] and task.order.protected_identities is None:
@@ -196,8 +215,9 @@ def finalize_proofreading(db: Session, admin: User, task_id: uuid.UUID, *, appro
         orchestration.transition(task.order, OrderStatus.DELIVERED)
         task.status = AssignmentStatus.COMPLETED
         task.completed_at = now
-        transcription.status = AssignmentStatus.COMPLETED
-        transcription.completed_at = now
+        if transcription:
+            transcription.status = AssignmentStatus.COMPLETED
+            transcription.completed_at = now
         action = "proofreading.approved_for_delivery"
     else:
         # Keep the approved transcript on hold and reopen the proofreader assignment.

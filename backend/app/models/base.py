@@ -1,8 +1,8 @@
-"""SQLAlchemy 2.0 declarative base. Entities: docs/LexScribe_Technology_Stack_and_System_Design_v1.0.md §5."""
+"""SQLAlchemy 2.0 declarative base. Entities: docs/System_Design.md#docs-lexscribe-technology-stack-and-system-design-v1-0 §5."""
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import DateTime, Enum, Uuid, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -19,7 +19,9 @@ class IdMixin:
 class TimestampMixin:
     """Every table carries created_at; mutable tables carry updated_at (§5)."""
 
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), server_default=func.now()
+    )
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), onupdate=func.now())
 
 

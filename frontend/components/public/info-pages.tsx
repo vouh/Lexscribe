@@ -3,6 +3,7 @@ import { PublicIcon } from "./icons";
 
 import { LoginButton, PublicPage } from "./public-shell";
 import { formats, steps } from "./content";
+import { API_URL } from "@/lib/api/client";
 
 export function FormatDetail({ slug }: { slug: string }) {
   const format = formats.find((f) => f.slug === slug)!;
@@ -23,6 +24,9 @@ export function FormatDetail({ slug }: { slug: string }) {
             <h2>Sample transcript</h2>
             <pre className={`ls-pre ${slug === "texas-ufm" ? "ls-preBoxed" : ""}`}>{format.sample}</pre>
             <p className="ls-note">Illustrative sample.</p>
+            <a href={`${API_URL}/api/v1/public/samples/${slug}.pdf`} target="_blank" rel="noreferrer" className="ls-more">
+              Open watermarked PDF sample
+            </a>
           </section>
           <section className="ls-panel">
             <h2>Included in this format</h2>

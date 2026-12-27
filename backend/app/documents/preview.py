@@ -119,8 +119,9 @@ def build_redacted_text(
         text = getattr(seg, "text", "") or ""
         sp_id = getattr(seg, "speaker_id", None)
         label = speaker_name.get(sp_id) if sp_id else None
-        redacted = span_re.sub(lambda m: f"[REDACTED:{m.group(1)}]", text)
-        redacted = tag_re.sub(lambda m: f"[REDACTED:{m.group(1)}]", redacted)
+        from app.documents.layout import mask_value
+        redacted = span_re.sub(lambda m: mask_value(m.group(2)), text)
+        redacted = tag_re.sub(lambda m: mask_value(m.group(2)), redacted)
         # Also strip leftover closing-style noise if workers used paired tags later.
         redacted = re.sub(r"\{\{/SENS\}\}", "", redacted)
         prefix = ""

@@ -12,8 +12,8 @@ import { QuoteEstimator } from "./quote-estimator";
 const formatSummaries = [
   {
     icon: "scales" as const,
-    description: "Official transcripts for Texas trials and appeals.",
-    features: ["25 lines per page", "Texas CSR certification"],
+    description: "Unsigned reference transcripts in the Texas UFM format.",
+    features: ["25 lines per page", "Independent quality review"],
   },
   {
     icon: "gavel" as const,
@@ -61,7 +61,7 @@ export function PublicLanding() {
 
         <div className={"ls-heroBottom"}>
           <div className={"ls-heroTrust"}>
-            <Link href="/formats"><PublicIcon name="scales" className="size-5" /> Texas UFM & Federal Compliant</Link>
+            <Link href="/formats"><PublicIcon name="scales" className="size-5" /> Texas UFM & Federal Formats</Link>
             <Link href="/confidentiality"><PublicIcon name="confidential" className="size-5" /> Confidential Handling</Link>
             <Link href="/redaction"><PublicIcon name="vault" className="size-5" /> Immutable Originals & Redaction</Link>
             <Link href="/how-it-works/human-verification"><PublicIcon name="review" className="size-5" /> Every line reviewed</Link>
@@ -113,7 +113,7 @@ export function PublicLanding() {
         <section id="workflow" className={`${"ls-container"} ${"ls-section"} ${"ls-workflow"}`}>
           <div className={"ls-centerHeading"}>
             <span className="ls-headingIcon"><PublicIcon name="headphones" className="size-6" /></span>
-            <h2>From confidential audio to certified transcript</h2>
+            <h2>From confidential audio to reviewed transcript</h2>
           </div>
           <WorkflowCards />
         </section>

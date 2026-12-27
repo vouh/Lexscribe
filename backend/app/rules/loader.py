@@ -38,6 +38,7 @@ def format_profile(transcript_type: str | TranscriptType, *, verbatim_mode: str 
             *guidance,
         ]
     page = rules.get("page") or {}
+    from app.documents.actions import ACTION_PHRASES
     return {
         "transcript_type": spec.get("transcript_type"),
         "version": spec.get("version"),
@@ -50,4 +51,8 @@ def format_profile(transcript_type: str | TranscriptType, *, verbatim_mode: str 
         "q_a_markers": bool((rules.get("speech") or {}).get("q_a_markers")),
         "guidance": guidance,
         "rules": rules,
+        "actions": dict(ACTION_PHRASES),
+        "snippets": [{"label": key.replace("_", " ").title(), "text": value} for key, value in ACTION_PHRASES.items() if value]
+                    + [{"label": "Interruption", "text": " -- "}, {"label": "Inaudible", "text": "(Inaudible.)"},
+                       {"label": "Crosstalk", "text": "(Simultaneous speakers.)"}],
     }

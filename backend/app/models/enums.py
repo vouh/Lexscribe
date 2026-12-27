@@ -107,6 +107,8 @@ class MediaKind(StrEnum):
     WORKING = "working"
     EXPORT = "export"
     DELIVERY = "delivery"
+    SOURCE_TRANSCRIPT = "source_transcript"
+    DISCARDED_UPLOAD = "discarded_upload"
 
 
 class ScanStatus(StrEnum):

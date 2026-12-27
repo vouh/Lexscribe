@@ -185,12 +185,22 @@ class SegmentPatch(BaseModel):
     flag_note: str | None = Field(default=None, max_length=1000)
 
 
+class MediaSourceOut(BaseModel):
+    id: uuid.UUID
+    url: str | None
+    mime_type: str | None
+    duration_seconds: int | None
+    available: bool
+    offset_ms: int
+
+
 class MediaOut(BaseModel):
     url: str | None
     mime_type: str | None
     duration_seconds: int | None
     available: bool
     reason: str | None = None
+    recordings: list[MediaSourceOut] = Field(default_factory=list)
 
 
 class WorkspaceOut(BaseModel):
@@ -203,6 +213,7 @@ class WorkspaceOut(BaseModel):
     format_profile: dict | None = None
     ai_runs_used: int = 0
     max_ai_runs: int = 3
+    glossary: list[dict] = Field(default_factory=list)
 
 
 # ---- Glossary ----
@@ -265,6 +276,7 @@ class QaReviewIn(BaseModel):
 
 class EarningOut(BaseModel):
     id: uuid.UUID
+    currency: str = "USD"
     order_reference: str
     role: AssignmentRole
     calculated_amount: float
@@ -276,6 +288,7 @@ class EarningOut(BaseModel):
 
 
 class EarningsSummary(BaseModel):
+    currency: str = "USD"
     pending: float
     held: float
     payable: float
@@ -285,6 +298,7 @@ class EarningsSummary(BaseModel):
 
 class EarningsOut(BaseModel):
     summary: EarningsSummary
+    summaries: list[EarningsSummary] = Field(default_factory=list)
     records: list[EarningOut]
 
 
@@ -349,6 +363,7 @@ class OverviewOut(BaseModel):
     audio_seconds_7d: int
     quality: QualityOut
     earnings_this_month: float
+    earnings_currency: str = "USD"
     status_counts: dict[str, int]
     daily_output: list[DailyOutput]
     assignments: list[AssignmentOut]

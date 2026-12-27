@@ -32,13 +32,15 @@ def overview(db: Session, worker: User) -> OverviewOut:
             per_day[_aware(a.submitted_at).date()] += by_id[a.id].audio_seconds
 
     profile = worker.worker_profile
+    earnings_summary = earnings.earnings_for(db, worker).summary
     return OverviewOut(
         full_name=worker.full_name,
         active_jobs=sum(1 for a in rows if a.status in ACTIVE),
         offers=sum(1 for a in rows if a.status == AssignmentStatus.OFFERED),
         audio_seconds_7d=sum(per_day.values()),
         quality=reviews.quality_for(db, worker),
-        earnings_this_month=earnings.this_month_total(earnings.records_for(db, worker), now),
+        earnings_this_month=earnings_summary.this_month,
+        earnings_currency=earnings_summary.currency,
         status_counts=dict(Counter(a.status.value for a in rows)),
         daily_output=[DailyOutput(date=d.isoformat(), audio_minutes=round(s / 60, 1)) for d, s in per_day.items()],
         assignments=[by_id[a.id] for a in rows if a.status in OPEN],

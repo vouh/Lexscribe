@@ -57,6 +57,10 @@ def check(
     if profile is None:
         return profile_blockers(None)
     reasons = profile_blockers(profile, now)
+    if "Texas" not in (profile.jurisdictions or []):
+        reasons.append("Your profile is not approved for Texas work")
+    if str(order.transcript_type) not in (profile.transcript_types or []):
+        reasons.append("Your profile is not approved for this transcript format")
 
     if profile.clearance_level.rank < order.required_clearance.rank:
         reasons.append(f"This job needs {order.required_clearance} clearance")

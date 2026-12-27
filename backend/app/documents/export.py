@@ -20,11 +20,11 @@ def export_docx(layout, reference):
     style = doc.styles["Normal"]
     style.font.name = {"courier_new": "Courier New", "times_new_roman": "Times New Roman",
                        "arial": "Arial"}[options.get("font", "courier_new")]
-    style.font.size = Pt(11)
+    style.font.size = Pt(layout["font_size_pt"])
     style.paragraph_format.space_after = Pt(0)
     style.paragraph_format.space_before = Pt(0)
     style.paragraph_format.line_spacing_rule = WD_LINE_SPACING.EXACTLY
-    style.paragraph_format.line_spacing = Pt(21 if layout["template"]["numbered"] else 15)
+    style.paragraph_format.line_spacing = Pt(layout["line_height_pt"])
     first = True
 
     def page_break():
@@ -46,6 +46,8 @@ def export_docx(layout, reference):
     for n, lines in enumerate(layout["pages"], 1):
         page_break()
         doc.add_paragraph(f"{reference}  |  p. {n}")
+        if layout["template"]["numbered"]:
+            lines = list(lines) + [""] * (layout["lines_per_page"] - len(lines))
         for i, line in enumerate(lines, 1):
             p = doc.add_paragraph(f"{i:>2}  {line}" if layout["template"]["numbered"] else line)
             if layout["template"]["ruled"]:
@@ -65,9 +67,10 @@ def export_docx(layout, reference):
 
 
 def export_pdf(layout, reference):
-    import pymupdf as fitz
     import textwrap
     from pathlib import Path
+
+    import pymupdf as fitz
 
     pdf = fitz.open()
     numbered = layout["template"]["numbered"]
@@ -79,7 +82,7 @@ def export_pdf(layout, reference):
     paths = [Path("C:/Windows/Fonts") / windows, Path("/usr/share/fonts/truetype/liberation2") / linux,
              Path("/usr/share/fonts/truetype/liberation") / linux]
     path = next((p for p in paths if p.is_file()), None)
-    font = fitz.Font(fontfile=str(path)) if path else fitz.Font("cjk")
+    font = fitz.Font(fontfile=str(path)) if path else fitz.Font("cour")
     margin = options.get("margin_inches", .8) * 72
 
     def new_page():
@@ -100,13 +103,17 @@ def export_pdf(layout, reference):
     for n, lines in enumerate(layout["pages"], 1):
         page = new_page()
         page.insert_text((margin, margin), f"{reference}  |  p. {n}", fontname="reference", fontsize=10)
-        step = min(23, (792 - 2 * margin - 30) / 25) if numbered else 15
+        step = layout["line_height_pt"]
         body_top = margin + 25
+        if numbered:
+            lines = list(lines) + [""] * (layout["lines_per_page"] - len(lines))
         for i, line in enumerate(lines):
             if numbered:
                 page.insert_text((margin, body_top + i * step), str(i + 1), fontname="reference", fontsize=10)
             available = 612 - 2 * margin - (26 if numbered else 0)
-            size = min(11, 11 * available / max(font.text_length(line, fontsize=11), 1))
+            size = layout["font_size_pt"]
+            if not numbered:
+                size = min(size, size * available / max(font.text_length(line, fontsize=size), 1))
             page.insert_text((margin + (26 if numbered else 0), body_top + i * step), line,
                              fontname="reference", fontsize=size)
         if layout["template"]["ruled"]:

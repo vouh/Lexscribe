@@ -356,7 +356,7 @@ def main() -> None:
     print()
     print("AI note: segments are a stub draft for editor testing.")
     print("  Real AI (AssemblyAI / GPT-4o / Deepgram / self-hosted) needs keys + R2 —")
-    print("  see docs/LexScribe_Technology_Stack_and_System_Design_v1.0.md §1.1")
+    print("  see docs/System_Design.md#docs-lexscribe-technology-stack-and-system-design-v1-0 §1.1")
     print("  and backend/app/ai/ + backend/app/core/adapters/transcription.py")
 
 

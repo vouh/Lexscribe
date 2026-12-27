@@ -9,6 +9,12 @@ from app.models import OperationalSetting, User
 
 CLIENT_RATE_KEY = "client_rate_per_audio_minute"
 
+QUOTE_RULES = {
+    "tier_multipliers": {"standard": "1", "expedited": "1.5", "rush": "2", "same_day": "2.6666666667"},
+    "surcharges": {"poor_audio": "0.50", "extra_speaker": "0.25", "heavy_accents": "0.50",
+                   "true_verbatim": "0.25", "timestamps": "0.20"},
+}
+
 
 def client_audio_minute_rate(db: Session) -> Decimal | None:
     setting = db.get(OperationalSetting, CLIENT_RATE_KEY)
@@ -38,5 +44,6 @@ def public_pricing(db: Session) -> dict:
         "basis": "per_audio_minute",
         "rate_per_audio_minute": str(rate) if rate is not None else None,
         "currency": "USD",
-        "configured": rate is not None,
+        "configured": rate is not None and rate > 0,
+        "quote_rules": QUOTE_RULES,
     }

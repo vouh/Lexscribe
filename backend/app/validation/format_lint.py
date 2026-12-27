@@ -67,6 +67,8 @@ def lint_segments(
     verbatim_mode: str,
     segments: Sequence[Any],
     speaker_name: dict[Any, str] | None = None,
+    order: Any = None,
+    glossary: Sequence[Any] = (),
 ) -> LintResult:
     profile = format_profile(transcript_type, verbatim_mode=verbatim_mode)
     width = int(profile["chars_per_line_max"])
@@ -85,6 +87,18 @@ def lint_segments(
         if not text:
             issues.append(LintIssue("EMPTY_SEGMENT", f"Segment #{idx + 1} is empty", segment_index=idx))
             continue
+        if profile["rules"].get("speech", {}).get("interruptions_as_dashes") and any(c in text for c in ("—", "–")):
+            issues.append(LintIssue("INTERRUPTION_MARKER", f"Check interruption punctuation in segment #{idx + 1}; use -- for interrupted speech", idx))
+        for term in glossary:
+            spelling = getattr(term, "term", "")
+            if spelling and spelling not in text and spelling.casefold() in text.casefold():
+                issues.append(LintIssue("GLOSSARY_SPELLING", f"Review confirmed spelling '{spelling}' in segment #{idx + 1}", idx))
+        if text.count("{{SENS:") != text.count("{{/SENS}}"):
+            issues.append(LintIssue("SENSITIVE_SPAN", f"Check sensitive span markers in segment #{idx + 1}", idx))
+        if getattr(seg, "timing_estimated", False):
+            issues.append(LintIssue("TIMING_UNVERIFIED", f"Set audio boundaries in segment #{idx + 1}", idx))
+        if getattr(seg, "end_ms", 0) < getattr(seg, "start_ms", 0):
+            issues.append(LintIssue("INVALID_TIMING", f"Invalid timing in segment #{idx + 1}", idx))
         if getattr(seg, "segment_type", "dialogue") == "action":
             if not (text.startswith("(") and text.endswith(")") and len(text) > 2 and text[1].isupper()):
                 issues.append(LintIssue("ACTION_FORMAT", f"Check action formatting in segment #{idx + 1}", idx))
@@ -124,7 +138,12 @@ def lint_segments(
                 )
         rendered.extend(_wrap(body, width))
 
-    # Paginate into 25-line pages; last page may be short.
+    if order is not None:
+        from app.documents.layout import paginate
+        layout = paginate(order, segments, speaker_name or {})
+        rendered = [line for page in layout["pages"] for line in page]
+        lines_per_page = layout["lines_per_page"]
+    # Paginate using the same renderer as the approved exports.
     pages = [rendered[i : i + lines_per_page] for i in range(0, len(rendered), lines_per_page)] or [[]]
     for p_i, page in enumerate(pages[:-1], start=1):
         if len(page) != lines_per_page:
@@ -147,7 +166,7 @@ def lint_segments(
                 )
 
     # Blocking issues for submit gate (warnings like QA_STYLE do not block alone).
-    blocking = {"EMPTY", "EMPTY_SEGMENT", "PAGE_LINE_COUNT", "BLANK_LINE", "ACTION_FORMAT", "ACTION_PLACEHOLDER", "SENSITIVE_SPAN"}
+    blocking = {"EMPTY", "EMPTY_SEGMENT", "PAGE_LINE_COUNT", "BLANK_LINE", "ACTION_FORMAT", "ACTION_PLACEHOLDER", "SENSITIVE_SPAN", "TIMING_UNVERIFIED", "INVALID_TIMING"}
     hard = [i for i in issues if i.code in blocking]
     ok = len(hard) == 0 and len(rendered) > 0
     return LintResult(

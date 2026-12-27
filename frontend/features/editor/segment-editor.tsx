@@ -20,26 +20,10 @@ import {
   type SensitiveCode,
 } from "./sensitive-tags";
 import { SegmentTimingModal } from "./segment-timing-modal";
-import { snippetsFor } from "./snippets";
 import { formatMs } from "./time";
 
 const AUTOSAVE_MS = 800;
 
-const ACTIONS: Record<string, string> = {
-  witness_sworn: "(The witness was sworn.)",
-  witness_excused: "(The witness was excused.)",
-  exhibit_marked: "(Exhibit [number] marked.)",
-  exhibit_admitted: "(Exhibit [number] admitted.)",
-  off_record: "(Discussion off the record.)",
-  jury_present: "(Jury present.)",
-  jury_excused: "(Jury excused.)",
-  recess: "(Recess from [time] to [time].)",
-  concluded: "(Proceedings concluded at [time].)",
-  sustained: "(Objection sustained.)",
-  overruled: "(Objection overruled.)",
-  stricken: "(Testimony stricken.)",
-  other: "",
-};
 
 export type SaveState = "idle" | "saving" | "saved" | "error" | "conflict";
 
@@ -49,6 +33,9 @@ const toDoc = (text: string) => ({
 });
 
 type Props = {
+  glossaryTerms?: string[];
+  actionPhrases?: Record<string,string>;
+  snippets?: {label:string;text:string}[];
   segment: Segment;
   speakers: Speaker[];
   editable: boolean;
@@ -68,6 +55,9 @@ type Props = {
 
 /** One speaker turn: timestamp, speaker, Tiptap text, verify/flag controls, debounced autosave. */
 export const SegmentEditor = memo(function SegmentEditor({
+  glossaryTerms = [],
+  actionPhrases: ACTIONS = {},
+  snippets = [],
   segment,
   speakers,
   editable,
@@ -202,8 +192,16 @@ export const SegmentEditor = memo(function SegmentEditor({
   }
 
   const low = segment.confidence !== null && segment.confidence < threshold;
-  const snippets = snippetsFor(transcriptType);
   const tagsInSegment = useMemo(() => findSensitiveTags(liveText), [liveText]);
+  const cursor = editor?.state.selection.from ?? 1;
+  const preceding = editor?.state.doc.textBetween(1, cursor, " ") ?? "";
+  const typed = preceding.match(/[\p{L}\p{N}'-]+$/u)?.[0] ?? "";
+  const suggestions = typed.length >= 2 ? glossaryTerms.filter(term =>
+    term.toLocaleLowerCase().startsWith(typed.toLocaleLowerCase()) && term !== typed).slice(0,5) : [];
+  const clip = media.recordings?.find((r,i,all) => segment.start_ms >= r.offset_ms &&
+    (i === all.length - 1 || segment.start_ms < all[i+1].offset_ms));
+  const clipOffset = clip?.offset_ms ?? 0;
+  const clipMedia: Media = clip ? { ...clip, reason: media.reason } : media;
 
   return (
     <li
@@ -376,6 +374,10 @@ export const SegmentEditor = memo(function SegmentEditor({
         </select>
       )}
       <EditorContent editor={editor} className="block w-full [&_.tiptap]:w-full [&_.ProseMirror]:w-full" />
+      {editable && suggestions.length > 0 && <div aria-label="Glossary suggestions" className="flex flex-wrap gap-2 text-xs text-violet">
+        {suggestions.map(term=><button key={term} type="button" className="rounded-btn border border-line px-2 py-1"
+          onClick={()=>editor?.chain().focus().insertContentAt({from:cursor-typed.length,to:cursor},term).run()}>{term}</button>)}
+      </div>}
       {low && (
         <span className="text-xs font-semibold text-warning-ink">
           AI confidence {Math.round((segment.confidence ?? 0) * 100)}%
@@ -416,15 +418,15 @@ export const SegmentEditor = memo(function SegmentEditor({
       <SegmentTimingModal
         open={timingOpen}
         onClose={() => setTimingOpen(false)}
-        media={media}
-        startMs={segment.start_ms}
-        endMs={segment.end_ms}
+        media={clipMedia}
+        startMs={Math.max(0, segment.start_ms - clipOffset)}
+        endMs={Math.min(segment.end_ms - clipOffset, (clipMedia.duration_seconds ?? Infinity) * 1000)}
         editable={editable}
         segmentLabel={`Segment ${segment.segment_index + 1}`}
         onPauseMain={onPauseMain}
         onSave={(start, end) => {
-          persist(() => ({ start_ms: start, end_ms: end }));
-          onSeek(start);
+            persist(() => ({ start_ms: start + clipOffset, end_ms: end + clipOffset }));
+            onSeek(start + clipOffset);
         }}
       />
       {splitOpen && <div role="dialog" aria-modal="true" aria-label="Split segment"

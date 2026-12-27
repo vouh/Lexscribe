@@ -53,6 +53,8 @@ export type TranscriptionModel = {
 };
 
 export type FormatProfile = {
+  actions?: Record<string,string>;
+  snippets?: {label:string;text:string}[];
   transcript_type: string;
   version: number;
   label: string;
@@ -126,9 +128,11 @@ export type Media = {
   duration_seconds: number | null;
   available: boolean;
   reason: string | null;
+  recordings?: { id: string; url: string | null; mime_type: string | null; duration_seconds: number | null; available: boolean; offset_ms: number }[];
 };
 
 export type Workspace = {
+  glossary?: GlossaryTerm[];
   assignment: Assignment;
   editable: boolean;
   confidence_threshold: number;
@@ -179,6 +183,7 @@ export type QaFeedback = { quality: Quality; reviews: QaReview[] };
 
 export type Earning = {
   id: string;
+  currency: string;
   order_reference: string;
   role: AssignmentRole;
   calculated_amount: number;
@@ -189,8 +194,10 @@ export type Earning = {
   created_at: string;
 };
 
+export type EarningsSummary = { currency: string; pending: number; held: number; payable: number; paid: number; this_month: number };
 export type Earnings = {
-  summary: { pending: number; held: number; payable: number; paid: number; this_month: number };
+  summary: EarningsSummary;
+  summaries: EarningsSummary[];
   records: Earning[];
 };
 
@@ -259,6 +266,7 @@ export type Overview = {
   audio_seconds_7d: number;
   quality: Quality;
   earnings_this_month: number;
+  earnings_currency: string;
   status_counts: Partial<Record<AssignmentStatus, number>>;
   daily_output: { date: string; audio_minutes: number }[];
   assignments: Assignment[];

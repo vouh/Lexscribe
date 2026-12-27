@@ -2,24 +2,29 @@
 
 from __future__ import annotations
 
-import uuid
 import hashlib
 import json
+import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import audit
-from app.core.errors import Conflict, DomainError, NotFound
-from app.models import Assignment, RedactionRequest, SensitiveIndex, User
+from app.core.errors import Conflict, DomainError
+from app.models import RedactionRequest, SensitiveIndex, User
 from app.models.enums import AssignmentRole, AssignmentStatus, RedactionStatus
 from app.repositories import transcripts as transcripts_repo
 from app.services import assignments
 
 
 def source_hash(order, segments, speakers, glossary=()):
+    from app.documents.actions import ACTION_PHRASES
+    from app.rules.loader import load_spec
+
     payload = {
+        "format_rules": load_spec(order.transcript_type),
+        "controlled_actions": ACTION_PHRASES,
         "segments": [(str(s.id), s.start_ms, s.end_ms, str(s.speaker_id), s.text, s.segment_type, s.dialogue_role) for s in segments],
         "speakers": sorted((str(s.id), s.label, s.display_name) for s in speakers),
         "glossary": sorted((g.term, g.expansion or "") for g in glossary),
@@ -45,7 +50,7 @@ def _latest(db: Session, order_id: uuid.UUID) -> RedactionRequest | None:
     return db.scalar(
         select(RedactionRequest)
         .where(RedactionRequest.order_id == order_id)
-        .order_by(RedactionRequest.created_at.desc())
+        .order_by(RedactionRequest.created_at.desc(), RedactionRequest.id.desc())
         .limit(1)
     )
 

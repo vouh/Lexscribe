@@ -6,6 +6,7 @@ import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { api } from "@/lib/api/client";
 import { useResource } from "@/lib/api/use-resource";
 import { formatMs } from "@/features/editor/time";
+import Link from "next/link";
 
 type Delivery = {
   id: string;
@@ -25,6 +26,9 @@ export function DeliveriesView() {
       <header>
         <h1 className="font-display text-2xl font-semibold text-navy">Delivered transcripts</h1>
         <p className="mt-1 text-sm text-muted">Final transcripts approved by our team.</p>
+        <div className="mt-3 flex gap-4 text-sm font-semibold text-violet">
+          <Link href="/client/new-order">New order</Link><Link href="/client/orders">Track orders and downloads</Link>
+        </div>
       </header>
       {data.length === 0 ? (
         <Card>
@@ -46,6 +50,9 @@ export function DeliveriesView() {
                 </span>
               </summary>
               <div className="border-t border-line-neutral px-5 py-3">
+                <Link href={`/client/orders/${delivery.id}`} className="mb-3 inline-block text-sm font-semibold text-violet">
+                  Download approved files or request a revision
+                </Link>
                 {delivery.transcript.length ? (
                   <ol className="divide-y divide-line-neutral">
                     {delivery.transcript.map((segment, index) => (

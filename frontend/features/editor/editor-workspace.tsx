@@ -21,7 +21,7 @@ import { caseTypeLabel, dueFmt, transcriptTypeLabel } from "@/lib/worker-labels"
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import type { Segment, SegmentPatch, Speaker, TranscriptionModel, TranscriptType, Workspace } from "@/lib/api/worker-types";
 import { useResource } from "@/lib/api/use-resource";
-import { API_URL } from "@/lib/api/client";
+import { API_URL, api } from "@/lib/api/client";
 import { MediaPlayer, type PlayerHandle } from "./media-player";
 import { QaReviewPanel } from "@/features/qa/qa-review-panel";
 import { SegmentEditor, type SaveState } from "./segment-editor";
@@ -123,7 +123,8 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
 
   const save = useCallback((id: string, patch: SegmentPatch) => workerApi.saveSegment(id, patch), []);
   const onSaved = useCallback(
-    (updated: Segment) => setSegments((cur) => cur.map((s) => (s.id === updated.id ? updated : s))),
+    (updated: Segment) => setSegments((cur) => cur.map((s) => (s.id === updated.id ? updated : s))
+      .sort((a,b)=>a.start_ms-b.start_ms || a.segment_index-b.segment_index)),
     [],
   );
   const onSaveState = useCallback(
@@ -409,6 +410,7 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
         media={ws.media}
         onTime={setPositionMs}
         title={order.matter_name || caseTypeLabel[order.case_type]}
+        onRefresh={async () => { const fresh = await workerApi.workspace(assignment.id); setWs({ ...ws, media: fresh.media }); }}
       >
         {editable && !isProofreader && order.ai_authorized && (
           <TranscriptionEngine
@@ -427,6 +429,7 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
           />
         )}
       </MediaPlayer>
+      <ReferenceFiles assignmentId={assignment.id} />
 
       <div
         className={
@@ -483,6 +486,9 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
                   <SegmentEditor
                     key={s.id}
                     segment={s}
+                    actionPhrases={ws.format_profile?.actions}
+                    snippets={ws.format_profile?.snippets}
+                    glossaryTerms={ws.glossary?.map(g=>g.term)}
                     speakers={speakers}
                     editable={editable}
                     playing={s.id === playingId}
@@ -581,6 +587,19 @@ function ReferenceDownloads({ assignmentId, redactedRequested, onError }: {
     <button onClick={() => void download("pdf")}>Download PDF</button>
     {redactedRequested && <button onClick={() => void download("pdf", true)}>Approved redacted PDF</button>}
   </div>;
+}
+
+function ReferenceFiles({assignmentId}:{assignmentId:string}) {
+  const {data,error,loading,reload}=useResource(()=>api<{id:string;mime_type:string;url:string|null}[]>(
+    `/worker/assignments/${assignmentId}/references`),[assignmentId]);
+  if(error)return <ErrorCard error={error} onRetry={reload}/>;
+  if(loading||!data?.length)return null;
+  return <details className="rounded-card border border-line bg-surface p-3 text-sm text-navy">
+    <summary className="cursor-pointer font-semibold">Reference documents</summary>
+    {data.map((f,i)=>f.url&&<a key={f.id} href={f.url} target="_blank" rel="noreferrer" className="mt-2 block text-violet">
+      Reference {i+1} · {f.mime_type.includes("pdf")?"PDF":"DOCX"}</a>)}
+    <button type="button" onClick={reload} className="mt-2 text-xs text-violet">Refresh download links</button>
+  </details>;
 }
 
 /** Tall final-review dialog: edit segments + Word/PDF-style compiled document preview, then submit. */
@@ -1246,6 +1265,7 @@ function RedactionPanel({ assignmentId, onError }: { assignmentId: string; onErr
   const [status, setStatus] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
   const [reviewed, setReviewed] = useState(false);
+  const [notes, setNotes] = useState("");
 
   async function reload() {
     try {
@@ -1285,6 +1305,8 @@ function RedactionPanel({ assignmentId, onError }: { assignmentId: string; onErr
         <input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
         I reviewed the selected spans against the client instructions
       </label>}
+      <input value={notes} onChange={e => setNotes(e.target.value)} aria-label="Redaction decision notes"
+        placeholder="Authorized party and decision notes" className="mt-2 w-full rounded-btn border border-line bg-surface px-3 py-2 text-sm" />
       <div className="mt-3 flex flex-wrap gap-2">
         <Button
           type="button"
@@ -1303,11 +1325,11 @@ function RedactionPanel({ assignmentId, onError }: { assignmentId: string; onErr
         </Button>
         <Button
           type="button"
-          disabled={busy || !reviewed || request?.status !== "pending_approval"}
+          disabled={busy || !reviewed || notes.trim().length < 5 || request?.status !== "pending_approval"}
           onClick={() => {
             setBusy(true);
             void workerApi
-              .decideRedaction(assignmentId, { approve: true })
+              .decideRedaction(assignmentId, { approve: true, notes })
               .then(setStatus)
               .catch((e) => onError(errorMessage(e)))
               .finally(() => setBusy(false));
@@ -1322,7 +1344,7 @@ function RedactionPanel({ assignmentId, onError }: { assignmentId: string; onErr
           onClick={() => {
             setBusy(true);
             void workerApi
-              .decideRedaction(assignmentId, { approve: false, notes: "Needs tag fixes" })
+              .decideRedaction(assignmentId, { approve: false, notes: notes.trim() || "Needs tag fixes" })
               .then(setStatus)
               .catch((e) => onError(errorMessage(e)))
               .finally(() => setBusy(false));

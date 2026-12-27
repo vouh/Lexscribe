@@ -7,6 +7,7 @@ import { adminApi, type AssessmentSet } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { ClipboardList } from "lucide-react";
+import { api } from "@/lib/api/client";
 
 export default function AdminAssessmentsPage() {
   const { data, error, loading, reload } = useResource(() => adminApi.assessments());
@@ -65,6 +66,14 @@ export default function AdminAssessmentsPage() {
   return (
     <>
       <div className="mb-8 flex flex-wrap items-start justify-end gap-4">
+        <Button variant="secondary" disabled={busy} onClick={async () => {
+          setBusy(true); setErr(null);
+          try {
+            const bank = await api<{id: string}>("/admin/assessments/from-rules", { method: "POST" });
+            window.location.assign(`/admin/assessments/${bank.id}`);
+          } catch { setErr("Could not generate the format onboarding bank."); }
+          finally { setBusy(false); }
+        }}>Generate format onboarding</Button>
         <Link href="/admin/assessments/scores" className="text-sm font-semibold text-violet hover:underline">
           View scores
         </Link>

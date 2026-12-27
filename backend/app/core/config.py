@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     r2_access_key_id: str = ""
     r2_secret_access_key: str = ""
     presigned_url_ttl_seconds: int = 900
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+    clamav_host: str = ""
+    clamav_port: int = 3310
+    max_upload_bytes: int = 5_000_000_000
     # Backend public origin for local media URLs when R2 is not configured (seed demos).
     # Match the port you run uvicorn on (often 8001 when 8000 is taken).
     api_public_url: str = "http://127.0.0.1:8001"
@@ -44,7 +49,7 @@ class Settings(BaseSettings):
     qa_rubric_version: str = "v1"
 
     # Public site + Resend transactional email (SDD §18)
-    app_base_url: str = "http://localhost:3000"
+    app_base_url: str = "http://localhost:3001"
     resend_api_key: str = ""
     resend_from_email: str = "LexScribe <noreply@lexscribe.solutions>"
     otp_pepper: str = ""

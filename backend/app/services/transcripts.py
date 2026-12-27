@@ -15,6 +15,7 @@ from app.repositories import assignments as assignments_repo
 from app.repositories import orders as orders_repo
 from app.repositories import transcripts as transcripts_repo
 from app.schemas.worker import (
+    GlossaryTermOut,
     MediaOut,
     SegmentCreate,
     SegmentCreated,
@@ -55,6 +56,7 @@ def workspace(db: Session, worker: User, assignment_id: uuid.UUID) -> WorkspaceO
         format_profile=profile,
         ai_runs_used=int(getattr(order, "ai_runs_used", 0) or 0),
         max_ai_runs=int(getattr(order, "max_ai_runs", 3) or 3),
+        glossary=[GlossaryTermOut.model_validate(g).model_dump(mode="json") for g in transcripts_repo.glossary_for_order(db, order.id)],
     )
 
 
@@ -65,12 +67,19 @@ def format_lint(db: Session, worker: User, assignment_id: uuid.UUID) -> dict:
     assignments.require_content_access(a)
     segments = transcripts_repo.segments_for_order(db, a.order_id)
     speakers = {s.id: (s.display_name or f"Speaker {s.label}") for s in transcripts_repo.speakers_for_order(db, a.order_id)}
-    return lint_segments(
+    result = lint_segments(
         transcript_type=str(getattr(a.order.transcript_type, "value", a.order.transcript_type)),
         verbatim_mode=str(getattr(a.order.verbatim_mode, "value", a.order.verbatim_mode)),
         segments=segments,
         speaker_name=speakers,
+        order=a.order,
+        glossary=transcripts_repo.glossary_for_order(db, a.order_id),
     ).as_dict()
+    from app.models.production import FormatReport
+    from app.services.redaction_workflow import current_hash
+    db.add(FormatReport(order_id=a.order_id, worker_id=worker.id, result=result, source_hash=current_hash(db, a.order)))
+    db.commit()
+    return result
 
 
 def preview(db: Session, worker: User, assignment_id: uuid.UUID, *, include_timestamps: bool = True) -> dict:
@@ -122,7 +131,9 @@ def export_document(db, worker, assignment_id, *, format, redacted=False):
 
 
 def media_for(db: Session, a: Assignment) -> MediaOut:
-    media = orders_repo.latest_original_media(db, a.order_id)
+    from app.schemas.worker import MediaSourceOut
+    recordings = orders_repo.original_recordings(db, a.order_id)
+    media = recordings[0] if recordings else None
     if media is None:
         return MediaOut(url=None, mime_type=None, duration_seconds=None, available=False, reason="No recording uploaded")
     if media.scan_status != ScanStatus.CLEAN:
@@ -133,13 +144,21 @@ def media_for(db: Session, a: Assignment) -> MediaOut:
             available=False,
             reason="Recording is waiting for the virus scan" if media.scan_status == ScanStatus.PENDING else "Recording failed the virus scan",
         )
-    url = presign_download(media.r2_key)
+    sources = []
+    offset = 0
+    for item in recordings:
+        link = presign_download(item.r2_key) if item.scan_status == ScanStatus.CLEAN else None
+        sources.append(MediaSourceOut(id=item.id, url=link, mime_type=item.mime_type, duration_seconds=item.duration_seconds,
+            available=link is not None, offset_ms=offset))
+        offset += (item.duration_seconds or 0) * 1000
+    url = sources[0].url
     return MediaOut(
         url=url,
         mime_type=media.mime_type,
-        duration_seconds=media.duration_seconds,
+        duration_seconds=offset // 1000,
         available=url is not None,
         reason=None if url else "File storage is not configured",
+        recordings=sources,
     )
 
 

@@ -15,7 +15,7 @@ from app.models.enums import WORKER_ROLES, PayrollStatus, UserStatus, WalletTxTy
 
 
 def get_or_create_wallet(db: Session, worker_id: uuid.UUID, currency: str = "USD") -> Wallet:
-    w = db.scalar(select(Wallet).where(Wallet.worker_id == worker_id))
+    w = db.scalar(select(Wallet).where(Wallet.worker_id == worker_id).with_for_update())
     if w:
         return w
     profile = db.get(WorkerProfile, worker_id)
@@ -126,10 +126,12 @@ def adjust(
 def credit_payroll_record(db: Session, *, admin: User | None, record_id: uuid.UUID) -> dict:
     """Push one payable payroll_record into the worker wallet (idempotent)."""
     r = db.scalar(
-        select(PayrollRecord).where(PayrollRecord.id == record_id).options(selectinload(PayrollRecord.order))
+        select(PayrollRecord).where(PayrollRecord.id == record_id).options(selectinload(PayrollRecord.order)).with_for_update()
     )
     if not r:
         raise NotFound("Payroll record not found")
+    if r.status == PayrollStatus.PAID:
+        return {"ok": True, "already_credited": True}
     if r.status not in (PayrollStatus.PAYABLE, PayrollStatus.HELD):
         raise DomainError(f"Record status {r.status} is not payable")
 
@@ -147,10 +149,14 @@ def credit_payroll_record(db: Session, *, admin: User | None, record_id: uuid.UU
             WalletTransaction.tx_type == WalletTxType.PAYROLL_CREDIT,
         )
     )
-    if existing:
+    previously_credited = Decimal(str(existing.amount)) if existing else Decimal("0")
+    amount -= previously_credited
+    if amount <= 0:
         return {"ok": True, "already_credited": True, "transaction_id": str(existing.id)}
 
     w = get_or_create_wallet(db, r.worker_id)
+    if w.currency != r.currency:
+        raise DomainError("Payroll and wallet currencies differ. An approved conversion is required.")
     w.balance = Decimal(w.balance) + amount
     w.updated_at = datetime.now(UTC)
     order_ref = r.order.reference if r.order else str(r.order_id)
@@ -164,7 +170,14 @@ def credit_payroll_record(db: Session, *, admin: User | None, record_id: uuid.UU
         note=f"Payroll credit for order {order_ref}",
         created_by=admin.id if admin else None,
     )
-    db.add(tx)
+    if existing:
+        existing.amount = Decimal(str(existing.amount)) + amount
+        existing.note = f"Payroll including released retention for order {order_ref}"
+    else:
+        db.add(tx)
+    from app import audit
+    audit.record(db, actor_id=admin.id if admin else None, action="payroll.wallet_credited",
+                 entity_type="payroll_record", entity_id=r.id, meta={"amount": str(amount), "currency": r.currency})
     # Mark paid when full amount (including released retention) is credited
     if r.status == PayrollStatus.PAYABLE and not (r.retained_amount and float(r.retained_amount) > 0):
         r.status = PayrollStatus.PAID
@@ -174,6 +187,19 @@ def credit_payroll_record(db: Session, *, admin: User | None, record_id: uuid.UU
         pass
     db.commit()
     return {"ok": True, "already_credited": False, "amount": float(amount), "wallet": wallet_out(w)}
+
+
+def release_retention(db: Session, admin: User) -> dict:
+    now = datetime.now(UTC)
+    rows = list(db.scalars(select(PayrollRecord).where(PayrollRecord.status == PayrollStatus.HELD,
+        PayrollRecord.retention_release_at <= now).with_for_update()))
+    from app import audit
+    for r in rows:
+        r.retained_amount = Decimal("0")
+        r.status = PayrollStatus.PAYABLE
+        audit.record(db, actor_id=admin.id, action="payroll.retention_released", entity_type="payroll_record", entity_id=r.id)
+    db.commit()
+    return {"released": len(rows)}
 
 
 def push_payable(db: Session, *, admin: User, worker_ids: list[uuid.UUID] | None = None) -> dict:

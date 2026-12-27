@@ -32,3 +32,8 @@ def latest_original_media(db: Session, order_id: uuid.UUID) -> MediaFile | None:
         .where(MediaFile.order_id == order_id, MediaFile.kind == MediaKind.ORIGINAL)
         .order_by(MediaFile.version.desc())
     )
+
+
+def original_recordings(db: Session, order_id: uuid.UUID) -> list[MediaFile]:
+    return list(db.scalars(select(MediaFile).where(MediaFile.order_id == order_id, MediaFile.kind == MediaKind.ORIGINAL)
+                           .order_by(MediaFile.version, MediaFile.created_at, MediaFile.id)))
