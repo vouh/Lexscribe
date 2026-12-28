@@ -24,6 +24,9 @@ class ManagedUserOut(BaseModel):
     created_at: datetime
     # False for staff who have no access role yet, so they can sign in but open nothing.
     has_access: bool = True
+    # Staff only: the names of their roles, and what those let them do.
+    access_roles: list[str] = Field(default_factory=list)
+    permissions: list[str] = Field(default_factory=list)
 
 
 class ManagedUserCreateOut(ManagedUserOut):

@@ -1,4 +1,4 @@
-"""Staff access: stored permissions, the roles that bundle them, and (on users) the role each person has."""
+"""Staff access: stored permissions, the roles that bundle them, and the roles each person has."""
 
 import uuid
 
@@ -23,8 +23,19 @@ class AccessRole(IdMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(80), unique=True)
     # Built in: opens every page and changes nothing.
     is_read_only: Mapped[bool] = mapped_column(Boolean, default=False)
-    # One person's own version of another role. It is removed when they get a different role.
+    # One person's own version of another role. It is removed when nobody has it any more.
     base_role_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("access_roles.id", ondelete="CASCADE"))
+
+
+class UserAccessRole(Base):
+    """Who has which role. One person can have several, and holds everything any of them grants."""
+
+    __tablename__ = "user_access_roles"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    role_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("access_roles.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
 
 
 class AccessRolePermission(Base):

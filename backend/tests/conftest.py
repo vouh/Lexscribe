@@ -99,7 +99,7 @@ def make_worker(db: Session, *, role: UserRole = UserRole.TRANSCRIBER, eligible:
         auth_provider_id=f"sub-{n}",
         mfa_enabled=True,
         status=UserStatus.ACTIVE,
-        access_role_id=full_access(db).id if role == UserRole.ADMIN else None,
+        access_roles=[full_access(db)] if role == UserRole.ADMIN else [],
     )
     db.add(user)
     db.flush()

@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from .access import AccessRole
 from .base import Base, IdMixin, TimestampMixin, enum_column
 from .enums import ClearanceLevel, UserRole, UserStatus, VerificationStatus
 
@@ -29,9 +30,7 @@ class User(IdMixin, TimestampMixin, Base):
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # What an admin may do in the admin dashboard. An admin without a role can sign in but opens nothing.
-    access_role_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("access_roles.id", ondelete="SET NULL"), index=True
-    )
+    access_roles: Mapped[list["AccessRole"]] = relationship(secondary="user_access_roles", order_by="AccessRole.name")
 
     worker_profile: Mapped["WorkerProfile | None"] = relationship(back_populates="user", uselist=False)
 

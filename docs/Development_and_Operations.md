@@ -101,11 +101,11 @@ The home page keeps its full hero with the "Court-ready legal transcripts for yo
 
 ### Staff roles and permissions
 
-`users.role` picks the dashboard. What an admin can do there comes from the database: `users.access_role_id` → `access_roles` → `access_role_permissions` → `permissions`. Super admins always have everything and are not a row in the roles table.
+`users.role` picks the dashboard. What an admin can do there comes from the database: `user_access_roles` → `access_roles` → `access_role_permissions` → `permissions`. One person can have several roles and holds everything any of them grants, except that Read Only always wins. Super admins always have everything and are not a row in the roles table.
 
-- **Settings → Roles & access** (super admins) assigns access in three steps: Account, Role, Access. The role library below it creates, edits and deletes roles. A role can't be deleted while someone has it.
+- **Settings → Roles & access** (super admins) assigns access in three steps: Account, Role, Access. The role library below it creates, edits and deletes roles, and its editor ticks which staff are on a role. Assigning in the three steps replaces all of someone's roles; the editor only adds or removes that one. Deleting a role takes its access away from whoever has it.
 - Changing the ticks for one person saves a personal role (`base_role_id` set) and leaves the shared role alone.
-- Read Only is built in: every page, no changes. Migration `0032_access_roles` also adds Admin, Operations Manager, QA Lead, Finance and Support Agent, and gives existing admins the Admin role.
+- Read Only is built in: every page, no changes. Migration `0032_access_roles` also adds Admin, Operations Manager, QA Lead, Finance and Support Agent, and gives existing admins the Admin role. `0033_user_access_roles` allows several roles per person; the old `users.access_role_id` column is unused and can be dropped later.
 - A new admin account opens nothing until a super admin gives it a role.
 - Client prices and margins are left out (null) unless the role has `finance.view` or `orders.quote`.
 

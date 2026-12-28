@@ -58,8 +58,8 @@ def _ensure_worker_profile(db, user: User) -> None:
 
 def _give_full_access(db, user) -> None:
     """A local admin gets the Admin role the migrations create, so every page opens."""
-    if user.role == UserRole.ADMIN and user.access_role_id is None:
-        user.access_role_id = db.scalar(select(AccessRole.id).where(AccessRole.name == "Admin"))
+    if user.role == UserRole.ADMIN and not user.access_roles:
+        user.access_roles = list(db.scalars(select(AccessRole).where(AccessRole.name == "Admin")))
 
 
 def main() -> None:

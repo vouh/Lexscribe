@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { CheckCircle, Copy, ShieldCheck, XCircle } from "lucide-react";
+import { CheckCircle, Copy, Plus, ShieldCheck, XCircle } from "lucide-react";
 import { Card, Button } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import {
@@ -14,6 +14,8 @@ import {
 } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ApiError } from "@/lib/api/client";
+import { AddAccount } from "@/components/admin/add-account";
+import { ghostPill, solidPill } from "@/components/admin/roles-view";
 import { useCan, useSession } from "@/lib/auth/access";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +32,7 @@ function actionError(e: unknown): string {
   return e instanceof Error ? e.message : "Action failed.";
 }
 
+const filterClass = "max-w-52 rounded-btn border border-line bg-surface px-3 py-2.5 text-sm text-navy";
 const STATUSES = [["pending", "Pending"], ["all", "All"], ["active", "Active"], ["suspended", "Suspended"]] as const;
 
 /** The chosen status is kept in the address as ?status=, so the buttons can sit in the page's tabs row. */
@@ -122,7 +125,17 @@ export function UserManagement() {
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const shown = (data ?? []).filter((u) => status === "all" || u.status === status);
+  const [adding, setAdding] = useState(false);
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [permissionFilter, setPermissionFilter] = useState("");
+  const rolesOf = (u: ManagedUser) => (u.access_roles?.length ? u.access_roles : u.role === "admin" ? [] : [roleLabel(u)]);
+  const options = (pick: (u: ManagedUser) => string[]) => [...new Set((data ?? []).flatMap(pick))].sort((a, b) => a.localeCompare(b));
+  const needle = search.trim().toLowerCase();
+  const shown = (data ?? []).filter((u) => (status === "all" || u.status === status)
+    && (!needle || [u.full_name, u.username, u.email, ...rolesOf(u)].some((value) => value.toLowerCase().includes(needle)))
+    && (!roleFilter || rolesOf(u).includes(roleFilter))
+    && (!permissionFilter || !!u.permissions?.includes(permissionFilter)));
 
   async function run(action: () => Promise<unknown>, ok: string) {
     setBusy(true);
@@ -172,19 +185,32 @@ export function UserManagement() {
         </div>
       )}
 
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <input type="search" aria-label="Search accounts" placeholder="Search name, email or role" value={search} onChange={(e) => setSearch(e.target.value)} className={"min-w-52 flex-1 rounded-full border border-line bg-surface px-5 py-2.5 text-sm text-navy"} />
+        <select aria-label="Role" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)} className={filterClass}>
+          <option value="">All roles</option>{options(rolesOf).map((name) => <option key={name}>{name}</option>)}
+        </select>
+        <select aria-label="Allowed permission" value={permissionFilter} onChange={(e) => setPermissionFilter(e.target.value)} className={filterClass}>
+          <option value="">All permissions</option>{options((u) => u.permissions ?? []).map((id) => <option key={id} value={id}>{id.replace(".", " · ")}</option>)}
+        </select>
+        <button type="button" onClick={reload} disabled={loading} className={ghostPill}>{loading ? "Refreshing…" : "Refresh"}</button>
+        {canEdit && <button type="button" onClick={() => { setAdding(true); setMsg(null); setErr(null); setInviteUrl(null); }} className={solidPill}><Plus className="size-4" aria-hidden />Add new account</button>}
+      </div>
+      {adding && <AddAccount onClose={() => setAdding(false)} onCreated={(message, url) => { setAdding(false); setMsg(message); setInviteUrl(url); reload(); }} />}
+
       {loading && !data ? (
         <LoadingCard rows={5} />
       ) : error || !data ? (
         <ErrorCard error={error} onRetry={reload} />
         ) : shown.length === 0 ? (
-        <p role="status" className="sr-only">No accounts</p>
+        <p role="status" className="py-6 text-sm text-muted">No accounts found.</p>
       ) : (
         <Card>
           <div className="-mx-5 overflow-x-auto">
             <table className="w-full min-w-[720px] text-left text-sm">
               <thead className="bg-skeleton text-navy">
                 <tr>
-                  {["Name", "Username", "Email", "Role", "Status", ""].map((h) => (
+                  {["Name", "Username", "Email", "Role", "Access", "Status", ""].map((h) => (
                     <th key={h || "act"} className="px-5 py-3 font-semibold">
                       {h}
                     </th>
@@ -194,18 +220,24 @@ export function UserManagement() {
               <tbody>
                 {shown.map((u) => (
                   <tr key={u.id} className="border-t border-line/60">
-                    <td className="px-5 py-3 font-medium text-navy">{u.full_name}</td>
+                    <td className="px-5 py-3 font-medium text-navy">
+                      <span className="flex items-center gap-2">
+                        {!u.has_access && u.status === "active" && (superAdmin
+                          ? <Link href={`${pathname}?tab=roles&account=${u.id}`} title="No role yet: they can't use the dashboard. Click to assign one in Roles." aria-label={`${u.full_name} has no role. Assign one in Roles.`}
+                              className="grid size-5 shrink-0 place-items-center rounded-full bg-error text-xs leading-none font-bold text-white hover:opacity-85">!</Link>
+                          : <span title="No role yet: they can't use the dashboard." className="grid size-5 shrink-0 place-items-center rounded-full bg-error text-xs leading-none font-bold text-white">!</span>)}
+                        {u.full_name}
+                      </span>
+                    </td>
                     <td className="px-5 py-3 text-muted">@{u.username}</td>
                     <td className="px-5 py-3 text-muted">{u.email}</td>
                     <td className="px-5 py-3">
                       <span className="inline-flex items-center gap-1 rounded-pill border border-line px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-navy">
                         <ShieldCheck className="size-3" />
-                        {roleLabel(u)}
+                        {rolesOf(u).join(", ") || "No roles"}
                       </span>
-                      {!u.has_access && u.status === "active" && (superAdmin
-                        ? <Link href={`${pathname}?tab=roles&account=${u.id}`} className="ml-2 text-xs font-semibold text-error hover:underline">No access yet. Give a role</Link>
-                        : <span className="ml-2 text-xs text-error">No access yet</span>)}
                     </td>
+                    <td className="px-5 py-3 whitespace-nowrap text-muted">{u.role === "super_admin" ? "All permissions" : u.role !== "admin" ? "—" : u.permissions?.length ? `${u.permissions.length} permission${u.permissions.length === 1 ? "" : "s"}` : "None"}</td>
                     <td className="px-5 py-3">
                       <span
                         className={cn(
@@ -217,6 +249,7 @@ export function UserManagement() {
                       </span>
                     </td>
                     <td className="px-5 py-3 text-right">
+                      {superAdmin && u.role === "admin" && u.status === "active" && <Link href={`${pathname}?tab=roles&account=${u.id}`} className="mr-2 text-xs font-semibold text-violet hover:underline">Change role</Link>}
                       {canEdit && (superAdmin || u.role !== "admin") && <Button
                         variant="ghost"
                         onClick={() => {

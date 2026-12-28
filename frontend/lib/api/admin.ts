@@ -69,6 +69,9 @@ export type ManagedUser = {
   ai_enabled: boolean;
   /** False for staff without an access role: they can sign in but open nothing. */
   has_access?: boolean;
+  /** Staff only: the names of their roles, and what those let them do. */
+  access_roles?: string[];
+  permissions?: string[];
   must_change_password?: boolean;
   created_at: string;
 };

@@ -1,13 +1,13 @@
 """What a staff member may do in the admin dashboard.
 
-The account type on `users.role` picks the dashboard. For admins, the access role stored in the database says what
+The account type on `users.role` picks the dashboard. For admins, the access roles stored in the database say what
 they can open and change there. Super admins can do everything. Every /admin endpoint names its permission.
 """
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import AccessRole, AccessRolePermission, User
+from app.models import AccessRole, AccessRolePermission, User, UserAccessRole
 from app.models.enums import UserRole
 
 # (id, section, label). Saved to the permissions table; the order here is the order on the Roles page.
@@ -63,19 +63,24 @@ def with_views(permissions) -> set[str]:
 def permissions_for(db: Session, user: User) -> set[str]:
     if user.role == UserRole.SUPER_ADMIN:
         return set(KNOWN)
-    if user.role != UserRole.ADMIN or user.access_role_id is None:
+    if user.role != UserRole.ADMIN:
         return set()
     # Read every time, so a change to a role applies to the person's next request.
-    if db.scalar(select(AccessRole.is_read_only).where(AccessRole.id == user.access_role_id)):
+    if is_read_only(db, user):  # Checked first: Read Only next to another role still changes nothing.
         return set(VIEWS)
-    held = select(AccessRolePermission.permission_id).where(AccessRolePermission.role_id == user.access_role_id)
+    held = (
+        select(AccessRolePermission.permission_id)
+        .join(UserAccessRole, UserAccessRole.role_id == AccessRolePermission.role_id)
+        .where(UserAccessRole.user_id == user.id)
+    )
     return with_views(db.scalars(held))
 
 
 def is_read_only(db: Session, user: User) -> bool:
-    if user.role != UserRole.ADMIN or user.access_role_id is None:
+    if user.role != UserRole.ADMIN:
         return False
-    return bool(db.scalar(select(AccessRole.is_read_only).where(AccessRole.id == user.access_role_id)))
+    held = select(AccessRole.id).join(UserAccessRole, UserAccessRole.role_id == AccessRole.id)
+    return db.scalar(held.where(UserAccessRole.user_id == user.id, AccessRole.is_read_only).limit(1)) is not None
 
 
 def can(db: Session, user: User, *permissions: str) -> bool:

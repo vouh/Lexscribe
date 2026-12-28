@@ -66,9 +66,9 @@ def test_create_edit_and_delete_a_role(client, db, boss):
 
     user = make_worker(db, role=UserRole.ADMIN)
     client.put(f"{STAFF}/{user.id}", json={"role_id": role["id"]}, headers=head)
-    assert client.delete(f"{ROLES}/{role['id']}", headers=head).status_code == 409  # Someone still has it.
-    client.put(f"{STAFF}/{user.id}", json={}, headers=head)
+    assert client.get("/api/v1/admin/tasks", headers=token_for(user)).status_code == 200
     assert client.delete(f"{ROLES}/{role['id']}", headers=head).status_code == 204
+    assert client.get("/api/v1/admin/tasks", headers=token_for(user)).status_code == 403  # Whoever had it loses it.
     actions = set(db.scalars(select(AuditLog.action)))
     assert {"role.created", "role.updated", "role.deleted", "user.access_changed"} <= actions
 
@@ -81,7 +81,7 @@ def test_the_role_decides_what_opens_and_changes_apply_at_once(client, db, boss)
     assert client.post("/api/v1/admin/wallets/push-payable", headers=head).status_code == 403
     session = client.get("/api/v1/public/session", headers=head).json()
     assert session["permissions"] == ["finance.view", "worker:self"] and not session["super_admin"]
-    client.patch(f"{ROLES}/{user.access_role_id}", json={"permission_ids": ["tasks.view"]}, headers=token_for(boss))
+    client.patch(f"{ROLES}/{user.access_roles[0].id}", json={"permission_ids": ["tasks.view"]}, headers=token_for(boss))
     assert client.get("/api/v1/admin/finance", headers=head).status_code == 403
     assert client.get("/api/v1/admin/tasks", headers=head).status_code == 200
 
@@ -125,6 +125,38 @@ def test_staff_cannot_take_over_or_create_powerful_accounts(client, db, boss):
     assert client.get("/api/v1/admin/tasks", headers=token_for(worker)).status_code == 403
 
 
+def test_someone_can_have_several_roles_and_the_role_editor_picks_its_people(client, db, boss):
+    head, user = token_for(boss), make_worker(db, role=UserRole.ADMIN)
+    made = [client.post(ROLES, json={"name": n, "permission_ids": [p]}, headers=head).json()
+            for n, p in (("Money", "finance.view"), ("Work", "tasks.view"))]  # fmt: skip
+    client.put(f"{STAFF}/{user.id}", json={"role_id": made[0]["id"]}, headers=head)
+    people = f"{ROLES}/{made[1]['id']}"
+    assert [m["id"] for m in client.patch(people, json={"member_ids": [str(user.id)]}, headers=head).json()["members"]] == [str(user.id)]
+    for page in ("finance", "tasks"):
+        assert client.get(f"/api/v1/admin/{page}", headers=token_for(user)).status_code == 200, page
+    row = next(r for r in client.get("/api/v1/admin/users", headers=head).json() if r["id"] == str(user.id))
+    assert row["access_roles"] == ["Money", "Work"] and row["permissions"] == ["finance.view", "tasks.view"]
+    # Read Only next to other roles still changes nothing. Only its people can be edited.
+    read_only = next(r for r in client.get(ROLES, headers=head).json() if r["is_read_only"])
+    assert client.patch(f"{ROLES}/{read_only['id']}", json={"member_ids": [str(user.id)]}, headers=head).status_code == 200
+    client.patch(people, json={"permission_ids": ["tasks.delete"]}, headers=head)
+    session = client.get("/api/v1/public/session", headers=token_for(user)).json()
+    assert session["read_only"] and "tasks.delete" not in session["permissions"]
+    client.patch(f"{ROLES}/{read_only['id']}", json={"member_ids": []}, headers=head)
+    client.patch(people, json={"member_ids": []}, headers=head)
+    assert client.get("/api/v1/admin/tasks", headers=token_for(user)).status_code == 403
+    assert client.get("/api/v1/admin/finance", headers=token_for(user)).status_code == 200
+    assert client.patch(people, json={"member_ids": [str(make_worker(db).id)]}, headers=head).status_code == 409
+
+
+def test_deleting_a_role_keeps_personal_versions_of_it(client, db, boss):
+    head, user = token_for(boss), make_worker(db, role=UserRole.ADMIN)
+    role = client.post(ROLES, json={"name": "Desk", "permission_ids": ["finance.view"]}, headers=head).json()
+    client.put(f"{STAFF}/{user.id}", json={"role_id": role["id"], "permission_ids": ["finance.view", "tasks.view"]}, headers=head)
+    assert client.delete(f"{ROLES}/{role['id']}", headers=head).status_code == 204
+    assert client.get("/api/v1/admin/tasks", headers=token_for(user)).status_code == 200
+
+
 def test_ticks_that_differ_become_that_persons_own_role(client, db, boss):
     head = token_for(boss)
     role = client.post(ROLES, json={"name": "Finance", "permission_ids": ["finance.view"]}, headers=head).json()
@@ -149,7 +181,7 @@ def test_a_worker_can_be_given_staff_access_and_lose_it_again(client, db, boss):
     assert client.get("/api/v1/worker/overview", headers=token_for(worker)).status_code == 200
     client.patch(f"/api/v1/admin/users/{worker.id}", json={"role": "proofreader"}, headers=head)
     db.refresh(worker)
-    assert worker.access_role_id is None
+    assert worker.access_roles == []
     client_user = make_worker(db, role=UserRole.CLIENT)
     assert client.put(f"{STAFF}/{client_user.id}", json={"role_id": role["id"]}, headers=head).status_code == 409
 

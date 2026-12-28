@@ -1,6 +1,6 @@
 """ORM models. Importing this package registers every table on Base.metadata (used by Alembic)."""
 
-from .access import AccessRole, AccessRolePermission, Permission
+from .access import AccessRole, AccessRolePermission, Permission, UserAccessRole
 from .assessments import AssessmentAudio, McqAssessmentSet, McqQuestion, McqResult, McqResultAnswer
 from .assignments import Assignment, QaReview, TaskClaim, WorkerRating
 from .audit import AuditLog
@@ -21,6 +21,7 @@ from .production import OrderIntake, Quote, PaymentEvent, StripeEvent, DeliveryA
 
 __all__ = [
     "AccessRole",
+    "UserAccessRole",
     "AccessRolePermission",
     "Permission",
     "Assignment",

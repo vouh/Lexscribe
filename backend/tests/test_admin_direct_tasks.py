@@ -16,7 +16,7 @@ def make_user(db, role, name):
     user = User(
         role=role, email=f"{key}@example.com", full_name=name, username=key,
         auth_provider_id=key, mfa_enabled=True, status=UserStatus.ACTIVE,
-        access_role_id=full_access(db).id if role == UserRole.ADMIN else None,
+        access_roles=[full_access(db)] if role == UserRole.ADMIN else [],
     )
     db.add(user)
     db.commit()

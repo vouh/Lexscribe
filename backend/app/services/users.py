@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app import audit
 from app.core.errors import Conflict, DomainError, Forbidden, NotFound
@@ -24,7 +24,7 @@ from app.schemas.admin_users import (
 )
 from app.security.auth.invite import deliver_account_invite, generate_placeholder_password, mint_invite_url
 from app.security.auth.passwords import hash_password
-from app.services import roles
+from app.services import access, roles
 
 # Who may assign which roles. Admins can create other admins and any operational role.
 # Only an existing super admin can grant super_admin. Certifier is retired: old accounts keep it, nobody new gets it.
@@ -91,7 +91,9 @@ def _out(u: User) -> dict:
         "ai_enabled": bool(u.worker_profile.ai_enabled) if u.worker_profile else False,
         "must_change_password": bool(u.must_change_password),
         "created_at": u.created_at,
-        "has_access": u.role != UserRole.ADMIN or u.access_role_id is not None,
+        "has_access": u.role != UserRole.ADMIN or bool(u.access_roles),
+        "access_roles": [role.name for role in u.access_roles] if u.role == UserRole.ADMIN else [],
+        "permissions": sorted(access.permissions_for(object_session(u), u)),
     }
 
 
