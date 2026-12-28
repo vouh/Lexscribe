@@ -430,6 +430,7 @@ def invoice(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
     return {
         "reference": order.reference,
         "client": db.get(User, order.client_id).full_name,
+        "order_name": order.matter_name,
         "invoice_number": number(order, q),
         "description": (q.breakdown or {}).get("invoice", {}).get("description") or (q.breakdown or {}).get("reason"),
         "issued_at": q.created_at,

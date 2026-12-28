@@ -109,7 +109,7 @@ export function DocumentViewer({ orderId, reference, title, delivery, onClose }:
       className="fixed inset-0 m-auto h-[94dvh] w-[calc(100%-1rem)] max-w-5xl overflow-hidden rounded-card border border-line bg-surface p-0 text-navy shadow-xl backdrop:bg-black/60 sm:w-[calc(100%-2rem)]">
       <div className="flex h-full flex-col">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3">
-          <div className="min-w-0 flex-1 basis-40"><h2 id="document-title" className="truncate font-display text-lg font-semibold">{title}</h2><p className="text-xs text-muted">{reference} · Version {version}</p></div>
+          <div className="min-w-0 flex-1 basis-40"><h2 id="document-title" className="truncate font-display text-lg font-semibold">{title}</h2><p className="text-xs text-muted">Version {version}</p></div>
           <div className="flex items-center gap-2">
             <div role="group" aria-label="Document type" className="flex rounded-btn border border-line p-0.5">
               {delivery.formats.map((f) => (

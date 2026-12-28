@@ -119,7 +119,7 @@ def register(body: RegisterIn, db: DbSession) -> RegisterOut:
         role=body.role,
         email_proof=body.email_proof,
     )
-    notify.send(db, notify.admins(db), "account_pending", detail=user.role.value, href="/admin/settings?tab=users")
+    notify.send(db, notify.admins(db), "account_pending", detail=body.role, href="/admin/settings?tab=users")
     db.commit()
     return RegisterOut(
         ok=True,

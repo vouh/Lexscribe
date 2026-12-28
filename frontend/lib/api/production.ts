@@ -23,7 +23,7 @@ export type Estimate = {
   bespoke: boolean; reason: string | null; amount?: string; currency?: string; rate_per_minute?: string;
   items?: { label: string; rate: string }[];
 };
-export type Invoice = { reference: string; client: string; receipt: boolean; quote: Quote; invoice_number?: string; description?: string | null; issued_at?: string };
+export type Invoice = { reference: string; order_name?: string; client: string; receipt: boolean; quote: Quote; invoice_number?: string; description?: string | null; issued_at?: string };
 export type UploadKind = "recording" | "reference" | "transcript";
 export type SignedOrderUpload = { id: string; url: string; headers: Record<string, string> };
 

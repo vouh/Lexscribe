@@ -31,7 +31,7 @@ export default function TestPaymentPage() {
     <Card className="mx-auto max-w-md space-y-4 text-navy">
       <h1 className="font-display text-xl font-semibold">Test payment</h1>
       <p className="rounded-btn border border-amber bg-amber/10 px-4 py-3 text-sm">This is a test. No card is needed and no money is taken.</p>
-      <p className="text-sm text-muted">Order {data.reference}</p>
+      <p className="text-sm text-muted">{data.order_name || "Order"}</p>
       {next?.payable ? <p className="font-display text-3xl font-bold tabular-nums">{money(next.amount, data.quote.currency)}</p>
         : <p className="text-sm">There is nothing to pay on this order right now.</p>}
       <InlineError message={failure} />

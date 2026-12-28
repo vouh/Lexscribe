@@ -67,7 +67,7 @@ export default function AdminTasksPage() {
     const started = tasks.some((task) => ids.includes(task.id) && ["in_progress", "returned"].includes(task.status));
     if (!await confirm({
       title: one ? "Delete task?" : `Delete ${ids.length} tasks?`,
-      message: `${one ? `${first?.order.reference} will be deleted.` : "The selected tasks will be deleted."}${started ? " A worker has already started, and will lose access and the task's pay." : ""} The order, its files and any saved transcript are kept. This can't be undone.`,
+      message: `${one ? `${first?.order.matter_name || "This task"} will be deleted.` : "The selected tasks will be deleted."}${started ? " A worker has already started, and will lose access and the task's pay." : ""} The order, its files and any saved transcript are kept. This can't be undone.`,
       confirmLabel: "Delete", cancelLabel: "Cancel", tone: "danger",
     })) return;
     setDeleting(true); setFailure(null); setNotice(null);
@@ -96,7 +96,7 @@ export default function AdminTasksPage() {
       <select aria-label="Filter by task type" value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}
         className="rounded-btn border border-line bg-surface px-3 py-2.5 text-sm text-navy">
         <option value="all">All task types</option><option value="transcriber">Transcription</option>
-        <option value="proofreader">Proofreading</option><option value="certifier">Certification</option>
+        <option value="proofreader">Proofreading</option>
       </select>
       <Button onClick={() => { setFormMounted(true); setAddOpen(true); }}><Plus className="size-4" aria-hidden />Add task</Button>
     </div>
@@ -150,11 +150,11 @@ function TaskList({
     <div className="divide-y divide-line-neutral">
       {tasks.map((task) => (
         <div key={task.id} className="flex flex-wrap items-center gap-4 py-4 first:pt-0 last:pb-0">
-          <input type="checkbox" aria-label={`Select ${task.order.reference} ${taskType(task.role)}`} checked={!task.delete_blocker && selected.includes(task.id)}
+          <input type="checkbox" aria-label={`Select ${task.order.matter_name || "Task"} ${taskType(task.role)}`} checked={!task.delete_blocker && selected.includes(task.id)}
             disabled={busy || !!task.delete_blocker} title={task.delete_blocker ? `Can't be deleted: ${task.delete_blocker}` : undefined} onChange={() => onSelect(task.id)} />
           <div className="min-w-0 flex-1 basis-4/5 sm:basis-0">
             <p className="font-semibold text-navy">
-              {task.order.reference} · {task.order.matter_name || caseTypeLabel[task.order.case_type]}
+              {task.order.matter_name || caseTypeLabel[task.order.case_type]}
             </p>
             <p className="mt-1 text-xs text-muted">
               {transcriptTypeLabel[task.order.transcript_type]} · {taskType(task.role)} · Due {new Date(task.due_at).toLocaleString()}
@@ -166,19 +166,20 @@ function TaskList({
               {task.worker_name || task.worker_email ? `Assigned to ${task.worker_name || task.worker_email}` : "Open to eligible workers"}
             </p>
           </div>
-          <dl className="grid shrink-0 grid-cols-2 gap-x-6 text-sm text-navy">
+          <dl className="grid shrink-0 grid-cols-3 gap-x-6 text-sm text-navy">
             <div><dt className="text-xs text-muted">Client pays</dt><dd className="font-semibold tabular-nums">{task.client_price ? money(task.client_price.amount, task.client_price.currency) : <span className="font-normal text-muted">{task.company_owned ? "Not billed" : "No invoice"}</span>}</dd>
               {task.client_price && task.payment_status && <dd className="mt-1"><Badge tone={task.payment_status === "paid" ? "success" : task.payment_status === "refunded" ? "error" : "warning"}>{PAYMENT_LABEL[task.payment_status] ?? words(task.payment_status)}</Badge></dd>}</div>
             <div><dt className="text-xs text-muted">Worker gets</dt><dd className="font-semibold tabular-nums">{formatCurrency(task.estimated_pay, task.pay_currency)}</dd></div>
+            <div><dt className="text-xs text-muted">Margin</dt><dd className="font-semibold tabular-nums">{task.margin ? money(task.margin.amount, task.margin.currency) : <span className="font-normal text-muted">—</span>}</dd></div>
           </dl>
           <TaskStatus task={task} />
           <div className="flex flex-wrap items-center gap-2">
-            <Link href={`/admin/tasks/${task.id}/details`} aria-label={`Details: ${task.order.reference} ${taskType(task.role)}`}
+            <Link href={`/admin/tasks/${task.id}/details`} aria-label={`Details: ${task.order.matter_name || "Task"} ${taskType(task.role)}`}
               className="inline-flex items-center justify-center rounded-btn border border-line px-4 py-2.5 text-sm font-semibold text-navy hover:bg-cream">Details</Link>
-            {!task.company_owned && task.deliveries?.[0] && !task.deliveries[0].pushed_at && <Button className="px-4 py-2.5" aria-label={`Push to client: ${task.order.reference}`} onClick={() => onActions(task)}><Send className="size-4" aria-hidden />Push to client</Button>}
-            <Button className="px-4 py-2.5" variant={task.deliveries?.[0] && !task.deliveries[0].pushed_at ? "secondary" : "primary"} aria-label={`Actions: ${task.order.reference} ${taskType(task.role)}`} onClick={() => onActions(task)}>Actions</Button>
-            <Button className="px-3 py-2.5" variant="secondary" disabled={busy} aria-label={`Edit: ${task.order.reference} ${taskType(task.role)}`} onClick={() => onEdit(task)}><Pencil className="size-4" aria-hidden />Edit</Button>
-            <Button className="px-3 py-2.5" variant="secondary" disabled={busy || !!task.delete_blocker} title={task.delete_blocker ? `Can't be deleted: ${task.delete_blocker}` : "Delete"} aria-label={`Delete: ${task.order.reference} ${taskType(task.role)}`} onClick={() => onDelete(task)}><Trash2 className="size-4" aria-hidden /></Button>
+            {!task.company_owned && task.deliveries?.[0] && !task.deliveries[0].pushed_at && <Button className="px-4 py-2.5" aria-label={`Push to client: ${task.order.matter_name || "Task"}`} onClick={() => onActions(task)}><Send className="size-4" aria-hidden />Push to client</Button>}
+            <Button className="px-4 py-2.5" variant={task.deliveries?.[0] && !task.deliveries[0].pushed_at ? "secondary" : "primary"} aria-label={`Actions: ${task.order.matter_name || "Task"} ${taskType(task.role)}`} onClick={() => onActions(task)}>Actions</Button>
+            <Button className="px-3 py-2.5" variant="secondary" disabled={busy} aria-label={`Edit: ${task.order.matter_name || "Task"} ${taskType(task.role)}`} onClick={() => onEdit(task)}><Pencil className="size-4" aria-hidden />Edit</Button>
+            <Button className="px-3 py-2.5" variant="secondary" disabled={busy || !!task.delete_blocker} title={task.delete_blocker ? `Can't be deleted: ${task.delete_blocker}` : "Delete"} aria-label={`Delete: ${task.order.matter_name || "Task"} ${taskType(task.role)}`} onClick={() => onDelete(task)}><Trash2 className="size-4" aria-hidden /></Button>
           </div>
         </div>
       ))}

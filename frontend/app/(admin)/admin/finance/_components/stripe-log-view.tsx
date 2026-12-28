@@ -45,7 +45,7 @@ export function StripeLogView() {
             {data.items.map((row) => (
               <tr key={row.id}>
                 <td className="whitespace-nowrap">{dateTime(row.at)}</td>
-                <td><Link href={`/admin/orders/${row.order_id}`} className="font-semibold text-violet hover:underline">{row.reference}</Link></td>
+                <td><Link href={`/admin/orders/${row.order_id}`} className="font-semibold text-violet hover:underline">View order</Link></td>
                 <td>{row.client}</td>
                 <td>{(row.stage && PART[row.stage]) || "—"}</td>
                 <td className="font-semibold tabular-nums">{money(row.amount, row.currency)}</td>

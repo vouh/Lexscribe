@@ -56,7 +56,7 @@ export function InvoicesView() {
     {loading && !data ? <LoadingCard rows={5} /> : error || !data ? <ErrorCard error={error} onRetry={reload} /> : <Card>
       {!data.items.length ? <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted"><Receipt className="size-4" />No invoices found.</div> : <DataTable headers={["Invoice / order", "Client", "Total", "Payment", "Email", "Date", ""]} minWidth={950}>
         {data.items.map(invoice => <tr key={invoice.id}>
-          <td><span className="block max-w-64 truncate font-semibold" title={invoice.matter_name}>{invoice.matter_name || invoice.reference}</span><span className="text-[11px] text-muted">{invoice.number}</span></td>
+          <td><span className="block max-w-64 truncate font-semibold" title={invoice.matter_name}>{invoice.matter_name || "Order"}</span><span className="text-[11px] text-muted">{invoice.number}</span></td>
           <td><span className="block">{invoice.client_name}</span><span className="text-[11px] text-muted">{invoice.client_email}</span></td>
           <td className="whitespace-nowrap font-semibold tabular-nums">{money(invoice.quote.amount, invoice.quote.currency)}</td>
           <td><Badge tone={invoice.quote.payment_status === "paid" ? "success" : "warning"}>{payment(invoice)}</Badge></td>
@@ -73,7 +73,7 @@ export function InvoicesView() {
     {preview && <Modal title={preview.quote.payment_status === "paid" ? "Payment receipt" : "Invoice"} subtitle={preview.number} onClose={() => { if (!busy) setPreview(null); }}>
       <div className="space-y-4 text-sm text-navy">
         <div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{preview.client_name}</p><p className="break-all text-xs text-muted">{preview.client_email}</p></div><Badge tone={preview.quote.payment_status === "paid" ? "success" : "warning"}>{payment(preview)}</Badge></div>
-        <dl className="grid grid-cols-2 gap-3"><div><dt className="text-xs text-muted">Order</dt><dd>{preview.reference}</dd></div><div><dt className="text-xs text-muted">Issued</dt><dd>{dateOnly(preview.created_at)}</dd></div></dl>
+        <dl className="grid grid-cols-2 gap-3"><div><dt className="text-xs text-muted">Order</dt><dd>{preview.matter_name || "Order"}</dd></div><div><dt className="text-xs text-muted">Issued</dt><dd>{dateOnly(preview.created_at)}</dd></div></dl>
         <p className="whitespace-pre-wrap break-words">{preview.description}</p>
         <div className="flex justify-between border-t border-line pt-3 text-lg font-semibold"><span>Total</span><span className="tabular-nums">{money(preview.quote.amount, preview.quote.currency)}</span></div>
         <p className="text-xs text-muted">{preview.quote.payment_status === "paid" ? "Paid in full" : preview.quote.payment_plan === "split" ? "50% before work starts; 50% when the transcript is ready." : "Full amount payable."}</p>
@@ -119,8 +119,8 @@ function CreateInvoice({ onClose, onCreated }: { onClose: () => void; onCreated:
       <fieldset disabled={busy} className="space-y-3">
         <label className="block font-medium">Client<select required value={clientId} onChange={event => { setClientId(event.target.value); setOrderId(""); setAmount(""); setDescription(""); }} className={inputClass}><option value="">Select a client</option>{data.clients.map(client => <option key={client.id} value={client.id}>{client.name} · {client.email}</option>)}</select></label>
         <label className="block font-medium">Order<select required value={orderId} disabled={!clientId} onChange={event => {
-          const selected = orders.find(row => row.id === event.target.value); setOrderId(event.target.value); setAmount(selected?.amount ?? ""); setDescription(selected?.matter_name || selected?.reference || ""); setPlan(selected?.payment_plan ?? "split");
-        }} className={inputClass}><option value="">{clientId && !orders.length ? "No orders ready for invoicing" : "Select an order"}</option>{orders.map(row => <option key={row.id} value={row.id}>{row.reference} · {row.matter_name}</option>)}</select></label>
+          const selected = orders.find(row => row.id === event.target.value); setOrderId(event.target.value); setAmount(selected?.amount ?? ""); setDescription(selected?.matter_name || ""); setPlan(selected?.payment_plan ?? "split");
+        }} className={inputClass}><option value="">{clientId && !orders.length ? "No orders ready for invoicing" : "Select an order"}</option>{orders.map(row => <option key={row.id} value={row.id}>{row.matter_name || "Order"}</option>)}</select></label>
         <label className="block font-medium">Description<textarea required minLength={3} maxLength={2000} rows={3} value={description} onChange={event => setDescription(event.target.value)} className={inputClass} /></label>
         <div className="grid grid-cols-2 gap-3"><label className="block font-medium">Total (USD)<input required type="number" min="0.01" max="1000000" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} className={inputClass} /></label>
           <label className="block font-medium">Valid for (days)<input required type="number" min={1} max={90} value={days} onChange={event => setDays(Number(event.target.value))} className={inputClass} /></label></div>

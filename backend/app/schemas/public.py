@@ -40,7 +40,7 @@ class RegisterIn(BaseModel):
     password: str = Field(min_length=8, max_length=200)
     full_name: str = Field(min_length=2, max_length=200)
     username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z][A-Za-z0-9._-]{1,63}$")
-    # Requested role (client or worker). Admin may change it on approval.
+    # "client" or "expert" (a worker). An admin picks the working role on approval.
     role: str = Field(default="client", max_length=40)
     # Issued by POST /public/register/verify once the emailed code is confirmed.
     email_proof: str = Field(min_length=10)

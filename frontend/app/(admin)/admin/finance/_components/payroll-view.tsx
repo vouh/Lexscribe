@@ -47,7 +47,7 @@ export function PayrollView() {
           {rows.map((r) => (
             <tr key={r.id}>
               <td className="font-semibold">{r.worker}</td>
-              <td><Link href={`/admin/orders/${r.order_id}`} className="text-violet">{r.reference}</Link></td>
+              <td><Link href={`/admin/orders/${r.order_id}`} className="text-violet">View order</Link></td>
               <td>{taskType(r.role)}</td>
               <td className="tabular-nums">{money(r.amount, r.currency)}</td>
               <td className="tabular-nums">{money(r.retained, r.currency)}</td>

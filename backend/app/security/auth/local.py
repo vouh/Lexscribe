@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.errors import Conflict, DomainError, Forbidden
 from app.models import User
-from app.models.enums import UserRole, UserStatus
+from app.models.enums import UserStatus
 from app.repositories import users as users_repo
 from app.security.auth.email_proof import require as email_proof_check
 from app.security.auth.passwords import hash_password, verify_password
@@ -120,15 +120,12 @@ def register(
             "Username must start with a letter and use only letters, numbers, . _ -",
             code="INVALID_USERNAME",
         )
-    try:
-        role_enum = UserRole(role)
-    except ValueError as exc:
-        raise DomainError("Invalid role", code="INVALID_ROLE") from exc
-    # Self-serve may request client or worker roles; admins are never self-registered.
+    # People sign up as a client or an expert. Only an admin gives out working or admin roles.
     from app.services.users import SELF_REGISTER_ROLES
 
-    if role_enum not in SELF_REGISTER_ROLES:
-        raise Forbidden("Self-registration cannot create staff admin accounts", code="ROLE_NOT_ALLOWED")
+    role_enum = SELF_REGISTER_ROLES.get(role)
+    if role_enum is None:
+        raise Forbidden("Choose Client or Expert", code="ROLE_NOT_ALLOWED")
     if users_repo.by_email(db, email_n):
         raise Conflict("An account with that email already exists", code="EMAIL_TAKEN")
     if users_repo.by_username(db, username_n):

@@ -13,8 +13,8 @@ export type RegisterInput = {
   full_name: string;
   /** Compulsory greeting handle, e.g. Kibiru → "Good morning Kibiru". */
   username: string;
-  /** Requested role; account stays pending until an admin approves. */
-  role?: "client" | "transcriber" | "proofreader" | "certifier";
+  /** An expert is a worker. The account stays pending until an admin approves it and picks the working role. */
+  role?: "client" | "expert";
   /** From registerVerify: proves the email passed code verification (valid 30 minutes). */
   email_proof: string;
 };

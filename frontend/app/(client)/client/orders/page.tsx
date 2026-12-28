@@ -33,7 +33,7 @@ export default function OrdersPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3 text-sm text-navy">
-        <label className="min-w-52 flex-1"><span className="sr-only">Search</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Matter or reference" className={inputClass} /></label>
+        <label className="min-w-52 flex-1"><span className="sr-only">Search</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search orders" className={inputClass} /></label>
         <label><span className="sr-only">Stage</span><select value={stage} onChange={(e) => setStage(e.target.value)} className={inputClass}><option value="">All stages</option><option value="active">All being worked on</option>{STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
         <Button onClick={() => {
           const next = new URLSearchParams(params.toString());

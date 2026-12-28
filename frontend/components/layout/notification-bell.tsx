@@ -1,29 +1,37 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Bell } from "lucide-react";
 import { NotificationDialog, type NotificationItem } from "@/components/support/notification-dialog";
 import { CountBadge } from "@/components/ui/count-badge";
-import { accountApi, type NotificationFeed } from "@/lib/api/operations";
+import { accountApi, type Audience, type NotificationFeed } from "@/lib/api/operations";
 import { dateTime } from "@/lib/order-labels";
 import { cn } from "@/lib/utils";
 
 const POLL_MS = 15_000;
 
 export function NotificationBell() {
+  // The dashboard being viewed, not the person's role: an admin can also open the worker dashboard.
+  const section = usePathname().split("/")[1];
+  const audience: Audience = section === "admin" || section === "client" ? section : "worker";
+  return <AudienceBell key={audience} audience={audience} />;
+}
+
+function AudienceBell({ audience }: { audience: Audience }) {
   const [selected, setSelected] = useState<NotificationItem | null>(null);
   const [feed, setFeed] = useState<NotificationFeed | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
-  const load = () => accountApi.notifications().then((f) => { setFeed(f); setFailed(false); }, () => setFailed(true));
+  const load = useCallback(() => accountApi.notifications(audience).then((f) => { setFeed(f); setFailed(false); }, () => setFailed(true)), [audience]);
 
   useEffect(() => {
     void load();
     const id = setInterval(() => { if (document.visibilityState === "visible") void load(); }, POLL_MS);
     return () => clearInterval(id);
-  }, []);
+  }, [load]);
 
   useEffect(() => {
     if (!open) return;
@@ -60,7 +68,7 @@ export function NotificationBell() {
           <div className="flex items-center justify-between border-b border-line-neutral px-4 py-3">
             <h2 className="text-sm font-semibold text-navy">Notifications</h2>
             {unread > 0 && (
-              <button type="button" className="text-xs font-semibold text-violet" onClick={() => void accountApi.readAll().then(load, () => setFailed(true))}>
+              <button type="button" className="text-xs font-semibold text-violet" onClick={() => void accountApi.readAll(audience).then(load, () => setFailed(true))}>
                 Mark all as read
               </button>
             )}

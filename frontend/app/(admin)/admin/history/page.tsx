@@ -30,7 +30,7 @@ export default function HistoryPage() {
             const status = statusMeta[r.status as AssignmentStatus];
             return (
               <tr key={r.id}>
-                <td><Link href={`/admin/orders/${r.order_id}`} className="font-semibold text-violet">{r.matter_name || r.order_reference}</Link>{r.matter_name && <span className="block text-xs text-muted">{r.order_reference}</span>}</td>
+                <td><Link href={`/admin/orders/${r.order_id}`} className="font-semibold text-violet">{r.matter_name || "Order"}</Link></td>
                 <td>{r.worker ?? "Not assigned"}</td>
                 <td>{taskType(r.role)}</td>
                 <td><Badge tone={status?.tone ?? "neutral"}>{status?.label ?? r.status ?? "—"}</Badge></td>

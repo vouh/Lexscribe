@@ -33,7 +33,7 @@ export function OrderStageControl({ orderId, stage, payment, onChanged, compact 
         <Button className={compact ? "px-3 py-2" : undefined} disabled={busy || value === stage} onClick={() => void save()}>{busy ? "Updating…" : compact ? "Update" : "Update stage"}</Button>
       </div>
       {value === "finalised" && value !== stage && payment && payment !== "paid" && (
-        <p className="rounded-btn bg-warning-tint px-3 py-2.5 text-warning-ink">{compact ? "Unpaid invoice: finalising unlocks downloads." : "The invoice isn't paid. Finalised lets the client download the transcript anyway."}</p>
+        <p className="rounded-btn bg-warning-tint px-3 py-2.5 text-warning-ink">Payment is required before finalising.</p>
       )}
       <InlineError message={error} />
       <p role="status" className={saved ? "font-semibold text-success-ink" : "sr-only"}>{saved && (compact ? "Updated" : "Stage updated. The client has been told.")}</p>

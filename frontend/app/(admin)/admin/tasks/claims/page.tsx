@@ -28,7 +28,7 @@ export default function TaskClaimsPage() {
     setBusy(`${task.id}:${person.id}`); setFailure(null); setDone(null);
     try {
       await (approve ? adminApi.approveTaskClaim : adminApi.rejectTaskClaim)(task.id, person.id);
-      setDone(approve ? `${task.order.reference} given to ${person.name}.` : `${person.name}'s claim on ${task.order.reference} was rejected.`);
+      setDone(approve ? `${task.order.matter_name || "Task"} given to ${person.name}.` : `${person.name}'s claim on ${task.order.matter_name || "Task"} was rejected.`);
     } catch (cause) { setFailure(errorMessage(cause)); }
     finally { setBusy(null); reload(); notifyClaimsChanged(); }
   }
@@ -45,7 +45,7 @@ export default function TaskClaimsPage() {
           <div className="flex flex-wrap items-start justify-between gap-3 text-navy">
             <div className="min-w-0">
               <h2 className="font-semibold break-words">{task.order.matter_name || caseTypeLabel[task.order.case_type]}</h2>
-              <p className="mt-1 text-xs text-muted"><Link href={`/admin/orders/${task.order.id}`} className="font-semibold text-violet hover:underline">{task.order.reference}</Link> · {taskType(task.role)} · Due {when(task.due_at)}</p>
+              <p className="mt-1 text-xs text-muted"><Link href={`/admin/orders/${task.order.id}`} className="font-semibold text-violet hover:underline">{task.order.matter_name || "Task"}</Link> · {taskType(task.role)} · Due {when(task.due_at)}</p>
             </div>
             <p className="font-semibold">{formatCurrency(task.estimated_pay, task.pay_currency)}</p>
           </div>

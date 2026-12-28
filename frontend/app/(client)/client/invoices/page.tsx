@@ -38,12 +38,12 @@ function Invoices() {
               const { quote } = o;
               if (!quote) return null;
               const next = quote.next_payment;
-              const name = o.matter_name || o.reference;
+              const name = o.matter_name || "Order";
               return (
                 <li key={o.id} className="flex flex-wrap items-center gap-x-5 gap-y-3 py-4 first:pt-0 last:pb-0">
                   <div className="min-w-0 flex-1 basis-52">
                     <p className="font-semibold break-words text-navy">{name}</p>
-                    <p className="text-xs text-muted">{o.reference} · {dateOnly(o.created_at)}</p>
+                    <p className="text-xs text-muted">{dateOnly(o.created_at)}</p>
                     {next && <p className="mt-1 text-xs text-navy-soft">{terms(quote)}</p>}
                   </div>
                   <span className="text-lg font-bold text-navy tabular-nums">{money(quote.amount, quote.currency)}</span>
@@ -77,7 +77,7 @@ function Invoice({ id }: { id: string }) {
         <h1 className="mt-4 font-display text-2xl font-bold text-navy">{data.receipt ? "Payment receipt" : "Invoice"}</h1>
         {data.invoice_number && <p className="mt-1 break-words text-xs text-muted">{data.invoice_number}</p>}
         <dl className="my-5 grid grid-cols-2 gap-4 text-sm text-navy">
-          <div><dt className="text-xs text-muted">Order</dt><dd>{data.reference}</dd></div>
+          <div><dt className="text-xs text-muted">Order</dt><dd>{data.order_name || "Order"}</dd></div>
           <div><dt className="text-xs text-muted">Billed to</dt><dd>{data.client}</dd></div>
           <div><dt className="text-xs text-muted">Payment terms</dt><dd>{quote.payment_plan === "split" ? "50% before we start, 50% when the transcript is ready" : "Full payment"}</dd></div>
           <div><dt className="text-xs text-muted">Status</dt><dd>{PAYMENT_LABEL[quote.payment_status] ?? words(quote.payment_status)}</dd></div>

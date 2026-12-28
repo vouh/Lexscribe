@@ -334,7 +334,7 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
             </div>
             <label className="flex items-start gap-2 text-sm text-navy"><input type="checkbox" required checked={accepted} disabled={busy || !!created} onChange={(event) => setAccepted(event.target.checked)} className="mt-1" />I accept the confidentiality and data-handling terms</label>
           </>}
-          {created && !busy && <p className="text-sm text-navy">Order {created.reference} is saved. Retry to finish any remaining uploads, or <Link href={`/client/orders/${created.id}`} className="font-semibold text-violet">open order details</Link>.</p>}
+          {created && !busy && <p className="text-sm text-navy">Your order is saved. Retry to finish any remaining uploads, or <Link href={`/client/orders/${created.id}`} className="font-semibold text-violet">open order details</Link>.</p>}
           {busy && <p role="status" className="text-xs text-muted">{created ? "Uploading and checking files. Keep this window open." : "Saving order..."}</p>}
           <InlineError message={failure} />
           <div className="flex justify-between border-t border-line-neutral pt-5">

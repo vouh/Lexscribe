@@ -24,7 +24,7 @@ export function QaTaskReview({ taskId }: { taskId: string }) {
   return <div className="space-y-4">
     <Link href="/admin/qa" className="text-sm font-semibold text-violet">Back to QA Analysis</Link>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-lg font-semibold text-navy">{task.name}</h2><p className="text-xs text-muted">{task.reference} · {task.worker || "Unassigned"}</p></div>
+      <div><h2 className="text-lg font-semibold text-navy">{task.name}</h2><p className="text-xs text-muted">{task.worker || "Unassigned"}</p></div>
       <Link href={`/admin/orders/${task.order_id}`} className="text-sm font-semibold text-violet">Order details</Link>
     </div>
     {task.document_work ? <DocumentReview taskId={taskId} /> : <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">

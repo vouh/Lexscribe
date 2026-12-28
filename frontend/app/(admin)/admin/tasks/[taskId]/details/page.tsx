@@ -14,7 +14,8 @@ import { caseTypeLabel, taskType, transcriptTypeLabel } from "@/lib/worker-label
 import { dateTime } from "@/lib/order-labels";
 import { formatCurrency } from "@/lib/utils";
 import { formatMs } from "@/features/editor/time";
-import { TaskActionsDialog, TaskStatus } from "../../_components/task-dialogs";
+import { TaskActionsDialog } from "../../_components/task-dialogs";
+import { TaskStatusSelect } from "../../_components/task-status-select";
 
 export default function TaskDetailsPage() {
   const { taskId } = useParams<{ taskId: string }>();
@@ -24,7 +25,7 @@ export default function TaskDetailsPage() {
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const { task, media, segments } = data;
-  const title = task.order.matter_name || task.order.reference;
+  const title = task.order.matter_name || caseTypeLabel[task.order.case_type];
   const latest = task.deliveries?.[0];
   const facts = [
     ["Owner", task.client_name || "—"],
@@ -45,10 +46,9 @@ export default function TaskDetailsPage() {
     <Card className="space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs text-muted">{task.order.reference}</p>
           <h1 className="mt-1 break-words font-display text-xl font-semibold text-navy">{title}</h1>
         </div>
-        <div className="flex items-center gap-3"><TaskStatus task={task} />
+        <div className="flex items-center gap-3"><TaskStatusSelect taskId={task.id} status={data.status} onChanged={reload} />
           <Button className="px-4 py-2" onClick={() => setActionsOpen(true)}>Actions</Button>
         </div>
       </div>

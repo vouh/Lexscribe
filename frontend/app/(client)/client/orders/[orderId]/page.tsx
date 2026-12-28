@@ -42,7 +42,6 @@ export default function OrderPage() {
   const due = quote && next ? money(next.amount, quote.currency) : "";
   const later = quote && next?.later ? ` The other ${money(next.later, quote.currency)} is due when your transcript is ready.` : "";
   const details: [string, string][] = [
-    ["Reference", order.reference],
     ["Ordered", dateOnly(order.created_at)],
     ["Format", FORMAT_LABEL[order.transcript_type] ?? words(order.transcript_type)],
     ["Turnaround", words(order.delivery_tier)],
@@ -56,7 +55,7 @@ export default function OrderPage() {
       <Card className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 space-y-2">
-            <h2 className="font-display text-xl font-semibold break-words text-navy">{order.matter_name || order.reference}</h2>
+            <h2 className="font-display text-xl font-semibold break-words text-navy">{order.matter_name || "Order"}</h2>
             <Badge tone={status.tone}>{status.label}</Badge>
           </div>
           <TrackButton order={order} className="px-5 py-3 text-sm" />
@@ -94,7 +93,7 @@ function Deliveries({ order, busy, act }: { order: Order; busy: boolean; act: Ac
     <Card>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <CardTitle>Your transcript</CardTitle>
-        <TranscriptActions orderId={order.id} reference={order.reference} title={order.matter_name || order.reference} latest={order.deliveries![0]} />
+        <TranscriptActions orderId={order.id} reference={order.reference} title={order.matter_name || "Order"} latest={order.deliveries![0]} />
       </div>
       <ul className="divide-y divide-line-neutral text-sm text-navy">
         {order.deliveries!.map((d, i) => (

@@ -75,7 +75,7 @@ export function ClientOverview() {
           <ul className="divide-y divide-line-neutral">
             {actions.map(({ order, action }) => (
               <li key={order.id}><Link href={`/client/orders/${order.id}`} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm hover:underline">
-                <span className="text-navy"><strong>{action}</strong><span className="block text-xs text-muted">{order.matter_name} · {order.reference}</span></span>
+                <span className="text-navy"><strong>{action}</strong><span className="block text-xs text-muted">{order.matter_name}</span></span>
                 {order.quote && <span className="text-navy tabular-nums">{money(order.quote.amount, order.quote.currency)}</span>}
               </Link></li>
             ))}
@@ -101,12 +101,12 @@ export function OrderList({ orders }: { orders: Order[] }) {
         return (
           <li key={order.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
             <div className="flex items-start justify-between gap-3">
-              <span className="min-w-0 text-sm text-navy"><span className="block font-semibold break-words">{order.matter_name || order.reference}</span><span className="text-xs text-muted">{order.reference} · {dateOnly(order.created_at)}</span></span>
+              <span className="min-w-0 text-sm text-navy"><span className="block font-semibold break-words">{order.matter_name || "Order"}</span><span className="text-xs text-muted">{dateOnly(order.created_at)}</span></span>
               <Badge tone={status.tone}>{status.label}</Badge>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <TrackButton order={order} className="py-2.5" />
-              <Link href={`/client/orders/${order.id}`} aria-label={`Details for ${order.matter_name || order.reference}`}
+              <Link href={`/client/orders/${order.id}`} aria-label={`Details for ${order.matter_name || "Order"}`}
                 className="inline-flex items-center justify-center rounded-btn border border-line px-3 py-2.5 text-xs font-semibold text-navy hover:bg-cream">Details</Link>
             </div>
           </li>
@@ -124,8 +124,8 @@ export function OrderList({ orders }: { orders: Order[] }) {
         return (
           <tr key={order.id}>
             <td className="max-w-sm">
-              <span className="block break-words font-semibold">{order.matter_name || order.reference}</span>
-              <span className="text-xs text-muted">{order.reference}</span>
+              <span className="block break-words font-semibold">{order.matter_name || "Order"}</span>
+              
             </td>
             <td className="whitespace-nowrap text-xs text-muted">{dateOnly(order.created_at)}</td>
             <td><Badge tone={status.tone}>{status.label}</Badge></td>
@@ -133,7 +133,7 @@ export function OrderList({ orders }: { orders: Order[] }) {
             <td>
               <span className="flex justify-end gap-2">
               <TrackButton order={order} />
-              <Link href={`/client/orders/${order.id}`} aria-label={`Details for ${order.matter_name || order.reference}`}
+              <Link href={`/client/orders/${order.id}`} aria-label={`Details for ${order.matter_name || "Order"}`}
                 className="inline-flex rounded-btn border border-line px-3 py-1.5 text-xs font-semibold text-navy hover:bg-cream">Details</Link>
               </span>
             </td>

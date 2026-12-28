@@ -33,7 +33,7 @@ export function DocumentWork({ taskId, initial }: { taskId: string; initial: Bri
   return (
     <div className="space-y-5 text-navy">
       <Link href="/worker/tasks" className="inline-flex items-center gap-2 text-sm font-semibold text-violet hover:underline"><ArrowLeft className="size-4" aria-hidden />Back to tasks</Link>
-      <header><h1 className="font-display text-2xl font-bold break-words">{brief.matter_name}</h1><p className="mt-1 text-sm text-muted">{brief.reference}</p></header>
+      <header><h1 className="font-display text-2xl font-bold break-words">{brief.matter_name}</h1></header>
       {brief.status === "submitted_qa" && <p role="status" className="flex items-center gap-2 rounded-btn bg-success-tint px-4 py-3 text-sm text-success-ink"><Check className="size-4" aria-hidden />Submitted. An admin is checking it.</p>}
       {brief.status === "completed" && <p role="status" className="flex items-center gap-2 rounded-btn bg-success-tint px-4 py-3 text-sm text-success-ink"><Check className="size-4" aria-hidden />Approved.</p>}
       <WorkNotes brief={brief} />

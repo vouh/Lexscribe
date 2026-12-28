@@ -26,19 +26,19 @@ from app.security.auth.invite import deliver_account_invite, generate_placeholde
 from app.security.auth.passwords import hash_password
 
 # Who may assign which roles. Admins can create other admins and any operational role.
-# Only an existing super admin can grant super_admin.
+# Only an existing super admin can grant super_admin. Certifier is retired: old accounts keep it, nobody new gets it.
 ROLE_CAN_ASSIGN: dict[UserRole, frozenset[UserRole]] = {
     UserRole.SUPER_ADMIN: frozenset(
-        {UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CERTIFIER, UserRole.CLIENT}
+        {UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CLIENT}
     ),
     UserRole.ADMIN: frozenset(
-        {UserRole.ADMIN, UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CERTIFIER, UserRole.CLIENT}
+        {UserRole.ADMIN, UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CLIENT}
     ),
 }
 
-SELF_REGISTER_ROLES = frozenset(
-    {UserRole.CLIENT, UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CERTIFIER}
-)
+# The two choices on the public sign-up form. An expert is a worker: they wait as a transcriber until an admin
+# approves them and picks the working role.
+SELF_REGISTER_ROLES = {"client": UserRole.CLIENT, "expert": UserRole.TRANSCRIBER}
 
 
 def assignable_roles_for(actor: User) -> frozenset[UserRole]:
@@ -247,8 +247,6 @@ def approve_user(db: Session, actor: User, user_id: uuid.UUID, body: ApproveUser
     if user.status != UserStatus.PENDING:
         raise DomainError("Only pending accounts can be approved", code="NOT_PENDING")
     role = _role(body.role) if body.role else user.role
-    if role not in SELF_REGISTER_ROLES | {UserRole.ADMIN, UserRole.SUPER_ADMIN}:
-        raise DomainError("Invalid approval role", code="INVALID_ROLE")
     _assert_can_assign(actor, role)
 
     user.role = role

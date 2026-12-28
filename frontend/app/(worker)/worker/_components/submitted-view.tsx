@@ -55,7 +55,6 @@ export function SubmittedView() {
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted">
                         {isProofread ? "Proofreading" : "Submitted"}
                       </p>
-                      <p className="mt-1 font-mono text-xs text-muted">{assignment.order.reference}</p>
                       <h2 className="mt-1 font-display text-xl font-semibold text-navy">
                         {assignment.order.matter_name || caseTypeLabel[assignment.order.case_type]}
                       </h2>

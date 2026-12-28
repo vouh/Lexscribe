@@ -19,7 +19,7 @@ export function MarginsView() {
         <DataTable headers={["Order", "Status", "Payment", "Client price", "Worker pay", "Margin"]} minWidth={860}>
           {data.map((row) => (
             <tr key={row.order_id}>
-              <td><Link href={`/admin/orders/${row.order_id}`} className="font-semibold text-violet">{row.reference}</Link></td>
+              <td><Link href={`/admin/orders/${row.order_id}`} className="font-semibold text-violet">View order</Link></td>
               <td>{ORDER_STATUS[row.status]?.staff ?? words(row.status)}</td>
               <td>{row.payment_status ? PAYMENT_LABEL[row.payment_status] ?? words(row.payment_status) : "—"}</td>
               <td className="tabular-nums">{row.price ? money(row.price, row.currency ?? "USD") : "Not quoted"}</td>

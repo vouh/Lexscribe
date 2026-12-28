@@ -55,7 +55,7 @@ export function DeliveriesView() {
             {data.map((delivery) => (
               <li key={delivery.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                 <div className="min-w-0 flex-1">
-                  <p className="break-words text-sm font-semibold text-navy">{delivery.matter_name || delivery.reference}</p>
+                  <p className="break-words text-sm font-semibold text-navy">{delivery.matter_name || "Transcript"}</p>
                   <p className="mt-1 text-xs text-muted">
                     {delivery.delivered_at ? new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(new Date(delivery.delivered_at)) : "Date unavailable"}
                   </p>
@@ -63,12 +63,12 @@ export function DeliveriesView() {
                 </div>
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={() => setSelected(delivery)}
-                    aria-label={`View ${delivery.matter_name || delivery.reference}`}
+                    aria-label={`View ${delivery.matter_name || "Transcript"}`}
                     className={`${actionClass} border border-line text-navy hover:bg-cream`}>
                     <Eye className="size-3.5" aria-hidden />View
                   </button>
                   <button type="button" disabled={downloading !== null} onClick={() => void download(delivery)}
-                    aria-label={`Download ${delivery.matter_name || delivery.reference} as ${delivery.formats[0] === "docx" ? "Word" : "PDF"}`}
+                    aria-label={`Download ${delivery.matter_name || "Transcript"} as ${delivery.formats[0] === "docx" ? "Word" : "PDF"}`}
                     className={`${actionClass} bg-amber text-on-accent hover:bg-amber-hover`}>
                     <Download className="size-3.5" aria-hidden />{downloading === delivery.id ? "Downloading..." : "Download"}
                   </button>
@@ -78,7 +78,7 @@ export function DeliveriesView() {
           </ul>
         )}
       </Card>
-      {selected && <DocumentViewer orderId={selected.id} reference={selected.reference} title={selected.matter_name || selected.reference}
+      {selected && <DocumentViewer orderId={selected.id} reference={selected.reference} title={selected.matter_name || "Transcript"}
         delivery={{ id: selected.version_id, version: selected.version, formats: selected.formats }} onClose={() => setSelected(null)} />}
     </div>
   );

@@ -33,20 +33,22 @@ export function PushToClient({ orderId, reference, title, latest, payment, onCha
     finally { setEmailing(false); }
   }
   return (
-    <div className="space-y-3 text-sm text-navy">
-      <p role="status" className="flex items-center gap-2">
+    <div className={compact ? "flex w-full flex-wrap items-center gap-x-8 gap-y-3 text-sm text-navy" : "space-y-3 text-sm text-navy"}>
+      <p role="status" className={compact ? "flex min-w-52 flex-1 items-center gap-2" : "flex items-center gap-2"}>
         {latest.pushed_at ? <><Check className="size-4 text-success-ink" aria-hidden />{compact ? `Sent · ${dateTime(latest.pushed_at)}` : `Pushed to the client on ${dateTime(latest.pushed_at)}.`}</> : compact ? `Version ${latest.version} · Ready` : `Version ${latest.version} is ready. The client can't see it yet.`}
       </p>
-      {!latest.pushed_at && owes && <p className={compact ? "text-xs text-muted" : "text-muted"}>{compact ? "Payment required to open" : "The invoice isn't paid, so the client will be asked to pay before opening it."}</p>}
-      <DeliveryFiles orderId={orderId} deliveryId={latest.id} files={latest.attachments} edit={{ locked: !!latest.pushed_at, onChanged }} />
+      {!latest.pushed_at && owes && <p className={compact ? "order-2 w-full text-xs text-muted" : "text-muted"}>{compact ? "Payment required to open" : "The invoice isn't paid, so the client will be asked to pay before opening it."}</p>}
+      {latest.attachments.length > 0 && <div className={compact ? "order-2 w-full" : undefined}>
+        <DeliveryFiles orderId={orderId} deliveryId={latest.id} files={latest.attachments} edit={{ locked: !!latest.pushed_at, onChanged }} />
+      </div>}
       {!latest.pushed_at && !compact && <p className="text-muted">{owes ? "Once it is paid, the finished files are also emailed to the client." : "Pushing also emails the finished files to the client."}</p>}
-      {latest.emailed_at && <p className="text-xs text-muted">Emailed · {dateTime(latest.emailed_at)}</p>}
-      <div className="flex flex-wrap gap-3">
+      {latest.emailed_at && <p className={compact ? "min-w-52 flex-1 text-xs text-muted" : "text-xs text-muted"}>Emailed · {dateTime(latest.emailed_at)}</p>}
+      <div className={compact ? "flex flex-wrap gap-3 max-sm:w-full max-sm:*:flex-1 sm:ml-auto" : "flex flex-wrap gap-3"}>
         <Button variant="secondary" className={compact ? "px-3 py-2" : undefined} onClick={() => setViewing(true)}><Eye className="size-4" aria-hidden />{compact ? "View" : "Open document"}</Button>
         {!latest.pushed_at && <Button className={compact ? "px-3 py-2" : undefined} disabled={busy} onClick={() => void push()}><Send className="size-4" aria-hidden />{busy ? "Pushing…" : "Push to client"}</Button>}
         {latest.pushed_at && !owes && <Button variant="secondary" className={compact ? "px-3 py-2" : undefined} disabled={emailing} onClick={() => void email()}><Mail className="size-4" aria-hidden />{emailing ? "Sending…" : latest.emailed_at ? "Email again" : "Email to client"}</Button>}
       </div>
-      {emailed && <p role="status" className="text-xs text-success-ink">The email is on its way.</p>}
+      {emailed && <p role="status" className={compact ? "order-2 w-full text-xs text-success-ink" : "text-xs text-success-ink"}>The email is on its way.</p>}
       <InlineError message={error} />
       {viewing && <DocumentViewer orderId={orderId} reference={reference} title={title} delivery={latest} onClose={() => setViewing(false)} />}
     </div>

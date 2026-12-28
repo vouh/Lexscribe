@@ -42,9 +42,8 @@ export function AdminProofreadingReview({ taskId }: { taskId: string }) {
         <ArrowLeft className="size-4" /> Back to tasks
       </Link>
       <header>
-        <p className="font-mono text-xs text-muted">{data.assignment.order.reference}</p>
         <h1 className="mt-1 font-display text-2xl font-semibold text-navy">
-          Final review · {data.assignment.order.matter_name || data.assignment.order.reference}
+          Final review · {data.assignment.order.matter_name || "Task"}
         </h1>
         <p className="mt-1 text-sm text-muted">Review the proofread transcript and audio before approving it. You push it to the client from the task afterwards.</p>
       </header>
@@ -54,7 +53,7 @@ export function AdminProofreadingReview({ taskId }: { taskId: string }) {
       <MediaPlayer
         media={data.media}
         onTime={() => undefined}
-        title={data.assignment.order.matter_name || data.assignment.order.reference}
+        title={data.assignment.order.matter_name || "Task"}
       />
 
       <Card>

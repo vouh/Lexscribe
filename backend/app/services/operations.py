@@ -8,7 +8,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, or_, select, true
 
-from app.models import Assignment, AuditLog, ContactMessage, Order, PayrollRecord, User
+from app.models import Assignment, AuditLog, ContactMessage, Order, PayrollRecord, TaskClaim, User
 from app.models.enums import AssignmentRole, AssignmentStatus, OrderStatus, PayrollStatus, UserStatus
 from app.models.production import DeliveryVersion, PaymentEvent, Quote, RevisionRequest
 from app.services import intake
@@ -253,6 +253,7 @@ def order_detail(db, order: Order) -> dict:
             }
             for t in tasks
         ],
+        "taskers": _order_taskers(db, tasks),
         "quotes": [
             intake.quote_out(q)
             for q in db.scalars(select(Quote).where(Quote.order_id == order.id).order_by(Quote.created_at.desc()))
@@ -275,6 +276,45 @@ def order_detail(db, order: Order) -> dict:
         "margin": margin(_current_quote(db, order), tasks),
         "history": _history(db, order),
     }
+
+
+def _order_taskers(db, tasks):
+    """Current assignees and previous workers recorded as having started work."""
+    result = []
+    for task in tasks:
+        if task.worker is not None:
+            result.append({"task_id": str(task.id), "worker_id": str(task.worker_id), "worker": task.worker.full_name,
+                           "role": task.role.value, "status": task.status.value, "current": True,
+                           "pay": str(task.estimated_pay), "currency": task.pay_currency, "due_at": task.due_at})
+    if tasks:
+        rows = db.execute(select(TaskClaim, User, Assignment).join(User, User.id == TaskClaim.worker_id)
+                          .join(Assignment, Assignment.id == TaskClaim.assignment_id)
+                          .where(TaskClaim.assignment_id.in_([t.id for t in tasks]), TaskClaim.status == "withdrawn")
+                          .order_by(TaskClaim.claimed_at)).all()
+        for claim, worker, task in rows:
+            if worker.id == task.worker_id:
+                continue
+            result.append({"task_id": str(task.id), "worker_id": str(worker.id), "worker": worker.full_name,
+                           "role": task.role.value, "status": "reassigned", "current": False,
+                           "pay": None, "currency": task.pay_currency, "due_at": task.due_at})
+        # Older/reworked assignments may have acceptance records without a
+        # withdrawn claim. Include their actual participants once each.
+        by_id = {str(t.id): t for t in tasks}
+        seen = {(row["task_id"], row["worker_id"]) for row in result}
+        accepted = db.execute(select(AuditLog, User).join(User, User.id == AuditLog.actor_id)
+                              .where(AuditLog.entity_type == "assignment", AuditLog.entity_id.in_(list(by_id)),
+                                     AuditLog.action == "assignment.accepted")
+                              .order_by(AuditLog.created_at)).all()
+        for entry, worker in accepted:
+            task = by_id[entry.entity_id]
+            key = (str(task.id), str(worker.id))
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append({"task_id": str(task.id), "worker_id": str(worker.id), "worker": worker.full_name,
+                           "role": task.role.value, "status": "reassigned", "current": False,
+                           "pay": None, "currency": task.pay_currency, "due_at": task.due_at})
+    return result
 
 
 def _history(db, order) -> list[dict]:

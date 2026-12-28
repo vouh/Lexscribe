@@ -16,7 +16,7 @@ type RegisterFields = {
   password: string;
   full_name: string;
   username: string;
-  role: "client" | "transcriber" | "proofreader" | "certifier";
+  role: "client" | "expert";
   email_proof: string;
 };
 
@@ -753,7 +753,7 @@ export function SplitLoginCard({
                     htmlFor="reg-role"
                     className="block text-[10px] font-semibold uppercase tracking-[0.16em] text-muted"
                   >
-                    Requested role
+                    Account type
                   </label>
                   <select
                     id="reg-role"
@@ -764,13 +764,10 @@ export function SplitLoginCard({
                     className="mt-2 w-full border-b border-line bg-transparent pb-2 text-sm text-navy focus:border-navy focus:outline-none"
                   >
                     <option value="client">Client</option>
-                    <option value="transcriber">Transcriber</option>
-                    <option value="proofreader">Proofreader</option>
-                    <option value="certifier">Certifier</option>
+                    <option value="expert">Expert</option>
                   </select>
                   <p className="mt-1.5 text-[11px] text-muted">
-                    An admin confirms or changes this when approving your
-                    account.
+                    Clients order transcripts. Experts work on them.
                   </p>
                 </div>
               </>

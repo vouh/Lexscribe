@@ -60,7 +60,7 @@ function List({ title, empty, shown, total, children }: { title: string; empty: 
 }
 
 function Lists({ data }: { data: FinanceSummary }) {
-  const order = (row: { order_id: string; reference: string }) => <Link href={`/admin/orders/${row.order_id}`} className="font-semibold text-violet">{row.reference}</Link>;
+  const order = (row: { order_id: string; reference: string }) => <Link href={`/admin/orders/${row.order_id}`} className="font-semibold text-violet">View order</Link>;
   const { awaiting, payments, payouts } = data;
   return (
     <>

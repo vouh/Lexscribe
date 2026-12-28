@@ -30,7 +30,7 @@ export function QaTaskList() {
     <Card>{!tasks.length ? <EmptyState icon={ClipboardCheck} title="No tasks to review" description="" /> :
       <DataTable headers={["Task", "Worker", "Submitted", "Quality", "Format check", "Status", ""]} minWidth={900}>
         {tasks.map((task) => <tr key={task.id}>
-          <td><span className="block font-semibold">{task.name}</span><span className="text-xs text-muted">{task.reference} · {taskType(task.role)}</span></td>
+          <td><span className="block font-semibold">{task.name}</span><span className="text-xs text-muted">{taskType(task.role)}</span></td>
           <td>{task.worker || "Unassigned"}</td>
           <td className="text-xs text-muted">{task.submitted_at ? dateTime(task.submitted_at) : "—"}</td>
           <td><span className="font-semibold">{task.document_work ? "Document" : task.quality?.score != null ? `${task.quality.score.toFixed(1)} / 100` : "Not scored"}</span>

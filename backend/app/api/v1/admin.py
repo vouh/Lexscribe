@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
@@ -142,6 +143,10 @@ class TaskEditIn(BaseModel):
     order: OrderDetailsPatch | None = None
 
 
+class TaskStatusIn(BaseModel):
+    status: Literal["open", "assigned", "in_progress", "submitted_qa", "returned", "completed"]
+
+
 class GlossaryTermIn(BaseModel):
     term: str = Field(min_length=1, max_length=200)
     expansion: str | None = Field(default=None, max_length=2000)
@@ -151,11 +156,14 @@ class GlossaryTermIn(BaseModel):
 def _task_out(task, db=None) -> dict:
     client = None
     if db is not None:
-        from app.models import User
-        from app.services import intake, stages
+        from sqlalchemy import select
+
+        from app.models import Assignment, User
+        from app.services import intake, operations, stages
         quote = stages.quote_for(db, task.order)
         client = db.get(User, task.order.client_id)
         internal = intake.company_owned(db, task.order)
+        net = operations.margin(quote, list(db.scalars(select(Assignment).where(Assignment.order_id == task.order_id)))) if intake.reviewed_quote(quote) and not internal else None
     return {
         **({"client_id": None if internal else str(task.order.client_id),
             "client_name": "LexScribe" if internal else client.full_name if client else None,
@@ -163,6 +171,7 @@ def _task_out(task, db=None) -> dict:
             "stage": stages.current(db, task.order, quote), "payment_status": quote.payment_status if quote else None,
             # What the client pays. Workers only ever see their own pay.
             "client_price": {"amount": str(quote.amount), "currency": quote.currency} if intake.reviewed_quote(quote) else None,
+            "margin": {"amount": net["margin"], "currency": net["currency"], "percent": net["margin_pct"]} if net and net["margin"] is not None else None,
             "delete_blocker": tasks.delete_blocker(db, task),
             "deliveries": intake.deliveries_out(db, task.order)} if db is not None else {}),
         "id": str(task.id),
@@ -244,6 +253,13 @@ def set_task_published(task_id: uuid.UUID, body: TaskPublishedIn, admin: Current
     return _task_out(tasks.set_published(db, admin, task_id, body.published), db)
 
 
+@router.put("/tasks/{task_id}/status")
+def set_task_status(task_id: uuid.UUID, body: TaskStatusIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    from app.services import task_status
+
+    return _task_out(task_status.change(db, admin, task_id, body.status), db)
+
+
 @router.get("/tasks/{task_id}/people")
 def task_people(task_id: uuid.UUID, _: CurrentAdmin, db: DbSession) -> dict:
     return tasks.people_for_task(db, task_id)
@@ -282,7 +298,7 @@ def task_details(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
     from app import audit
     from app.core.errors import NotFound
     from app.repositories import transcripts as transcript_rows
-    from app.services import transcripts
+    from app.services import task_status, transcripts
 
     task = assignments_repo.get_task(db, task_id)
     if task is None:
@@ -291,6 +307,7 @@ def task_details(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
                 for s in transcript_rows.speakers_for_order(db, task.order_id)}
     result = {
         "task": _task_out(task, db),
+        "status": task_status.choices(db, task),
         "media": transcripts.media_for(db, task).model_dump(mode="json"),
         "segments": [{"id": str(s.id), "start_ms": s.start_ms, "speaker": speakers.get(s.speaker_id), "text": s.text}
                      for s in transcript_rows.segments_for_order(db, task.order_id)],

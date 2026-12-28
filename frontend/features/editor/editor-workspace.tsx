@@ -334,7 +334,6 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
     return (
       <main className="w-full space-y-5">
         <header className="space-y-2">
-          <p className="text-sm font-medium text-muted">{order.reference}</p>
           <h1 className="font-display text-2xl font-semibold text-navy">Submitted to QA</h1>
           <p className="text-sm text-navy-soft">Your transcript has been submitted for review.</p>
         </header>

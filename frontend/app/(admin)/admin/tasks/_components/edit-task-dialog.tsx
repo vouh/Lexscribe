@@ -50,14 +50,14 @@ export function EditTaskDialog({ task, onClose, onSaved }: { task: AdminTask; on
   }
 
   return (
-    <Modal title="Edit task" subtitle={order.reference} onClose={() => { if (!busy) onClose(); }}>
-      <form onSubmit={save} className="space-y-6">
-        <div className="grid gap-4 sm:grid-cols-2">
+    <Modal title="Edit task" wide onClose={() => { if (!busy) onClose(); }}>
+      <form onSubmit={save} className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <label className={`${label} sm:col-span-2`}>Task name<input maxLength={300} value={form.matter_name} onChange={(e) => set({ matter_name: e.target.value })} className={field} /></label>
           <label className={label}>Worker pay<input required type="number" min="0" max="9999999999.99" step="0.01" disabled={paid} value={form.pay} onChange={(e) => set({ pay: e.target.value })} className={field} />
             <span className="mt-1 block text-xs text-muted">{paid ? "Already recorded, so it can't change." : "The worker sees this amount only."}</span></label>
           <label className={label}>Currency<input required pattern="[A-Za-z]{3}" maxLength={3} disabled={paid} value={form.currency} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} className={field} /></label>
-          <div className="rounded-btn bg-cream/50 px-4 py-3 text-sm sm:col-span-2">
+          <div className="rounded-btn bg-cream/50 px-4 py-3 text-sm sm:col-span-2 xl:col-span-4">
             <p className="font-semibold">Client price: {task.client_price ? `${money(task.client_price.amount, task.client_price.currency)} · ${PAYMENT_LABEL[task.payment_status ?? ""] ?? words(task.payment_status ?? "")}` : task.company_owned ? "None. This is LexScribe's own work" : "No invoice yet"}</p>
             {!task.company_owned && <p className="mt-1 text-xs text-muted">Workers never see this. It is set on the invoice, in <Link href="/admin/finance?tab=invoices" className="font-semibold text-violet hover:underline">Finance → Invoices</Link>.</p>}
           </div>

@@ -103,6 +103,8 @@ export type AdminTask = {
   payment_status?: string | null;
   /** What the client pays for the whole order. Never sent to workers. */
   client_price?: { amount: string; currency: string } | null;
+  /** Order price less all agreed worker pay, when currencies match. */
+  margin?: { amount: string; currency: string; percent: number | null } | null;
   /** Why the task can't be deleted, if it can't. */
   delete_blocker?: string | null;
   /** Finished transcripts, newest first. */
@@ -115,8 +117,16 @@ export type TaskPerson = {
   id: string; name: string; email: string; role?: string; quality: number | null; scored_jobs: number; active_tasks: number; claimed_at?: string;
 };
 
+export type TaskStatusChoice = "open" | "assigned" | "in_progress" | "submitted_qa" | "returned" | "completed";
+/** `blocked`: why the task can't move to that status now. */
+export type TaskStatusChoices = {
+  current: TaskStatusChoice | "unpublished" | "declined";
+  options: { value: TaskStatusChoice; label: string; blocked: string | null }[];
+};
+
 export type AdminTaskDetails = {
   task: AdminTask;
+  status: TaskStatusChoices;
   media: Media;
   segments: { id: string; start_ms: number; speaker: string | null; text: string }[];
 };
@@ -125,7 +135,7 @@ export type TaskClaimant = TaskPerson & { claimed_at: string; blockers: string[]
 export type ClaimedTask = AdminTask & { claims: TaskClaimant[] };
 export type TaskPeople = { claims: TaskClaimant[]; workers: (TaskPerson & { blockers: string[] })[] };
 
-export type AssignableRole = "super_admin" | "admin" | "transcriber" | "proofreader" | "certifier" | "client";
+export type AssignableRole = "super_admin" | "admin" | "transcriber" | "proofreader" | "client";
 
 export const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super Admin",
@@ -208,6 +218,7 @@ export const adminApi = {
     api<AdminTask>(`/admin/tasks/${id}/published`, { method: "PUT", ...json({ published }) }),
   taskPeople: (id: string) => api<TaskPeople>(`/admin/tasks/${id}/people`),
   assignTask: (id: string, workerId: string) => api<AdminTask>(`/admin/tasks/${id}/assign`, { method: "POST", ...json({ worker_id: workerId }) }),
+  setTaskStatus: (id: string, status: TaskStatusChoice) => api<AdminTask>(`/admin/tasks/${id}/status`, { method: "PUT", ...json({ status }) }),
   openTask: (id: string) => api<AdminTask>(`/admin/tasks/${id}/open`, { method: "POST" }),
   taskClaims: () => api<ClaimedTask[]>("/admin/tasks/claims"),
   claimCount: () => api<{ count: number }>("/admin/tasks/claims/count"),

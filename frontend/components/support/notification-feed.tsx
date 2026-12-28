@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Bell, Trash2 } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-modal-provider";
 import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
-import { accountApi } from "@/lib/api/operations";
+import { accountApi, type Audience } from "@/lib/api/operations";
 import { useResource } from "@/lib/api/use-resource";
 import { Button, Card } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
@@ -12,14 +12,14 @@ import { dateTime } from "@/lib/order-labels";
 import { errorMessage } from "@/lib/api/worker";
 import { NotificationDialog, type NotificationItem } from "./notification-dialog";
 
-export function NotificationFeedPage() {
+export function NotificationFeedPage({ audience }: { audience: Audience }) {
   const confirm = useConfirm();
   const [checked, setChecked] = useState<string[]>([]);
   const [selected, setSelected] = useState<NotificationItem | null>(null);
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const { data, error, loading, reload } = useResource(() => accountApi.notifications(50, page * 50), [page]);
+  const { data, error, loading, reload } = useResource(() => accountApi.notifications(audience, 50, page * 50), [audience, page]);
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   async function act(work: () => Promise<unknown>) {
@@ -39,7 +39,7 @@ export function NotificationFeedPage() {
     {selected && <NotificationDialog item={selected} onClose={() => setSelected(null)} />}
     <div className="flex items-center justify-between gap-3">
       <span className="text-sm text-muted">{data.unread} unread</span>
-      <Button variant="secondary" disabled={busy || !data.unread} onClick={() => void act(accountApi.readAll)}>Mark all read</Button>
+      <Button variant="secondary" disabled={busy || !data.unread} onClick={() => void act(() => accountApi.readAll(audience))}>Mark all read</Button>
     </div>
     <InlineError message={failure} />
     <DeleteSelection ids={data.items.map(item => item.id)} selected={checked} onChange={setChecked} onDelete={ids => void remove(ids)} busy={busy} />

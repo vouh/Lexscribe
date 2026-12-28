@@ -21,7 +21,7 @@ function StageBadge({ stage }: { stage: string }) {
 
 function OpenOrder({ order }: { order: Order }) {
   return (
-    <Link href={`/admin/orders/${order.id}`} aria-label={`Open ${order.matter_name || order.reference}`}
+    <Link href={`/admin/orders/${order.id}`} aria-label={`Open ${order.matter_name || "Order"}`}
       className="inline-flex rounded-btn border border-line px-4 py-2 text-xs font-semibold text-navy hover:bg-cream">Open</Link>
   );
 }
@@ -43,7 +43,7 @@ export default function AdminOrdersPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
         <label className="min-w-56 flex-1 text-sm text-navy">Search
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Reference, matter, client or firm" className={inputClass} />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Order name, client or firm" className={inputClass} />
         </label>
         <label className="text-sm text-navy">Stage
           <select value={stage} onChange={(e) => setStage(e.target.value)} className={inputClass}>
@@ -64,7 +64,7 @@ export default function AdminOrdersPage() {
             {orders.map((o) => (
               <li key={o.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
                 <div className="flex items-start justify-between gap-3">
-                  <span className="min-w-0 text-sm text-navy"><span className="block font-semibold break-words">{o.matter_name}</span><span className="text-xs text-muted">{o.reference} · {dateOnly(o.created_at)}</span></span>
+                  <span className="min-w-0 text-sm text-navy"><span className="block font-semibold break-words">{o.matter_name}</span><span className="text-xs text-muted">{dateOnly(o.created_at)}</span></span>
                   <StageBadge stage={o.stage} />
                 </div>
                 <div className="flex items-center justify-between gap-3"><span className="text-sm text-navy">{quoteLine(o)}</span><OpenOrder order={o} /></div>
@@ -75,7 +75,7 @@ export default function AdminOrdersPage() {
             <DataTable headers={["Order", "Client", "Format", "Stage", "Price", "Date", ""]} minWidth={860}>
               {orders.map((o) => (
                 <tr key={o.id}>
-                  <td className="max-w-sm"><span className="block font-semibold break-words">{o.matter_name}</span><span className="text-xs text-muted">{o.reference}</span></td>
+                  <td className="max-w-sm"><span className="block font-semibold break-words">{o.matter_name}</span></td>
                   <td>{String(o.intake?.client_name ?? "—")}</td>
                   <td>{FORMAT_LABEL[o.transcript_type] ?? words(o.transcript_type)}</td>
                   <td><StageBadge stage={o.stage} /></td>

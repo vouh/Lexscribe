@@ -12,7 +12,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from html import escape
 
-from sqlalchemy import event, select
+from sqlalchemy import and_, event, not_, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -70,6 +70,17 @@ DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
     "wallet_credited": ("Worker", "Earnings credited", "{detail} was added to your wallet.", True),
     "qualification_reviewed": ("Worker", "Your qualifications were reviewed", "Status: {detail}", True),
 }  # fmt: skip
+
+
+def for_dashboard(audience: str):
+    """Rows for one dashboard. A person who is both admin and worker keeps the two apart.
+
+    The page a notification opens says whose it is. Without one, its kind does.
+    """
+    in_dashboard = {name: Notification.href.like(f"/{name}/%") for name in ("admin", "client", "worker")}
+    kinds = [kind for kind, (who, *_) in DEFAULTS.items() if audience in who.lower()]
+    no_page = or_(Notification.href.is_(None), not_(or_(*in_dashboard.values())))
+    return or_(in_dashboard[audience], and_(no_page, or_(Notification.kind.in_(kinds), Notification.kind.not_in(DEFAULTS))))
 
 
 def templates(db: Session) -> list[dict]:
@@ -362,6 +373,7 @@ _HANDLERS = {
     "assignment.declined": _task_event(_admins, "task_declined"),
     "transcript.submitted": _task_event(_admins, "transcript_submitted"),
     "proofreading.returned_for_rework": _task_event(_worker, "rework_required"),
+    "task.returned": _task_event(_worker, "rework_required"),
     "document.submitted": _on_document_submitted,
     "task.reopened": _task_event(_worker, "task_reopened"),
     "qa.reviewed": _on_review,

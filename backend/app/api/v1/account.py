@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
@@ -13,8 +14,15 @@ from app.models import Notification
 from app.repositories import users as users_repo
 from app.schemas.deletion import DeleteIds
 from app.security.rbac import CurrentUser, DbSession
+from app.services import notify
 
 router = APIRouter(prefix="/account", tags=["account"])
+Audience = Literal["admin", "client", "worker"]
+
+
+def _inbox(user, audience: Audience | None):
+    mine = (Notification.user_id == user.id) & Notification.deleted_at.is_(None)
+    return mine & notify.for_dashboard(audience) if audience else mine
 
 
 class AccountIn(BaseModel):
@@ -24,8 +32,8 @@ class AccountIn(BaseModel):
 
 @router.get("/notifications")
 def notifications(user: CurrentUser, db: DbSession, limit: int = Query(default=20, ge=1, le=100),
-                  offset: int = Query(default=0, ge=0)) -> dict:
-    mine = (Notification.user_id == user.id) & Notification.deleted_at.is_(None)
+                  offset: int = Query(default=0, ge=0), audience: Audience | None = None) -> dict:
+    mine = _inbox(user, audience)
     rows = db.scalars(
         select(Notification).where(mine).order_by(Notification.created_at.desc(), Notification.id.desc())
         .offset(offset).limit(limit + 1)
@@ -50,11 +58,12 @@ def notifications(user: CurrentUser, db: DbSession, limit: int = Query(default=2
 
 
 @router.post("/notifications/read-all")
-def read_all(user: CurrentUser, db: DbSession) -> dict:
+def read_all(user: CurrentUser, db: DbSession, audience: Audience | None = None) -> dict:
     db.execute(
         update(Notification)
-        .where(Notification.user_id == user.id, Notification.read_at.is_(None), Notification.deleted_at.is_(None))
+        .where(_inbox(user, audience), Notification.read_at.is_(None))
         .values(read_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False)
     )
     db.commit()
     return {"ok": True}

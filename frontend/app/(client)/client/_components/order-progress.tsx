@@ -13,7 +13,7 @@ export function TrackButton({ order, className }: { order: Pick<Order, "id" | "r
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" aria-label={`Track ${order.matter_name || order.reference}`} onClick={() => setOpen(true)}
+      <button type="button" aria-label={`Track ${order.matter_name || "Order"}`} onClick={() => setOpen(true)}
         className={cn("inline-flex items-center justify-center gap-1.5 rounded-btn bg-amber px-3 py-1.5 text-xs font-semibold text-on-accent hover:bg-amber-hover", className)}>
         <Route className="size-4" aria-hidden />Track
       </button>
@@ -42,7 +42,7 @@ function TrackDialog({ order, onClose }: { order: Pick<Order, "id" | "reference"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       className="fixed inset-0 m-auto max-h-[88dvh] w-[calc(100%-2rem)] max-w-6xl overflow-y-auto rounded-card border border-line bg-surface p-0 text-left text-navy shadow-xl backdrop:bg-black/45">
       <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface px-5 py-4">
-        <div className="min-w-0"><h2 id="track-title" className="font-display text-xl font-semibold">Order progress</h2><p className="mt-0.5 text-sm break-words whitespace-normal text-muted">{order.matter_name || order.reference}</p></div>
+        <div className="min-w-0"><h2 id="track-title" className="font-display text-xl font-semibold">Order progress</h2><p className="mt-0.5 text-sm break-words whitespace-normal text-muted">{order.matter_name || "Order"}</p></div>
         <button type="button" aria-label="Close progress" onClick={onClose} className="rounded-btn p-2 text-muted hover:bg-cream"><X className="size-5" /></button>
       </div>
       <div className="p-5 whitespace-normal">

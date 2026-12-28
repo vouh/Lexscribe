@@ -4,60 +4,30 @@ import Link from "next/link";
 import { ArrowLeft, ChevronDown } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Badge, Button, Card, CardTitle } from "@/components/ui/primitives";
+import { Badge, Button, Card } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { inputClass } from "@/components/ui/data-table";
 import { operationsApi } from "@/lib/api/operations";
 import { downloadDelivery } from "@/lib/api/production";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
-import { dateOnly, dateTime, money, PAYMENT_LABEL, stageInfo, words } from "@/lib/order-labels";
+import { dateOnly, dateTime, money, FORMAT_LABEL, PAYMENT_LABEL, stageInfo, words } from "@/lib/order-labels";
 import { statusMeta, taskType } from "@/lib/worker-labels";
 import { OrderStageControl } from "@/components/production/order-stage-control";
 import { PushToClient } from "@/components/production/push-to-client";
 import { StartWork } from "@/components/production/start-work";
 import { UploadedFiles } from "@/components/production/file-preview";
+import { DocumentViewer } from "@/components/documents/document-viewer";
 
 const PROTECTED_CASES = ["juvenile", "termination", "parental_rights"];
 
-function readable(value: unknown): string {
-  if (value === null || value === undefined || value === "") return "—";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (Array.isArray(value)) return value.length ? value.map((v) => (typeof v === "object" ? readable(v) : String(v))).join(", ") : "—";
-  if (typeof value === "object") {
-    const parts = Object.entries(value).filter(([, v]) => v !== "" && v !== null).map(([k, v]) => `${words(k)}: ${readable(v)}`);
-    return parts.join("; ") || "—";
-  }
-  // Stored choices such as texas_ufm read as words; anything the client typed is shown as written.
-  return typeof value === "string" && /^[a-z]+(_[a-z]+)*$/.test(value) ? words(value) : String(value);
-}
-
-/** Something an admin rarely needs, closed until asked for. */
 function Fold({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
-  return (
-    <details open={open} className="group text-sm text-navy">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-4 font-semibold focus-visible:outline-2 focus-visible:outline-violet [&::-webkit-details-marker]:hidden">
-        {title}<ChevronDown className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
-      </summary>
-      <div className="pb-5">{children}</div>
-    </details>
-  );
-}
-
-function Fact({ label, children, strong }: { label: string; children: ReactNode; strong?: boolean }) {
-  return <div className={`flex justify-between gap-3 ${strong ? "font-semibold" : ""}`}><dt className={strong ? undefined : "text-muted"}>{label}</dt><dd className="text-right">{children}</dd></div>;
-}
-
-type Entry = { id: string; action: string; actor: string; created_at: string };
-/** The same person doing the same thing again in a row becomes one line with a count. */
-function grouped(history: Entry[]) {
-  const rows: (Entry & { times: number })[] = [];
-  for (const entry of history) {
-    const last = rows.at(-1);
-    if (last && last.action === entry.action && last.actor === entry.actor) last.times += 1;
-    else rows.push({ ...entry, times: 1 });
-  }
-  return rows;
+  return <details open={open} className="group text-sm text-navy">
+    <summary className="flex cursor-pointer list-none items-center justify-between gap-3 py-3 font-semibold focus-visible:outline-2 focus-visible:outline-violet [&::-webkit-details-marker]:hidden">
+      {title}<ChevronDown className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
+    </summary>
+    <div className="pb-3">{children}</div>
+  </details>;
 }
 
 export default function AdminOrderPage() {
@@ -66,6 +36,7 @@ export default function AdminOrderPage() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [viewing, setViewing] = useState(false);
 
   async function act(work: () => Promise<unknown>, done = "") {
     setBusy(true); setFailure(null); setNotice("");
@@ -76,6 +47,7 @@ export default function AdminOrderPage() {
 
   const stage = stageInfo(order.stage);
   const currency = order.margin.currency ?? "USD";
+  const internal = order.intake?.company_owned === true;
   const [latest, ...older] = order.deliveries ?? [];
   const asked = order.revisions.filter((revision) => revision.status === "requested");
   const answered = order.revisions.filter((revision) => revision.status !== "requested");
@@ -101,119 +73,107 @@ export default function AdminOrderPage() {
     void act(() => operationsApi.protectIdentities(orderId, identities), "Protected identities confirmed.");
   }
 
-  return (
-    <div className="space-y-6">
-      <header>
-        <Link href="/admin/orders" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-navy"><ArrowLeft className="size-4" aria-hidden />Orders</Link>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <h1 className="font-display text-2xl font-bold break-words text-navy">{order.matter_name}</h1>
-          <Badge tone={stage.tone}>{stage.label}</Badge>
+  return <div className="w-full min-w-0 space-y-4">
+    <Link href="/admin/orders" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-navy"><ArrowLeft className="size-4" aria-hidden />Orders</Link>
+    <Card className="space-y-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="mt-1 break-words font-display text-xl font-semibold text-navy">{order.matter_name || "Order"}</h1>
         </div>
-        <p className="mt-1 text-sm break-words text-muted">{order.reference} · <span title={order.client.email}>{order.client.name}</span></p>
-      </header>
-      <InlineError message={failure} />
-      {notice && <p role="status" className="rounded-btn bg-success-tint px-4 py-3 text-sm text-success-ink">{notice}</p>}
-
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="min-w-0 space-y-6">
-          {asked.map((r) => (
-            <Card key={r.id}>
-              <CardTitle>Correction requested</CardTitle>
-              <form className="space-y-4 text-sm text-navy" onSubmit={(e) => {
-                e.preventDefault();
-                const approve = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "approve";
-                const notes = String(new FormData(e.currentTarget).get("notes"));
-                void act(() => operationsApi.decideRevision(r.id, approve, notes), approve ? "Correction approved. The worker has been told." : "Correction rejected.");
-              }}>
-                <p className="whitespace-pre-wrap break-words">{r.reason}</p>
-                <label className="block">Your note<input name="notes" required minLength={5} className={inputClass} /></label>
-                <div className="flex gap-3"><Button disabled={busy} value="approve">Approve</Button><Button disabled={busy} variant="secondary" value="reject">Reject</Button></div>
-              </form>
-            </Card>
-          ))}
-
-          {notStarted && <StartWork orderId={orderId} unpaid={unpaid} onStarted={() => { setNotice("Work started. The worker and the client have been told."); reload(); }} />}
-
-          {latest && <Card>
-            <CardTitle>Finished document</CardTitle>
-            <PushToClient compact orderId={order.id} reference={order.reference} title={order.matter_name} latest={latest} payment={order.quote?.payment_status} onChanged={reload} />
-            {older.length > 0 && <ul className="mt-4 space-y-2 border-t border-line-neutral pt-4 text-sm text-muted">
-              {older.map((d) => (
-                <li key={d.id} className="flex flex-wrap items-center justify-between gap-2">
-                  <span>Version {d.version} · {dateOnly(d.created_at)}</span>
-                  <span className="flex gap-3">{d.formats.map((f) => (
-                    <button key={f} type="button" disabled={busy} aria-label={`Download version ${d.version} as ${f === "pdf" ? "PDF" : "Word"}`} className="font-semibold text-violet hover:underline" onClick={() => void act(() => downloadDelivery(orderId, order.reference, d, f))}>{f === "pdf" ? "PDF" : "Word"}</button>
-                  ))}</span>
-                </li>
-              ))}
-            </ul>}
-          </Card>}
-
-          <UploadedFiles order={order} title="Client's files" showUnready />
-
-          {order.intake?.reference_notes ? <Card><CardTitle>Client&apos;s instructions</CardTitle><p className="text-sm whitespace-pre-wrap break-words text-navy">{String(order.intake.reference_notes)}</p></Card> : null}
-
-          {order.tasks.length > 0 && <Card>
-            <CardTitle action={<Link href="/admin/tasks" className="text-sm font-semibold text-violet hover:underline">Manage</Link>}>Tasks</CardTitle>
-            <ul className="divide-y divide-line-neutral text-sm text-navy">
-              {order.tasks.map((t) => {
-                const meta = statusMeta[t.status as keyof typeof statusMeta];
-                return (
-                  <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0">
-                    <div className="min-w-0 flex-1 basis-40"><p className="font-semibold break-words">{t.worker ?? "Open to claim"}</p><p className="text-xs text-muted">{taskType(t.role)} · Due {dateOnly(t.due_at)}</p></div>
-                    <Badge tone={meta?.tone ?? "neutral"}>{meta?.label ?? words(t.status)}</Badge>
-                    <span className="w-20 text-right tabular-nums">{money(t.pay, t.currency)}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </Card>}
-        </div>
-
-        <aside aria-label="Order summary">
-          <Card className="space-y-5 text-sm text-navy">
-            <div><p className="mb-2 font-semibold">Stage the client sees</p><OrderStageControl compact orderId={order.id} stage={order.stage} payment={order.quote?.payment_status} onChanged={reload} /></div>
-            <dl className="space-y-2.5 border-t border-line-neutral pt-5">
-              <Fact label="Price">{order.quote ? money(order.quote.amount, order.quote.currency) : "Not quoted"}</Fact>
-              {order.quote && <Fact label="Payment">{PAYMENT_LABEL[order.quote.payment_status] ?? words(order.quote.payment_status)}</Fact>}
-              {order.margin.costs.map((c) => <Fact key={c.currency} label={order.margin.costs.length > 1 ? `Worker pay (${c.currency})` : "Worker pay"}>{money(c.amount, c.currency)}</Fact>)}
-              {order.margin.margin !== null && order.margin.costs.length > 0 && <Fact label="Margin" strong>{money(order.margin.margin, currency)} ({order.margin.margin_pct}%)</Fact>}
-            </dl>
-            {order.margin.price && order.margin.margin === null && order.margin.costs.length > 0 && <p className="text-xs text-muted">No margin: pay is in another currency.</p>}
-            {inIntake && <div className="border-t border-line-neutral">
-              <Fold title={order.quote ? "Change price" : "Set a price"} open={!order.quote}>
-                <form onSubmit={issueQuote} className="space-y-3">
-                  <label className="block">Amount (USD)<input name="amount" type="number" min=".01" step=".01" required className={inputClass} /></label>
-                  <label className="block">Reason<input name="reason" minLength={5} required className={inputClass} /></label>
-                  <Button variant="secondary" className="w-full" disabled={busy}>Send price to client</Button>
-                </form>
-              </Fold>
-            </div>}
-          </Card>
-        </aside>
+        <Badge tone={stage.tone}>{stage.label}</Badge>
       </div>
+      <dl className="grid grid-cols-2 gap-x-5 gap-y-3 border-t border-line-neutral pt-4 text-sm text-navy sm:grid-cols-4">
+        {[["Owner", order.client.name], ["Ordered", dateOnly(order.created_at)], ["Format", FORMAT_LABEL[order.transcript_type] ?? words(order.transcript_type)], ["Turnaround", words(order.delivery_tier)]].map(([label, value]) =>
+          <div key={label} className="min-w-0"><dt className="text-xs text-muted">{label}</dt><dd className="mt-0.5 break-words font-medium">{value}</dd></div>)}
+      </dl>
+    </Card>
+    <InlineError message={failure} />
+    {notice && <p role="status" className="text-sm text-success-ink">{notice}</p>}
 
-      <section aria-label="More about this order" className="divide-y divide-line-neutral rounded-card border border-line/60 bg-surface px-5 shadow-card">
-        {PROTECTED_CASES.includes(String(order.intake?.case_type)) && <Fold title="Protected names" open={notStarted}>
-          <form onSubmit={protect} className="space-y-3">
-            <label className="block">One per line, as Full Name = Initials<textarea name="identities" rows={3} required className={inputClass} /></label>
-            <Button disabled={busy} variant="secondary">Confirm names</Button>
+    <Card className="p-4">
+      <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm text-navy lg:grid-cols-4">
+        {!internal && <div><dt className="text-xs text-muted">Price</dt><dd className="mt-1 font-semibold tabular-nums">{order.quote ? money(order.quote.amount, order.quote.currency) : "Awaiting quote"}</dd></div>}
+        {!internal && <div><dt className="text-xs text-muted">Payment</dt><dd className="mt-1 font-semibold">{order.quote ? PAYMENT_LABEL[order.quote.payment_status] ?? words(order.quote.payment_status) : "—"}</dd></div>}
+        <div><dt className="text-xs text-muted">Worker pay</dt><dd className="mt-1 font-semibold tabular-nums">{order.margin.costs.length ? order.margin.costs.map((c) => money(c.amount, c.currency)).join(" · ") : "—"}</dd></div>
+        {!internal && <div><dt className="text-xs text-muted">Margin</dt><dd className="mt-1 font-semibold tabular-nums">{order.margin.margin !== null ? money(order.margin.margin, currency) : "—"}</dd></div>}
+      </dl>
+      {!internal && <div className="mt-3 border-t border-line-neutral">
+        <Fold title="Update stage"><OrderStageControl compact orderId={order.id} stage={order.stage} payment={order.quote?.payment_status} onChanged={reload} /></Fold>
+      </div>}
+      {inIntake && !internal && <div className="border-t border-line-neutral">
+        <Fold title={order.quote ? "Change quote" : "Issue quote"} open={!order.quote}>
+          <form onSubmit={issueQuote} className="grid items-end gap-3 sm:grid-cols-[10rem_1fr_auto]">
+            <label>Amount (USD)<input name="amount" type="number" min=".01" step=".01" required className={inputClass} /></label>
+            <label>Quote note<input name="reason" minLength={5} required className={inputClass} /></label>
+            <Button disabled={busy}>Issue quote</Button>
           </form>
-        </Fold>}
-        {order.intake && <Fold title="Order details">
-          <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {Object.entries(order.intake).filter(([key, value]) => key !== "reference_notes" && readable(value) !== "—").map(([key, value]) => <div key={key}><dt className="text-xs text-muted">{words(key)}</dt><dd className="break-words">{readable(value)}</dd></div>)}
-          </dl>
-        </Fold>}
-        {answered.length > 0 && <Fold title="Past corrections">
-          <ul className="space-y-4">{answered.map((r) => <li key={r.id}><p className="break-words">{r.reason}</p><p className="mt-1 text-xs text-muted">{words(r.status)} · {dateTime(r.created_at)}{r.decision_notes ? ` · ${r.decision_notes}` : ""}</p></li>)}</ul>
-        </Fold>}
-        <Fold title="History">
-          {!order.history.length ? <p className="text-muted">Nothing yet.</p> : <ol className="max-h-96 space-y-3 overflow-y-auto" tabIndex={0} aria-label="Order history">
-            {grouped(order.history).map((h) => <li key={h.id} className="flex flex-wrap justify-between gap-x-4"><span>{words(h.action)}{h.times > 1 && <span className="text-muted"> × {h.times}</span>}</span><span className="text-xs text-muted">{h.actor} · {dateTime(h.created_at)}</span></li>)}
-          </ol>}
         </Fold>
-      </section>
+      </div>}
+    </Card>
+
+    {asked.map((r) => <Card key={r.id} className="space-y-3 p-4">
+      <h2 className="font-semibold text-navy">Correction requested</h2>
+      <form className="space-y-3 text-sm text-navy" onSubmit={(e) => {
+        e.preventDefault();
+        const approve = (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "approve";
+        const notes = String(new FormData(e.currentTarget).get("notes"));
+        void act(() => operationsApi.decideRevision(r.id, approve, notes), approve ? "Correction approved." : "Correction rejected.");
+      }}>
+        <p className="whitespace-pre-wrap break-words">{r.reason}</p>
+        <label className="block">Note<input name="notes" required minLength={5} className={inputClass} /></label>
+        <div className="flex gap-2"><Button disabled={busy} value="approve">Approve</Button><Button disabled={busy} variant="secondary" value="reject">Reject</Button></div>
+      </form>
+    </Card>)}
+    {notStarted && <StartWork orderId={orderId} unpaid={unpaid} onStarted={() => { setNotice("Work started."); reload(); }} />}
+
+    <div className="w-full space-y-4">
+      <div className="min-w-0 space-y-4">
+        {latest && <Card className="space-y-3 p-4">
+          <h2 className="font-semibold text-navy">Transcript</h2>
+          {internal ? <Button variant="secondary" onClick={() => setViewing(true)}>View document</Button> :
+            <PushToClient compact orderId={order.id} reference={order.reference} title={order.matter_name} latest={latest} payment={order.quote?.payment_status} onChanged={reload} />}
+          {older.length > 0 && <Fold title="Previous versions"><ul className="space-y-2 text-sm text-navy">
+            {older.map((d) => <li key={d.id} className="flex flex-wrap justify-between gap-3">
+              <span>Version {d.version} · {dateOnly(d.created_at)}</span><span className="flex gap-3">{d.formats.map((f) =>
+                <button key={f} type="button" disabled={busy} className="font-semibold text-violet" aria-label={`Download version ${d.version} as ${f}`} onClick={() => void act(() => downloadDelivery(orderId, order.reference, d, f))}>{f === "pdf" ? "PDF" : "Word"}</button>)}</span>
+            </li>)}
+          </ul></Fold>}
+        </Card>}
+        <UploadedFiles order={order} title="Files" showUnready />
+        {order.intake?.reference_notes ? <Card className="space-y-2 p-4"><h2 className="font-semibold text-navy">Instructions</h2><p className="whitespace-pre-wrap break-words text-sm text-navy">{String(order.intake.reference_notes)}</p></Card> : null}
+      </div>
+      <Card className="min-w-0 p-4">
+        <div className="mb-3 flex items-center justify-between gap-3"><h2 className="font-semibold text-navy">Taskers</h2>
+          <Link href="/admin/tasks" className="text-xs font-semibold text-violet hover:underline">Manage</Link>
+        </div>
+        {order.taskers.length ? <div className="overflow-x-auto"><ul className="min-w-[42rem] divide-y divide-line-neutral">
+          {order.taskers.map((person) => {
+            const meta = statusMeta[person.status as keyof typeof statusMeta];
+            const initials = person.worker.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("");
+            return <li key={`${person.task_id}-${person.worker_id}`} className="grid grid-cols-[minmax(12rem,2fr)_minmax(8rem,1fr)_minmax(5rem,0.75fr)_minmax(8rem,1fr)_auto] items-center gap-5 py-3 first:pt-0 last:pb-0">
+              <div className="flex min-w-0 items-center gap-3">
+                <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-navy text-xs font-semibold text-on-navy">{initials}</span>
+                <p className="truncate text-sm font-semibold text-navy" title={person.worker}>{person.worker}</p>
+              </div>
+              <p className="text-sm text-muted">{taskType(person.role)}</p>
+              <p className="text-sm font-medium tabular-nums text-navy">{person.pay !== null ? money(person.pay, person.currency) : "—"}</p>
+              <div><Badge tone={person.current ? meta?.tone ?? "neutral" : "neutral"}>{person.current ? meta?.label ?? words(person.status) : "Previously worked"}</Badge></div>
+              <Link href={`/admin/tasks/${person.task_id}/details`} className="inline-flex items-center justify-center rounded-btn border border-line px-4 py-2 text-sm font-semibold text-navy hover:bg-cream">Details</Link>
+            </li>;
+          })}
+        </ul></div> : <p className="text-sm text-muted">No taskers assigned.</p>}
+      </Card>
     </div>
-  );
+
+    {(PROTECTED_CASES.includes(String(order.intake?.case_type)) || answered.length > 0) && <Card className="divide-y divide-line-neutral px-4 py-0">
+      {PROTECTED_CASES.includes(String(order.intake?.case_type)) && <Fold title="Protected names" open={notStarted}>
+        <form onSubmit={protect} className="space-y-3 text-sm text-navy">
+          <label className="block">Full Name = Initials<textarea name="identities" rows={3} required className={inputClass} /></label>
+          <Button disabled={busy} variant="secondary">Confirm names</Button>
+        </form>
+      </Fold>}
+      {answered.length > 0 && <Fold title="Past corrections"><ul className="space-y-3 text-sm text-navy">{answered.map((r) => <li key={r.id}><p className="break-words">{r.reason}</p><p className="mt-1 text-xs text-muted">{words(r.status)} · {dateTime(r.created_at)}{r.decision_notes ? ` · ${r.decision_notes}` : ""}</p></li>)}</ul></Fold>}
+    </Card>}
+    {viewing && latest && <DocumentViewer orderId={order.id} reference={order.reference} title={order.matter_name} delivery={latest} onClose={() => setViewing(false)} />}
+  </div>;
 }

@@ -40,6 +40,7 @@ export type AuditRow = {
 export type AdminOrder = Omit<Order, "revisions"> & {
   client: { name: string; email: string };
   tasks: { id: string; role: string; status: string; worker: string | null; due_at: string; pay: string; currency: string }[];
+  taskers: { task_id: string; worker_id: string; worker: string; role: string; status: string; current: boolean; pay: string | null; currency: string; due_at: string }[];
   quotes: Quote[];
   revisions: { id: string; reason: string; status: string; decision_notes: string | null; created_at: string }[];
   margin: Margin;
@@ -97,11 +98,14 @@ export const operationsApi = {
   saveQuoteRules: (rules: QuoteRules) => api("/admin/commercial-settings/quote-rules", json("PUT", rules)),
 };
 
+/** Whose notifications to show: one account can use more than one dashboard. */
+export type Audience = "admin" | "client" | "worker";
+
 export const accountApi = {
   profile: () => api<AccountProfile>("/account/profile"),
   updateProfile: (body: { full_name: string; username: string }) => api<AccountProfile>("/account/profile", json("PATCH", body)),
-  notifications: (limit = 20, offset = 0) => api<NotificationFeed>(`/account/notifications?limit=${limit}&offset=${offset}`),
+  notifications: (audience: Audience, limit = 20, offset = 0) => api<NotificationFeed>(`/account/notifications?audience=${audience}&limit=${limit}&offset=${offset}`),
   read: (id: string) => api(`/account/notifications/${id}/read`, json("POST")),
-  readAll: () => api("/account/notifications/read-all", json("POST")),
+  readAll: (audience: Audience) => api(`/account/notifications/read-all?audience=${audience}`, json("POST")),
   deleteNotifications: (ids: string[]) => api("/account/notifications/delete", json("POST", { ids })),
 };

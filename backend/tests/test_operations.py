@@ -116,6 +116,10 @@ def test_admin_moves_a_started_task(client, db):
     assert str(task.id) not in {row["id"] for row in get(client, old, "/worker/tasks").json()}
     assert kinds(db, old) == ["task_withdrawn"] and kinds(db, new) == ["task_offered"]
     assert has_transcribed(db, old.id, order.id), "the first transcriber must not proofread this order"
+    taskers = get(client, admin, f"/admin/orders/{order.id}").json()["taskers"]
+    assert {p["worker_id"] for p in taskers} == {str(old.id), str(new.id)}
+    assert next(p for p in taskers if p["worker_id"] == str(old.id))["pay"] is None
+    assert next(p for p in taskers if p["worker_id"] == str(new.id))["current"] is True
     post(client, new, f"/worker/assignments/{task.id}/accept")
 
     opened = post(client, admin, f"/admin/tasks/{task.id}/open")
@@ -124,6 +128,21 @@ def test_admin_moves_a_started_task(client, db):
     task.status = AssignmentStatus.SUBMITTED_QA
     db.commit()
     assert client.post(f"{url}/open", headers=token_for(admin)).status_code == 409
+
+
+def test_order_taskers_include_previous_workers_from_legacy_acceptance_records(client, db):
+    old, new, admin = make_worker(db), make_worker(db), make_worker(db, role=UserRole.ADMIN)
+    order = make_order(db)
+    task = make_assignment(db, old, order, status=AssignmentStatus.OFFERED)
+    post(client, old, f"/worker/assignments/{task.id}/accept")
+    # Legacy assignments may retain acceptance evidence without a withdrawn claim.
+    task.worker_id, task.status, task.accepted_at = new.id, AssignmentStatus.OFFERED, None
+    db.commit()
+    people = get(client, admin, f"/admin/orders/{order.id}").json()["taskers"]
+    assert len(people) == 2
+    assert {p["worker_id"] for p in people} == {str(old.id), str(new.id)}
+    previous = next(p for p in people if p["worker_id"] == str(old.id))
+    assert previous["current"] is False and previous["status"] == "reassigned" and previous["pay"] is None
 
 
 def test_templates_can_be_edited_and_restored(client, db, outbox):
@@ -208,9 +227,14 @@ def test_admin_overview_detail_margin_and_client_timeline(client, db):
     assert view["timeline"][-1]["received"] == str(price) and len(view["timeline"]) == 6
     detail = get(client, admin, f"/admin/orders/{oid}").json()
     assert detail["margin"]["margin"] == str(price - 5) and detail["history"] and detail["client"]["email"]
+    listed = next(row for row in get(client, admin, "/admin/tasks").json() if row["id"] == str(task.id))
+    assert Decimal(listed["margin"]["amount"]) == price - 5
+    assert listed["margin"]["currency"] == "USD"
     task.pay_currency = "KES"
     db.commit()
     assert get(client, admin, "/admin/margins").json()[0]["margin"] is None
+    listed = next(row for row in get(client, admin, "/admin/tasks").json() if row["id"] == str(task.id))
+    assert listed["margin"] is None
     seen = get(client, customer, f"/client/orders/{oid}").json()
     assert {e["label"] for e in seen["timeline"]} == {"Order placed", "Quote issued", "Payment confirmed"}
     assert "margin" not in seen and "tasks" not in seen
@@ -380,9 +404,8 @@ def test_volumes_continue_page_numbers_and_split_the_index(db):
 
 
 def test_volume_download_is_scoped_to_the_client(client, db):
-    from app.models.production import DeliveryVersion, DeliveryVolume
-
     from app.models.enums import OrderStatus
+    from app.models.production import DeliveryVersion, DeliveryVolume
 
     order, admin = make_order(db, status=OrderStatus.DELIVERED), make_worker(db, role=UserRole.ADMIN)
     version = DeliveryVersion(order_id=order.id, version=1, source_hash="x", snapshot={}, artifacts={},

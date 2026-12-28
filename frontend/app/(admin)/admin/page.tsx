@@ -38,11 +38,11 @@ function LatestOrders() {
             const stage = stageInfo(o.stage);
             return (
               <tr key={o.id}>
-                <td className="max-w-sm"><Link href={`/admin/orders/${o.id}`} className="font-semibold break-words text-violet hover:underline">{o.matter_name || o.reference}</Link>{o.matter_name && <span className="block text-xs text-muted">{o.reference}</span>}</td>
+                <td className="max-w-sm"><Link href={`/admin/orders/${o.id}`} className="font-semibold break-words text-violet hover:underline">{o.matter_name || "Order"}</Link></td>
                 <td>{String(o.intake?.client_name ?? "—")}</td>
                 <td><Badge tone={stage.tone}>{stage.label}</Badge></td>
                 <td className="whitespace-nowrap">{dateOnly(o.created_at)}</td>
-                <td><span className="flex justify-end"><Link href={`/admin/orders/${o.id}`} aria-label={`Open ${o.matter_name || o.reference}`} className="inline-flex rounded-btn border border-line px-4 py-2 text-xs font-semibold text-navy hover:bg-cream">Open</Link></span></td>
+                <td><span className="flex justify-end"><Link href={`/admin/orders/${o.id}`} aria-label={`Open ${o.matter_name || "Order"}`} className="inline-flex rounded-btn border border-line px-4 py-2 text-xs font-semibold text-navy hover:bg-cream">Open</Link></span></td>
               </tr>
             );
           })}
@@ -138,7 +138,7 @@ export default function AdminOverviewPage() {
           <DataTable headers={["Order", "Task", "Worker", "Due", "State"]}>
             {data.deadlines.map((d) => (
               <tr key={`${d.order_id}-${d.role}-${d.due_at}`}>
-                <td><Link href={`/admin/orders/${d.order_id}`} className="font-semibold text-violet">{d.reference}</Link></td>
+                <td><Link href={`/admin/orders/${d.order_id}`} className="font-semibold text-violet">View order</Link></td>
                 <td>{taskType(d.role)}</td>
                 <td>{d.worker ?? "Unassigned"}</td>
                 <td>{dateTime(d.due_at)}</td>

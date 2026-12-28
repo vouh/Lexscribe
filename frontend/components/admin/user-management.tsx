@@ -52,7 +52,7 @@ export function AccountStatusFilter() {
 }
 
 /** Admins and super admins can create/assign any operational role including admin (WAP-style). */
-const ASSIGNABLE: AssignableRole[] = ["admin", "transcriber", "proofreader", "certifier", "client"];
+const ASSIGNABLE: AssignableRole[] = ["admin", "transcriber", "proofreader", "client"];
 
 function assignableFor(superAdmin: boolean): AssignableRole[] {
   return superAdmin ? [...ASSIGNABLE, "super_admin"] : ASSIGNABLE;
@@ -66,6 +66,11 @@ function statusTone(status: string) {
 
 function isWorkerRole(role: string) {
   return ["transcriber", "proofreader", "certifier"].includes(role);
+}
+
+/** Someone who signed up as an expert has no working role until an admin approves them. */
+function roleLabel(user: ManagedUser) {
+  return user.status === "pending" && isWorkerRole(user.role) ? "Expert" : ROLE_LABELS[user.role] ?? user.role;
 }
 
 function defaultTaskSkills(role: string) {
@@ -194,7 +199,7 @@ export function UserManagement() {
                     <td className="px-5 py-3">
                       <span className="inline-flex items-center gap-1 rounded-pill border border-line px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-navy">
                         <ShieldCheck className="size-3" />
-                        {ROLE_LABELS[u.role] ?? u.role}
+                        {roleLabel(u)}
                       </span>
                     </td>
                     <td className="px-5 py-3">
@@ -308,7 +313,7 @@ function AccountModal({
   onResendInvite: () => void;
 }) {
   const [role, setRole] = useState(
-    roles.includes(user.role as AssignableRole) ? user.role : roles[0],
+    roles.includes(user.role as AssignableRole) ? user.role : isWorkerRole(user.role) ? "transcriber" : "client",
   );
   const [skills, setSkills] = useState<string[]>(user.skills?.length ? user.skills : defaultTaskSkills(user.role));
   const [aiEnabled, setAiEnabled] = useState(user.ai_enabled);
@@ -343,7 +348,7 @@ function AccountModal({
             </div>
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-muted">Current role</p>
-              <p className="mt-1 font-medium text-navy">{ROLE_LABELS[user.role] ?? user.role}</p>
+              <p className="mt-1 font-medium text-navy">{roleLabel(user)}</p>
             </div>
           </div>
 

@@ -24,7 +24,7 @@ export function TaskStatus({ task }: { task: AdminTask }) {
   return <Badge tone={statusMeta[task.status].tone}>{statusMeta[task.status].label}</Badge>;
 }
 
-export function Modal({ title, subtitle, onClose, children, compact = false }: { title: string; subtitle?: string; onClose: () => void; children: ReactNode; compact?: boolean }) {
+export function Modal({ title, subtitle, onClose, children, compact = false, wide = false }: { title: string; subtitle?: string; onClose: () => void; children: ReactNode; compact?: boolean; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -34,7 +34,7 @@ export function Modal({ title, subtitle, onClose, children, compact = false }: {
   return (
     <dialog ref={ref} aria-labelledby="task-dialog-title" onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className={`fixed inset-0 m-auto max-h-[88dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-card border border-line bg-surface p-0 text-navy shadow-xl backdrop:bg-black/45 ${compact ? "max-w-lg" : "max-w-2xl"}`}>
+      className={`fixed inset-0 m-auto max-h-[88dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-card border border-line bg-surface p-0 text-navy shadow-xl backdrop:bg-black/45 ${wide ? "max-w-7xl" : compact ? "max-w-lg" : "max-w-2xl"}`}>
       <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface px-5 py-4">
         <div className="min-w-0"><h2 id="task-dialog-title" className="font-display text-xl font-semibold">{title}</h2>{subtitle && <p className="mt-0.5 text-sm break-words text-muted">{subtitle}</p>}</div>
         <button type="button" aria-label="Close" onClick={onClose} className="rounded-btn p-2 text-muted hover:bg-cream"><X className="size-5" /></button>
@@ -67,7 +67,7 @@ export function TaskDetailsDialog({ task, onClose, onActions }: { task: AdminTas
     ["AI draft allowed", yesNo(order.ai_authorized)],
   ];
   return (
-    <Modal title={titleOf(task)} subtitle={order.reference} onClose={onClose}>
+    <Modal title={titleOf(task)} onClose={onClose}>
       <TaskStatus task={task} />
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm sm:grid-cols-3">
         {facts.map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-xs text-muted">{label}</dt><dd className="mt-0.5 font-semibold break-words first-letter:uppercase">{value}</dd></div>)}

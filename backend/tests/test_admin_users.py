@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from sqlalchemy import select
 
 from app.models import AuditLog, User, WorkerProfile
@@ -77,30 +79,48 @@ def test_role_and_status_changes(client, db):
 
 
 def test_pending_register_then_approve(client, db):
+    # Sign-in codes are limited per address in Redis, so each run uses a new one.
+    email = f"pending-{uuid4().hex[:8]}@example.org"
     r = client.post(
         "/api/v1/public/register",
         json={
-            "email": "pending@example.org",
+            "email": email,
             "password": "password123",
             "full_name": "Pending User",
             "username": "pendingu",
-            "role": "transcriber",
-            "email_proof": email_proof.issue("pending@example.org"),
+            "role": "expert",
+            "email_proof": email_proof.issue(email),
         },
     )
     assert r.status_code == 201 and r.json()["status"] == "pending"
     assert client.post(
-        "/api/v1/public/login", json={"email": "pending@example.org", "password": "password123"}
+        "/api/v1/public/login", json={"email": email, "password": "password123"}
     ).status_code == 403
 
     boss = make_worker(db, role=UserRole.SUPER_ADMIN)
-    user = db.scalar(select(User).where(User.email == "pending@example.org"))
+    user = db.scalar(select(User).where(User.email == email))
     approved = client.post(
         f"/api/v1/admin/users/{user.id}/approve",
-        json={"role": "transcriber"},
+        json={"role": "proofreader"},
         headers=token_for(boss),
     )
     assert approved.status_code == 200 and approved.json()["status"] == "active"
+    assert approved.json()["role"] == "proofreader" and approved.json()["skills"] == ["proofreading"]
     # Approved staff get past the password and are asked for the emailed code.
-    login = client.post("/api/v1/public/login", json={"email": "pending@example.org", "password": "password123"})
+    login = client.post("/api/v1/public/login", json={"email": email, "password": "password123"})
     assert login.status_code == 401 and login.json()["code"] == "MFA_REQUIRED"
+
+
+def test_sign_up_offers_only_client_and_expert(client, db):
+    for role in ("transcriber", "proofreader", "certifier", "admin", "super_admin"):
+        email = f"{role}@example.org"
+        body = {"email": email, "password": "password123", "full_name": "Some One", "username": "someone",
+                "role": role, "email_proof": email_proof.issue(email)}
+        assert client.post("/api/v1/public/register", json=body).status_code == 403, role
+        assert db.scalar(select(User).where(User.email == email)) is None
+
+
+def test_certifier_can_no_longer_be_assigned(client, db):
+    boss, worker = make_worker(db, role=UserRole.SUPER_ADMIN), make_worker(db)
+    changed = client.patch(f"/api/v1/admin/users/{worker.id}", json={"role": "certifier"}, headers=token_for(boss))
+    assert changed.status_code == 403 and changed.json()["code"] == "ROLE_NOT_ASSIGNABLE"
