@@ -76,9 +76,11 @@ def _payments(db) -> list[tuple[Quote, datetime, Decimal]]:
         events.setdefault(quote.id, (quote, []))[1].append(_aware(paid_at).astimezone(UTC))
     result = []
     for quote, dates in events.values():
-        if quote.payment_status != "paid":
+        # A refund does not change what was paid at the time. It is counted separately.
+        whole = (quote.refunded_from or quote.payment_status) == "paid"
+        if not whole:
             dates = dates[:1]
-        share = quote.amount / (len(dates) if quote.payment_status == "paid" else 2)
+        share = quote.amount / (len(dates) if whole else 2)
         result += [(quote, paid_at, share) for paid_at in dates]
     return result
 
@@ -238,7 +240,7 @@ def order_detail(db, order: Order) -> dict:
     tasks = list(db.scalars(select(Assignment).where(Assignment.order_id == order.id).order_by(Assignment.created_at)))
     return {
         **intake.order_out(db, order, include_intake=True),
-        "client": {"name": client.full_name, "email": client.email},
+        "client": {"name": "LexScribe", "email": ""} if intake.company_owned(db, order) else {"name": client.full_name, "email": client.email},
         "tasks": [
             {
                 "id": str(t.id),

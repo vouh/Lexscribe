@@ -4,7 +4,7 @@
 
 import type { Delivery } from "./production";
 import { api } from "@/lib/api/client";
-import type { AssignmentRole, AssignmentStatus, LeaderboardRow, OrderSummary, WorkHistoryRow, Workspace } from "@/lib/api/worker-types";
+import type { AssignmentRole, AssignmentStatus, LeaderboardRow, Media, OrderSummary, WorkHistoryRow, Workspace } from "@/lib/api/worker-types";
 
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
 
@@ -95,11 +95,16 @@ export type AdminTask = {
   pay_currency: string;
   /** Off: hidden from workers. */
   published: boolean;
-  client_id?: string;
+  client_id?: string | null;
+  company_owned?: boolean;
   client_name?: string | null;
   /** Client-facing stage of the order. */
   stage?: string;
   payment_status?: string | null;
+  /** What the client pays for the whole order. Never sent to workers. */
+  client_price?: { amount: string; currency: string } | null;
+  /** Why the task can't be deleted, if it can't. */
+  delete_blocker?: string | null;
   /** Finished transcripts, newest first. */
   deliveries?: Delivery[];
   /** Workers waiting for an answer on an open task. */
@@ -108,6 +113,12 @@ export type AdminTask = {
 
 export type TaskPerson = {
   id: string; name: string; email: string; role?: string; quality: number | null; scored_jobs: number; active_tasks: number; claimed_at?: string;
+};
+
+export type AdminTaskDetails = {
+  task: AdminTask;
+  media: Media;
+  segments: { id: string; start_ms: number; speaker: string | null; text: string }[];
 };
 /** `blockers`: why this worker can't take the task any more. */
 export type TaskClaimant = TaskPerson & { claimed_at: string; blockers: string[] };
@@ -162,6 +173,7 @@ export const adminApi = {
   taskOrders: () => api<OrderSummary[]>("/admin/tasks/orders"),
   tasks: () => api<AdminTask[]>("/admin/tasks"),
   taskWorkspace: (id: string) => api<Workspace>(`/admin/tasks/${id}/workspace`),
+  taskDetails: (id: string) => api<AdminTaskDetails>(`/admin/tasks/${id}/details`),
   finalizeProofreading: (id: string, approve: boolean, options: { push?: boolean; note?: string } = {}) =>
     api<AdminTask>(`/admin/tasks/${id}/finalize`, { method: "POST", ...json({ approve, ...options }) }),
   createTask: (body: {
@@ -189,6 +201,9 @@ export const adminApi = {
     ),
   deleteOrderGlossary: (orderId: string, termId: string) =>
     api<{ ok: boolean }>(`/admin/tasks/orders/${orderId}/glossary/${termId}`, { method: "DELETE" }),
+  editTask: (id: string, body: { due_at?: string; estimated_pay: string; pay_currency: string; order: Partial<OrderSummary> }) =>
+    api<AdminTask>(`/admin/tasks/${id}`, { method: "PATCH", ...json(body) }),
+  deleteTasks: (ids: string[]) => api<{ deleted: number }>("/admin/tasks/delete", { method: "POST", ...json({ ids }) }),
   setTaskPublished: (id: string, published: boolean) =>
     api<AdminTask>(`/admin/tasks/${id}/published`, { method: "PUT", ...json({ published }) }),
   taskPeople: (id: string) => api<TaskPeople>(`/admin/tasks/${id}/people`),

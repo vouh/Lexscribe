@@ -77,7 +77,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
           <DetailFact icon={FileAudio} label="Transcript format" value={transcriptTypeLabel[data.order.transcript_type]} />
           <DetailFact icon={Clock3} label={data.document_work ? "Work" : "Recording length"} value={data.document_work ? "PDF or Word document" : formatDuration(data.audio_seconds)} />
           <DetailFact icon={CalendarClock} label="Due" value={dueFmt.format(new Date(data.due_at))} />
-          <DetailFact label="Estimated pay" value={formatCurrency(data.estimated_pay, data.pay_currency)} />
+          <DetailFact label="Your pay" value={formatCurrency(data.estimated_pay, data.pay_currency)} />
         </div>
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <PrimaryAction data={data} onRun={run} />

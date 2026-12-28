@@ -35,6 +35,14 @@ def reminders() -> None:
         run_reminders(db)
 
 
+@celery_app.task(name="payments.recover", ignore_result=True)
+def recover_payments() -> None:
+    from app.payments.checkout import recover_payments
+
+    with get_sessionmaker()() as db:
+        recover_payments(db)
+
+
 @celery_app.task(name="orders.settle", ignore_result=True)
 def settle_orders() -> None:
     from app.services.delivery import settle_due

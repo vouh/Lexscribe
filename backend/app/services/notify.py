@@ -31,6 +31,9 @@ DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
     "support_reply": ("Client and worker", "Support replied", "You have a new reply in Support.", False),
     "order_new": ("Admin", "New order {reference}", "A client submitted a new order for intake review.", True),
     "payment_received_admin": ("Admin", "Payment confirmed for {reference}", "The order can move to intake approval.", False),
+    "payment_failed": ("Admin", "Payment refused for {reference}", "No money was taken. Reason: {detail}", True),
+    "payment_refunded": ("Admin", "Refund recorded for {reference}", "Stripe returned {detail} to the client.", False),
+    "payment_problem": ("Admin", "Check a payment for {reference}", "Stripe took a payment that does not match the current invoice. Check it in Stripe. {detail}", True),
     "claim_requested": ("Admin", "Task claim on {reference}", "A worker asked to take an open task.", False),
     "task_declined": ("Admin", "Task declined on {reference}", "Reassign the task. Reason: {detail}", True),
     "transcript_submitted": ("Admin", "Transcript submitted for {reference}", "Assign or confirm a proofreader.", False),
@@ -53,6 +56,7 @@ DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
     "account_approved": ("Client and worker", "Your account is approved", "You can now sign in to LexScribe Solutions.", True),
     "task_offered": ("Worker", "New task: {reference}", "A task was assigned to you. Open it to start.", True),
     "task_withdrawn": ("Worker", "No longer assigned to you: {reference}", "An admin moved this task. Check Tasks for other open work.", True),
+    "task_updated": ("Worker", "Task updated: {reference}", "An admin changed this task. {detail}", False),
     "task_paused": ("Worker", "Task on hold: {reference}", "An admin took this task off your list for now. Your saved work is kept.", False),
     "task_resumed": ("Worker", "Task back on your list: {reference}", "You can carry on with this task.", False),
     "claim_approved": ("Worker", "Claim approved: {reference}", "You can start the task now.", True),
@@ -164,13 +168,20 @@ def on_audit(db: Session, *, action: str, entity_id: str, actor_id, meta: dict) 
 
 
 def _client(db, order, kind, actor, detail=""):
+    from app.services.intake import company_owned
+
+    if company_owned(db, order):
+        return
     send(db, [db.get(User, order.client_id)], kind, reference=order.reference, detail=detail,
          href=f"/client/orders/{order.id}", actor_id=actor)  # fmt: skip
 
 
 def _final_copy(db, order, actor):
     """Tell the client it is ready. The email that carries the files replaces the plain one."""
-    from app.services import final_copy
+    from app.services import final_copy, intake
+
+    if intake.company_owned(db, order):
+        return
 
     db.flush()
     sent = final_copy.queue_email(db, order)
@@ -251,6 +262,21 @@ def _on_payment(db, entity_id, actor, meta):
             _final_copy(db, order, actor)
 
 
+def _on_payment_notice(kind, key):
+    def handle(db, entity_id, actor, meta):
+        quote = db.get(Quote, entity_id)
+        if quote:
+            _admins(db, db.get(Order, quote.order_id), kind, actor, detail=str(meta.get(key) or ""))
+
+    return handle
+
+
+def _on_task_updated(db, entity_id, actor, meta):
+    task = db.get(Assignment, entity_id)
+    if task and meta.get("notice"):
+        _worker(db, task, "task_updated", actor, detail=meta["notice"])
+
+
 def _on_worker_removed(kind):
     """For a worker who does not hold the task (any more)."""
 
@@ -320,6 +346,11 @@ _HANDLERS = {
     "revision.requested": _order_event((_admins, "revision_requested")),
     "redaction.requested": _order_event((_admins, "redaction_requested")),
     "payment.confirmed": _on_payment,
+    "payment.failed": _on_payment_notice("payment_failed", "reason"),
+    "payment.refunded": _on_payment_notice("payment_refunded", "amount"),
+    "payment.problem": _on_payment_notice("payment_problem", "reason"),
+    "task.updated": _on_task_updated,
+    "task.deleted": _on_worker_removed("task_withdrawn"),
     "task.published": _task_event(_worker, "task_offered"),
     "task.unpublished": _task_event(_worker, "task_paused"),
     "task.republished": _task_event(_worker, "task_resumed"),

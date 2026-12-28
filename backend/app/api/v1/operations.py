@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from app import audit
 from app.core.errors import DomainError
 from app.models.enums import DeliveryTier, TranscriptType
+from app.payments.events import stripe_log
 from app.rules.loader import load_spec
 from app.security.rbac import CurrentAdmin, DbSession
 from app.services import commercial_settings, finance, intake, notify, operations
@@ -63,6 +64,17 @@ def overview(_: CurrentAdmin, db: DbSession, period: Period) -> dict:
 @router.get("/finance")
 def finance_summary(_: CurrentAdmin, db: DbSession, period: Period) -> dict:
     return finance.summary(db, **period)
+
+
+@router.get("/stripe-events")
+def stripe_events(
+    _: CurrentAdmin,
+    db: DbSession,
+    outcome: Literal["paid", "failed", "expired", "refunded", "problem"] | None = None,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict:
+    return stripe_log(db, outcome=outcome, offset=offset, limit=limit)
 
 
 @router.get("/orders/{order_id}")

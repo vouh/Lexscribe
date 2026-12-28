@@ -721,7 +721,7 @@ def test_client_pays_half_before_and_half_after(client, db, monkeypatch):
     assert asked.status_code == 409 and client.get(file, headers=token_for(customer)).status_code == 409
 
     post(client, customer, url)
-    assert "payment_intent_data" not in created[-1]
+    assert set(created[-1]["payment_intent_data"]) == {"metadata"}  # charged at once, never held on the card
     confirm("evt_2")
     assert q.payment_status == "paid" and seen()["stage"] == "finalised" and seen()["quote"]["next_payment"] is None
     assert client.get(file, headers=token_for(customer)).status_code == 200

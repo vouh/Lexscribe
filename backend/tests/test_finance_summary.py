@@ -56,7 +56,7 @@ def test_finance_totals_periods_and_access(client, db):
 
     everything = view()
     assert everything["clients"] == {
-        "collected": "110.00", "test_payments": "50.00", "billed": "235.00", "billed_collected": "110.00",
+        "refunded": "0.00", "collected": "110.00", "test_payments": "50.00", "billed": "235.00", "billed_collected": "110.00",
         "due_now": "37.50", "due_later": "87.50", "awaiting": "125.00",
     }
 

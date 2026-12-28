@@ -135,6 +135,13 @@ class OrderDetailsPatch(BaseModel):
     redaction_policy_approved: bool | None = None
 
 
+class TaskEditIn(BaseModel):
+    due_at: datetime | None = None
+    estimated_pay: Decimal | None = Field(default=None, ge=0, max_digits=12, decimal_places=2)
+    pay_currency: str | None = Field(default=None, pattern=r"^[A-Za-z]{3}$")
+    order: OrderDetailsPatch | None = None
+
+
 class GlossaryTermIn(BaseModel):
     term: str = Field(min_length=1, max_length=200)
     expansion: str | None = Field(default=None, max_length=2000)
@@ -148,9 +155,15 @@ def _task_out(task, db=None) -> dict:
         from app.services import intake, stages
         quote = stages.quote_for(db, task.order)
         client = db.get(User, task.order.client_id)
+        internal = intake.company_owned(db, task.order)
     return {
-        **({"client_id": str(task.order.client_id), "client_name": client.full_name if client else None,
+        **({"client_id": None if internal else str(task.order.client_id),
+            "client_name": "LexScribe" if internal else client.full_name if client else None,
+            "company_owned": internal,
             "stage": stages.current(db, task.order, quote), "payment_status": quote.payment_status if quote else None,
+            # What the client pays. Workers only ever see their own pay.
+            "client_price": {"amount": str(quote.amount), "currency": quote.currency} if intake.reviewed_quote(quote) else None,
+            "delete_blocker": tasks.delete_blocker(db, task),
             "deliveries": intake.deliveries_out(db, task.order)} if db is not None else {}),
         "id": str(task.id),
         "role": task.role.value,
@@ -214,6 +227,18 @@ def create_task(body: TaskCreateIn, admin: CurrentAdmin, db: DbSession) -> dict:
     return _task_out(task)
 
 
+@router.post("/tasks/delete")
+def delete_tasks(body: DeleteIds, admin: CurrentAdmin, db: DbSession) -> dict:
+    return tasks.delete_tasks(db, admin, body.ids)
+
+
+@router.patch("/tasks/{task_id}")
+def edit_task(task_id: uuid.UUID, body: TaskEditIn, admin: CurrentAdmin, db: DbSession) -> dict:
+    order = body.order.model_dump(exclude_unset=True) if body.order else None
+    values = body.model_dump(include={"due_at", "estimated_pay", "pay_currency"})
+    return _task_out(tasks.edit_task(db, admin, task_id, **values, order=order), db)
+
+
 @router.put("/tasks/{task_id}/published")
 def set_task_published(task_id: uuid.UUID, body: TaskPublishedIn, admin: CurrentAdmin, db: DbSession) -> dict:
     return _task_out(tasks.set_published(db, admin, task_id, body.published), db)
@@ -250,6 +275,29 @@ def proofread_workspace(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) 
     if task is None or task.role != AssignmentRole.PROOFREADER or task.status != AssignmentStatus.SUBMITTED_QA:
         raise Conflict("Proofreading task is not ready for final admin review")
     return transcripts.workspace(db, admin, task_id)
+
+
+@router.get("/tasks/{task_id}/details")
+def task_details(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
+    from app import audit
+    from app.core.errors import NotFound
+    from app.repositories import transcripts as transcript_rows
+    from app.services import transcripts
+
+    task = assignments_repo.get_task(db, task_id)
+    if task is None:
+        raise NotFound("Task not found")
+    speakers = {s.id: s.display_name or f"Speaker {s.label}"
+                for s in transcript_rows.speakers_for_order(db, task.order_id)}
+    result = {
+        "task": _task_out(task, db),
+        "media": transcripts.media_for(db, task).model_dump(mode="json"),
+        "segments": [{"id": str(s.id), "start_ms": s.start_ms, "speaker": speakers.get(s.speaker_id), "text": s.text}
+                     for s in transcript_rows.segments_for_order(db, task.order_id)],
+    }
+    audit.record(db, actor_id=admin.id, action="transcript.opened", entity_type="assignment", entity_id=task.id)
+    db.commit()
+    return result
 
 
 @router.post("/tasks/{task_id}/finalize")

@@ -22,7 +22,7 @@ export type MarginRow = Margin & { order_id: string; reference: string; status: 
 type Amounts = { currency: string; amount: string }[];
 export type FinanceSummary = {
   /** `billed` and what is due cover orders placed in the period; `collected` covers payments made in it. */
-  clients: { collected: string; test_payments: string; billed: string; billed_collected: string; due_now: string; due_later: string; awaiting: string };
+  clients: { collected: string; refunded: string; test_payments: string; billed: string; billed_collected: string; due_now: string; due_later: string; awaiting: string };
   /** `paid` is for the period. The other two are balances as of now. */
   workers: { paid: Amounts; owed: Amounts; in_progress: Amounts };
   net: string;
@@ -48,6 +48,17 @@ export type AdminOrder = Omit<Order, "revisions"> & {
 export type PayrollRow = {
   id: string; order_id: string; reference: string; worker_id: string; worker: string; role: string; currency: string; amount: string;
   retained: string; release_at: string | null; status: string; paid_at: string | null;
+};
+export type StripeLog = {
+  /** Which Stripe key the server has. `off`: none, so clients cannot pay by card. */
+  mode: "off" | "test" | "live";
+  webhook_configured: boolean;
+  total: number;
+  items: {
+    id: string; at: string; event_id: string; outcome: "paid" | "failed" | "expired" | "refunded" | "problem"; stage: string | null;
+    amount: string; currency: string; payment_intent_id: string | null; reason: string | null; test: boolean;
+    order_id: string; reference: string; client: string;
+  }[];
 };
 export type QuoteRules = { tier_multipliers: Record<string, string>; surcharges: Record<string, string> };
 export type AccountProfile = { email: string; full_name: string; username: string; role: string; created_at: string };
@@ -77,6 +88,7 @@ export const operationsApi = {
   decideRevision: (id: string, approve: boolean, notes: string) =>
     api(`/admin/revisions/${id}/decide`, json("POST", { approve, notes })),
   finance: (query: string) => api<FinanceSummary>(`/admin/finance?${query}`),
+  stripeLog: (query: string) => api<StripeLog>(`/admin/stripe-events?${query}`),
   margins: () => api<MarginRow[]>("/admin/margins"),
   audit: (query: string) => api<{ total: number; items: AuditRow[] }>(`/admin/audit?${query}`),
   payroll: () => api<PayrollRow[]>("/admin/payroll"),

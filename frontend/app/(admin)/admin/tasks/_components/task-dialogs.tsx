@@ -24,7 +24,7 @@ export function TaskStatus({ task }: { task: AdminTask }) {
   return <Badge tone={statusMeta[task.status].tone}>{statusMeta[task.status].label}</Badge>;
 }
 
-function Modal({ title, subtitle, onClose, children, compact = false }: { title: string; subtitle?: string; onClose: () => void; children: ReactNode; compact?: boolean }) {
+export function Modal({ title, subtitle, onClose, children, compact = false }: { title: string; subtitle?: string; onClose: () => void; children: ReactNode; compact?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current;
@@ -133,14 +133,14 @@ export function TaskActionsDialog({ task, onClose, onUpdated, onStageChanged }: 
       </>}
     </div>}
     {reviewReassignment && <p role="alert" className="text-xs text-warning-ink">Reassigning removes the current worker&apos;s access and task pay. Their saved transcript is kept. Confirm to continue.</p>}
-    <div className="grid grid-cols-2 gap-3">
+    <div className={task.company_owned ? "grid gap-3" : "grid grid-cols-2 gap-3"}>
       <Button variant="secondary" disabled={busy || !movable || (assigning && (!workerId || people.loading))}
         aria-expanded={assigning} aria-controls="task-worker-picker" title={!movable ? "Submitted or closed work cannot be reassigned" : undefined} onClick={() => void assign()}>
         <UserPlus className="size-4" />{busy && !pushing ? "Assigning…" : reviewReassignment ? "Confirm assign" : "Assign"}
       </Button>
-      <Button disabled={busy || !canPush} title={!latest ? "A finished transcript is required" : latest.pushed_at ? "Already sent to client" : undefined} onClick={() => void push()}>
+      {!task.company_owned && <Button disabled={busy || !canPush} title={!latest ? "A finished transcript is required" : latest.pushed_at ? "Already sent to client" : undefined} onClick={() => void push()}>
         <Send className="size-4" />{pushing ? "Sending…" : "Push to client"}
-      </Button>
+      </Button>}
     </div>
     <InlineError message={error} />
     {done && <p role="status" className="flex items-center gap-2 text-xs text-success-ink"><Check className="size-4" />{done}</p>}

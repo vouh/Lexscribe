@@ -1,8 +1,12 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from app.models import MediaFile, Order, User
+import pytest
+from sqlalchemy import select
+
+from app.models import MediaFile, Notification, Order, User
 from app.models.enums import MediaKind, ScanStatus, UserRole, UserStatus
+from app.models.production import OrderIntake
 from app.services import uploads
 from tests.conftest import make_worker, token_for
 
@@ -120,3 +124,52 @@ def test_admin_creates_task_with_private_client_upload_and_details(client, db, m
     assert client.delete(f"/api/v1/admin/task-drafts/{draft}", headers=ah).status_code == 200
     db.expire_all()
     assert db.get(Order, uuid.UUID(draft)) is None
+
+
+@pytest.mark.parametrize("assign_to_admin", [False, True])
+def test_company_task_is_assignable_without_a_client_and_stays_private(client, db, assign_to_admin):
+    admin = make_worker(db, role=UserRole.SUPER_ADMIN)
+    worker = admin if assign_to_admin else make_worker(db)
+    customer = make_user(db, UserRole.CLIENT, "Unrelated client")
+    ah, wh = token_for(admin), token_for(worker)
+    body = {"name": "LexScribe internal work", "company_owned": True, "client_id": None,
+            "transcript_type": "plain_verbatim", "verbatim_mode": "clean", "proceeding_type": "non_court"}
+    made = client.post("/api/v1/admin/task-drafts", json=body, headers=ah)
+    assert made.status_code == 201, made.text
+    oid = uuid.UUID(made.json()["id"])
+    record = db.scalar(select(OrderIntake).where(OrderIntake.order_id == oid))
+    assert record.details["company_owned"] is True
+    assert db.get(Order, oid).commercial_gate_required is False
+    updated = client.put(f"/api/v1/admin/task-drafts/{oid}", json={**body, "name": "Internal transcription"}, headers=ah)
+    assert updated.status_code == 200, updated.text
+    db.add(MediaFile(order_id=oid, r2_key=f"orders/{oid}/working/audio.wav", kind=MediaKind.ORIGINAL,
+                     mime_type="audio/wav", size_bytes=100, duration_seconds=120, checksum="clean",
+                     scan_status=ScanStatus.CLEAN))
+    db.commit()
+    published = client.post(f"/api/v1/admin/task-drafts/{oid}/publish", headers=ah, json={
+        "due_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        "worker_id": str(worker.id), "estimated_pay": "45.00", "pay_currency": "USD",
+    })
+    assert published.status_code == 201, published.text
+    task_id = published.json()["id"]
+    listed = next(t for t in client.get("/api/v1/admin/tasks", headers=ah).json() if t["id"] == task_id)
+    assert listed["client_name"] == "LexScribe" and listed["company_owned"] is True and listed["client_id"] is None
+    assert task_id in {t["id"] for t in client.get("/api/v1/worker/tasks", headers=wh).json()}
+    assert client.post(f"/api/v1/worker/assignments/{task_id}/accept", headers=wh).status_code == 200
+    for user in [customer, admin]:
+        assert str(oid) not in {o["id"] for o in client.get("/api/v1/client/orders", headers=token_for(user)).json()}
+        assert client.get("/api/v1/client/deliveries", headers=token_for(user)).json() == []
+    assert client.get(f"/api/v1/client/orders/{oid}", headers=token_for(customer)).status_code == 404
+    assert client.post(f"/api/v1/admin/orders/{oid}/push", headers=ah).status_code == 409
+    assert client.post(f"/api/v1/admin/orders/{oid}/quote", json={"amount": "80", "reason": "No client to invoice"}, headers=ah).status_code == 409
+    options = client.get("/api/v1/admin/invoices/options", headers=ah).json()
+    assert str(oid) not in {o["id"] for o in options["orders"]}
+    assert not [n for n in db.scalars(select(Notification)) if n.href == f"/client/orders/{oid}"]
+
+
+def test_task_owner_requires_exactly_one_client_or_company(client, db):
+    admin = make_worker(db, role=UserRole.ADMIN)
+    customer = make_user(db, UserRole.CLIENT, "Client")
+    for owner in [{}, {"company_owned": True, "client_id": str(customer.id)}]:
+        result = client.post("/api/v1/admin/task-drafts", json={"name": "Invalid owner", **owner}, headers=token_for(admin))
+        assert result.status_code == 422

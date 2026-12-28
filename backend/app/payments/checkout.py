@@ -1,18 +1,21 @@
 """Stripe Checkout with signed, idempotent payment confirmation."""
 
+import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import stripe
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from app import audit
 from app.core.config import get_settings
 from app.core.errors import Conflict, DomainError, NotFound
 from app.models import Order
-from app.models.production import PaymentEvent, Quote
+from app.models.production import PaymentEvent, Quote, StripeEvent
 from app.payments.terms import next_payment, quote_cents
 from app.services.intake import latest_quote, owned_order
+
+logger = logging.getLogger(__name__)
 
 
 def simulating() -> bool:
@@ -140,6 +143,8 @@ def checkout(db, user, order_id):
         "mode": "payment",
         "client_reference_id": str(q.id),
         "metadata": {"quote_id": str(q.id), "order_id": str(order.id), "stage": stage},
+        # A refused card is reported on the payment itself, which does not carry the page's own details.
+        "payment_intent_data": {"metadata": {"quote_id": str(q.id), "order_id": str(order.id), "stage": stage}},
         "payment_method_types": ["card"],
         "line_items": [
             {
@@ -184,7 +189,11 @@ def confirm_payment(db, user, order_id):
     """
     order = owned_order(db, user, order_id, lock=True)
     q = db.get(Quote, order.accepted_quote_id, populate_existing=True) if order.accepted_quote_id else None
-    if q is None:
+    return _confirm(db, q)
+
+
+def _confirm(db, q):
+    if q is None or q.payment_status == "refunded":
         return {"status": "unpaid"}
     if q.payment_status == "unpaid":
         session_id = q.checkout_session_id
@@ -201,6 +210,37 @@ def confirm_payment(db, user, order_id):
         return {"status": "processing"}
     _apply_session(db, session)
     return {"status": "paid"}
+
+
+def recover_payments(db, now=None) -> int:
+    """Confirm clients who paid and closed the page when no webhook reached us. Stripe pages last one day."""
+    if not get_settings().stripe_secret_key:
+        return 0
+    since = (now or datetime.now(UTC)) - timedelta(days=2)
+    waiting = db.scalars(
+        select(Quote.id)
+        .join(Order, Order.accepted_quote_id == Quote.id)
+        .where(
+            Quote.updated_at >= since,
+            or_(
+                and_(Quote.payment_status == "unpaid", Quote.checkout_session_id.is_not(None)),
+                and_(Quote.payment_status == "deposit_paid", Quote.balance_session_id.is_not(None)),
+            ),
+        )
+    ).all()
+    found = 0
+    for quote_id in waiting:
+        try:
+            q = db.scalar(select(Quote).where(Quote.id == quote_id).with_for_update().execution_options(populate_existing=True))
+            before = q.payment_status
+            _confirm(db, q)
+            found += q.payment_status != before
+            db.commit()
+        except Exception:  # noqa: BLE001 - one bad payment must not stop the rest; tried again next time
+            db.rollback()
+            logger.exception("Could not check the payment for quote %s", quote_id)
+    return found
+
 
 def _start(db, user, order, q, stage, session_id):
     if stage == "balance":
@@ -271,7 +311,7 @@ def apply_paid_session(db, event):
         raise DomainError("Payment does not match its checkout session", code="INVALID_PAYMENT")
     if quote_cents(q, stage) != obj.get("amount_total") or q.currency.lower() != obj.get("currency"):
         raise DomainError("Payment amount or currency does not match", code="INVALID_PAYMENT")
-    if q.payment_status == "paid" or (stage == "deposit" and q.payment_status in {"deposit_paid", "secured"}):
+    if q.payment_status in {"paid", "refunded"} or (stage == "deposit" and q.payment_status in {"deposit_paid", "secured"}):
         # Already confirmed another way. A second row would count as a second payment in Finance.
         return
     if obj.get("payment_status") != "paid":
@@ -287,6 +327,19 @@ def apply_paid_session(db, event):
         q.payment_status = "deposit_paid" if stage == "deposit" else "paid"
         q.payment_intent_id = obj.get("payment_intent")
     db.add(PaymentEvent(provider_id=event["id"], quote_id=q.id))
+    db.add(
+        StripeEvent(
+            event_id=event["id"],
+            type=event["type"],
+            outcome="paid",
+            quote_id=q.id,
+            stage=stage,
+            amount_cents=quote_cents(q, stage),
+            currency=q.currency.upper(),
+            payment_intent_id=obj.get("payment_intent"),
+            livemode=bool(event.get("livemode", obj.get("livemode"))),
+        )
+    )
     # A push is the admin's release approval. Confirming its final payment must
     # unlock it even when the earlier display stage was manually selected.
     if q.payment_status == "paid":

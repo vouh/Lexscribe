@@ -14,7 +14,14 @@ from app.models.production import DeliveryAttachment, DeliveryVersion, DeliveryV
 from app.services.commercial_settings import client_audio_minute_rate, quote_rules
 
 
+def company_owned(db, order):
+    record = db.scalar(select(OrderIntake).where(OrderIntake.order_id == order.id))
+    return bool(record and record.details.get("company_owned") is True)
+
+
 def hidden_admin_draft(db, order):
+    if company_owned(db, order):
+        return True
     if order.status != OrderStatus.ORDER_RECEIVED or order.consent_version != "admin-task-v1":
         return False
     record = db.scalar(select(OrderIntake).where(OrderIntake.order_id == order.id))
@@ -153,7 +160,7 @@ def latest_quote(db, order_id):
 
 def reviewed_quote(q):
     """Only admin-reviewed quotes or existing payments belong in client billing."""
-    return q is not None and (bool((q.breakdown or {}).get("reviewed")) or q.payment_status in {"paid", "deposit_paid", "secured"})
+    return q is not None and (bool((q.breakdown or {}).get("reviewed")) or q.payment_status in {"paid", "deposit_paid", "secured", "refunded"})
 
 
 def quote_out(q, next_payment=None):
@@ -382,6 +389,8 @@ def review_intake(db, admin, order, *, commit=True):
 
 
 def issue_quote(db, admin, order, body, *, commit=True, audit_action="quote.issued"):
+    if company_owned(db, order):
+        raise Conflict("LexScribe tasks do not have client invoices")
     if order.status not in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW}:
         raise Conflict("Requote before production starts")
     old = db.get(Quote, order.accepted_quote_id) if order.accepted_quote_id else None
@@ -389,7 +398,9 @@ def issue_quote(db, admin, order, body, *, commit=True, audit_action="quote.issu
         raise Conflict("Paid orders need an agreed adjustment or refund before requoting")
     from app.payments.checkout import is_simulated
 
-    if old and is_simulated(old.checkout_session_id):
+    if old and old.payment_status == "refunded":
+        pass  # Settled and returned. It stays in the records as it is.
+    elif old and is_simulated(old.checkout_session_id):
         old.payment_status = "superseded"
     elif old and old.checkout_session_id:
         from app.payments.checkout import stripe_client

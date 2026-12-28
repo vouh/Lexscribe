@@ -24,12 +24,12 @@ export function FinanceOverview() {
   if (error || !data) return <div className="space-y-5">{filter}<ErrorCard error={error} onRetry={reload} /></div>;
   const { clients, workers } = data;
   const cards: [string, string, string][] = [
-    ["Collected", money(clients.collected), "Client payments received"],
+    ["Collected", money(clients.collected), Number(clients.refunded) > 0 ? `${money(clients.refunded)} refunded since` : "Client payments received"],
     ["Awaiting collection", money(clients.awaiting), `${money(clients.due_now)} can be paid now`],
     ["Total billed", money(clients.billed), "Orders placed in this period"],
     ["Paid to workers", sums(workers.paid), "Payouts recorded"],
     ["Owed to workers", sums(workers.owed), `As of today. ${sums(workers.in_progress)} more not approved yet`],
-    ["Left after payouts", money(data.net), "Collected less paid to workers"],
+    ["Left after payouts", money(data.net), "Collected less refunds and worker payouts"],
   ];
   return (
     <div className="space-y-5" aria-busy={loading}>

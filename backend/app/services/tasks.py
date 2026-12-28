@@ -4,13 +4,13 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, joinedload
 
 from app import audit
 from app.core import orchestration
 from app.core.errors import Conflict, DomainError, EligibilityError, NotFound
-from app.models import Assignment, GlossaryTerm, Order, TaskClaim, User
+from app.models import Assignment, GlossaryTerm, Order, PayrollRecord, QaReview, TaskClaim, User
 from app.models.enums import (
     ADMIN_ROLES,
     WORKER_ROLES,
@@ -23,6 +23,7 @@ from app.models.enums import (
     UserStatus,
     VerbatimMode,
 )
+from app.models.production import DeliveryVersion
 from app.repositories import assignments as assignments_repo
 from app.repositories import transcripts as transcripts_repo
 from app.services import eligibility
@@ -166,6 +167,112 @@ def set_published(db: Session, admin: User, task_id: uuid.UUID, published: bool)
         audit.record(db, actor_id=admin.id, action=action, entity_type="assignment", entity_id=task.id)
         db.commit()
     return assignments_repo.get_task(db, task.id) or task
+
+
+_PAY_RECORDED = "The worker's pay for this task is already recorded, so it can't be changed here"
+
+
+def _pay_recorded(db: Session, task: Assignment) -> bool:
+    return task.status == AssignmentStatus.COMPLETED or (
+        task.worker_id is not None
+        and db.scalar(
+            select(PayrollRecord.id).where(
+                PayrollRecord.order_id == task.order_id,
+                PayrollRecord.worker_id == task.worker_id,
+                PayrollRecord.role == task.role,
+            )
+        )
+        is not None
+    )
+
+
+def edit_task(
+    db: Session,
+    admin: User,
+    task_id: uuid.UUID,
+    *,
+    due_at: datetime | None = None,
+    estimated_pay: Decimal | None = None,
+    pay_currency: str | None = None,
+    order: dict | None = None,
+) -> Assignment:
+    """Change the deadline, the worker's pay or the order details. The client's price is the invoice, never this."""
+    task = assignments_repo.get_task(db, task_id, lock=True)
+    if task is None:
+        raise NotFound("Task not found")
+    changed, notice = {}, []
+    if due_at is not None:
+        due_at = due_at if due_at.tzinfo else due_at.replace(tzinfo=UTC)
+        old = task.due_at if task.due_at.tzinfo else task.due_at.replace(tzinfo=UTC)
+        if due_at != old:
+            if due_at <= datetime.now(UTC):
+                raise DomainError("Choose a due date and time in the future")
+            task.due_at = due_at
+            changed["due_at"] = due_at.isoformat()
+            notice.append("The deadline changed.")
+    pay = Decimal(str(task.estimated_pay)) if estimated_pay is None else estimated_pay
+    currency = (pay_currency or task.pay_currency).upper()
+    if (pay, currency) != (Decimal(str(task.estimated_pay)), task.pay_currency):
+        if _pay_recorded(db, task):
+            raise Conflict(_PAY_RECORDED, code="PAY_RECORDED")
+        changed["pay"] = {"from": f"{task.estimated_pay} {task.pay_currency}", "to": f"{pay} {currency}"}
+        task.estimated_pay, task.pay_currency = pay, currency
+        notice.append(f"Your pay is now {pay:.2f} {currency}.")
+    if changed:
+        audit.record(db, actor_id=admin.id, action="task.updated", entity_type="assignment", entity_id=task.id,
+                     meta={**changed, "notice": " ".join(notice)})
+    if order:
+        update_order_details(db, admin=admin, order_id=task.order_id, **order)
+    db.commit()
+    return assignments_repo.get_task(db, task.id) or task
+
+
+_BEING_REVIEWED = {
+    OrderStatus.VERIFICATION, OrderStatus.INDEPENDENT_QA, OrderStatus.REWORK_REQUIRED, OrderStatus.APPROVED_FOR_DELIVERY,
+}
+
+
+def delete_blocker(db: Session, task: Assignment) -> str | None:
+    """Why this task must stay, or None. Finished work is the record behind QA scores and pay."""
+    if task.status in (AssignmentStatus.SUBMITTED_QA, AssignmentStatus.COMPLETED):
+        return "The work was already submitted"
+    if _pay_recorded(db, task) or db.scalar(select(QaReview.id).where(QaReview.assignment_id == task.id).limit(1)):
+        return "It has a review or pay record"
+    if task.status != AssignmentStatus.DECLINED and task.order.status in _BEING_REVIEWED:
+        return "The order is waiting on this step. Assign it to someone else instead"
+    return None
+
+
+def delete_tasks(db: Session, admin: User, ids: list[uuid.UUID]) -> dict:
+    """Delete tasks that have no finished work. All of them go or none do. The order and its transcript stay."""
+    wanted = set(ids)
+    rows = db.scalars(select(Assignment).where(Assignment.id.in_(wanted)).order_by(Assignment.id).with_for_update()).all()
+    if len(rows) != len(wanted):
+        raise NotFound("A selected task no longer exists. Refresh and try again")
+    kept = [f"{task.order.reference}: {reason}." for task in rows if (reason := delete_blocker(db, task))]
+    if kept:
+        raise Conflict("Nothing was deleted. " + " ".join(kept), code="TASK_HAS_WORK")
+    for task in rows:
+        worker_id, task.worker_id = task.worker_id, None  # so the worker's notice does not link to it
+        for claim in assignments_repo.claims(db, task.id):
+            audit.record(db, actor_id=admin.id, action="task.claim_rejected", entity_type="assignment", entity_id=task.id,
+                         meta={"worker_id": str(claim.worker_id)})
+        audit.record(db, actor_id=admin.id, action="task.deleted", entity_type="assignment", entity_id=task.id,
+                     meta={"reference": task.order.reference, "role": task.role.value, "status": task.status.value,
+                           "pay": f"{task.estimated_pay} {task.pay_currency}",
+                           "worker_id": str(worker_id) if worker_id and task.status != AssignmentStatus.DECLINED else None})
+        order = task.order
+        db.execute(delete(TaskClaim).where(TaskClaim.assignment_id == task.id))
+        db.delete(task)
+        db.flush()
+        left = db.scalar(select(Assignment.id).where(
+            Assignment.order_id == order.id, Assignment.status != AssignmentStatus.DECLINED).limit(1))
+        delivered = db.scalar(select(DeliveryVersion.id).where(DeliveryVersion.order_id == order.id).limit(1))
+        # Ready to be given out again, unless the client already has a finished version.
+        if left is None and delivered is None and order.status in (OrderStatus.ASSIGNED, OrderStatus.DRAFT_IN_PROGRESS):
+            orchestration.transition(order, OrderStatus.ELIGIBILITY_CHECK)
+    db.commit()
+    return {"deleted": len(rows)}
 
 
 def get_worker_task(db: Session, worker: User, task_id: uuid.UUID) -> Assignment:

@@ -48,7 +48,7 @@ export function InvoicesView() {
     <div className="flex flex-wrap items-center gap-3">
       <input type="search" aria-label="Search invoices" maxLength={200} placeholder="Search client or order…" value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} className={`${inputClass} min-w-48 flex-1`} />
       <select aria-label="Invoice payment status" value={status} onChange={event => { setStatus(event.target.value); setPage(0); }} className={`${inputClass} w-auto`}>
-        <option value="all">All statuses</option><option value="unpaid">Unpaid</option><option value="deposit_paid">Deposit paid</option><option value="secured">Secured</option><option value="paid">Paid</option>
+        <option value="all">All statuses</option><option value="unpaid">Unpaid</option><option value="deposit_paid">Deposit paid</option><option value="secured">Secured</option><option value="paid">Paid</option><option value="refunded">Refunded</option>
       </select>
       <Button onClick={() => { setCreating(true); setFailure(null); setMessage(null); }}><Plus className="size-4" />Create invoice</Button>
     </div>

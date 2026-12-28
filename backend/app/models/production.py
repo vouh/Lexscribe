@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     DateTime,
     ForeignKey,
     Integer,
@@ -41,12 +42,30 @@ class Quote(IdMixin, TimestampMixin, Base):
     payment_plan: Mapped[str] = mapped_column(String(20), default="split")  # full = older orders
     balance_session_id: Mapped[str | None] = mapped_column(String(200), unique=True)
     balance_payment_intent_id: Mapped[str | None] = mapped_column(String(200))
+    refunded_cents: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    refunded_from: Mapped[str | None] = mapped_column(String(30))  # payment_status before a full refund
 
 
 class PaymentEvent(IdMixin, TimestampMixin, Base):
     __tablename__ = "payment_events"
     provider_id: Mapped[str] = mapped_column(String(200), unique=True)
     quote_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("quotes.id"))
+
+
+class StripeEvent(IdMixin, TimestampMixin, Base):
+    """What Stripe told us about an invoice. The unique event id stops a resent event from applying twice."""
+
+    __tablename__ = "stripe_events"
+    event_id: Mapped[str] = mapped_column(String(200), unique=True)
+    type: Mapped[str] = mapped_column(String(80))
+    outcome: Mapped[str] = mapped_column(String(20))  # paid, failed, expired, refunded or problem
+    quote_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("quotes.id"), index=True)
+    stage: Mapped[str | None] = mapped_column(String(20))
+    amount_cents: Mapped[int] = mapped_column(Integer, default=0)
+    currency: Mapped[str] = mapped_column(String(3))
+    payment_intent_id: Mapped[str | None] = mapped_column(String(200), index=True)
+    reason: Mapped[str | None] = mapped_column(String(300))
+    livemode: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class DeliveryVersion(IdMixin, TimestampMixin, Base):

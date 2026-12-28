@@ -68,7 +68,7 @@ export function TasksView() {
                   <TaskFact icon={FileAudio} label="Format" value={transcriptTypeLabel[task.order.transcript_type]} />
                   <TaskFact icon={Clock3} label="Audio" value={formatDuration(task.audio_seconds)} />
                   <TaskFact icon={CalendarClock} label="Due" value={dueFmt.format(new Date(task.due_at))} />
-                  <TaskFact label="Pay" value={formatCurrency(task.estimated_pay, task.pay_currency)} />
+                  <TaskFact label="Your pay" value={formatCurrency(task.estimated_pay, task.pay_currency)} />
                 </div>
 
                 <div className="flex flex-wrap gap-2">

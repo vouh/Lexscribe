@@ -236,7 +236,7 @@ export function NewTaskForm({
     working(true);
     try {
       if (!name.trim()) throw new Error("Enter the name of the task.");
-      if (!clientId) throw new Error("Choose a client.");
+      if (!clientId) throw new Error("Choose a client or LexScribe.");
       if (!recordings.length) throw new Error("Upload at least one recording.");
       if (role === "proofreader" && files.filter((f) => f.kind === "transcript").length !== 1) {
         throw new Error("Upload one source transcript for proofreading.");
@@ -263,7 +263,8 @@ export function NewTaskForm({
 
       const body = {
         name: name.trim(),
-        client_id: clientId,
+        client_id: clientId === "lexscribe" ? null : clientId,
+        company_owned: clientId === "lexscribe",
         role,
         transcript_type: format,
         case_type: caseType,
@@ -328,7 +329,7 @@ export function NewTaskForm({
           ...(result.duration_seconds ? { duration: result.duration_seconds } : {}),
         });
       }
-      setProgress("Publishing task…");
+      setProgress("Creating task…");
       const task = await api<AdminTask>(`/admin/task-drafts/${id}/publish`, json("POST", {
         due_at: new Date(due).toISOString(),
         worker_id: workerId || null,
@@ -362,13 +363,12 @@ export function NewTaskForm({
               <input required maxLength={300} value={name} onChange={(e) => setName(e.target.value)} className={field} placeholder="e.g. Civil deposition excerpt" />
             </label>
             <label className={`${label} sm:col-span-2 lg:col-span-3`}>
-              Client
+              Client / owner
               <select required value={clientId} onChange={(e) => setClientId(e.target.value)} className={field}>
-                <option value="">{options ? "Choose a client" : "Loading clients…"}</option>
+                <option value="">{options ? "Choose a client or LexScribe" : "Loading…"}</option>
+                <option value="lexscribe">LexScribe</option>
                 {options?.clients.map((c) => <option key={c.id} value={c.id}>{c.full_name} · {c.email}</option>)}
               </select>
-              <span className="mt-1 block text-xs font-normal text-muted">The client is visible to administrators only and is hidden from workers.</span>
-              {options && options.clients.length === 0 && <span className="mt-1 block text-xs text-error">No active clients are available.</span>}
             </label>
             <label className={label}>
               Task type
@@ -647,7 +647,7 @@ export function NewTaskForm({
         {progress && <p role="status" className="mr-auto text-sm text-muted">{progress}</p>}
         {hasDraft && !busy && <Button type="button" variant="secondary" onClick={() => void discardDraft()}>Discard saved draft</Button>}
         <Button type="submit" disabled={busy || !options || !clientId || !name.trim() || !pay || recordings.length === 0}>
-          {busy ? "Publishing…" : hasDraft ? "Retry publishing" : "Publish task"}
+          {busy ? "Creating…" : hasDraft ? "Retry creating task" : "Add task"}
         </Button>
       </div>
     </form>

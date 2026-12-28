@@ -13,5 +13,6 @@ celery_app.conf.broker_transport_options = {"socket_connect_timeout": 2}
 celery_app.conf.beat_schedule = {
     "notification-outbox": {"task": "notify.flush_outbox", "schedule": 60.0},
     "reminders": {"task": "notify.reminders", "schedule": 900.0},
+    "payment-recovery": {"task": "payments.recover", "schedule": 300.0},
     "settlement": {"task": "orders.settle", "schedule": 3600.0},
 }

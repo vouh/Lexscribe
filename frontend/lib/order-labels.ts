@@ -34,6 +34,7 @@ export const PAYMENT_LABEL: Record<string, string> = {
   deposit_paid: "50% paid",
   secured: "50% paid, rest held on card",
   processing: "Processing",
+  refunded: "Refunded",
 };
 
 /** "texas_ufm" → "Texas ufm"; used for values that have no label of their own. */

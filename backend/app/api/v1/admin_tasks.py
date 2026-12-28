@@ -14,7 +14,6 @@ from app.core import orchestration
 from app.core.errors import Conflict, DomainError, NotFound
 from app.models import Assignment, GlossaryTerm, MediaFile, Order, TranscriptSegment, User
 from app.models.enums import (
-    WORKER_ROLES,
     AssignmentRole,
     CaseType,
     ClearanceLevel,
@@ -47,7 +46,8 @@ class DraftIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     name: str = Field(min_length=1, max_length=300)
-    client_id: uuid.UUID
+    client_id: uuid.UUID | None = None
+    company_owned: bool = False
     role: Literal["transcriber", "proofreader"] = "transcriber"
     transcript_type: TranscriptType = TranscriptType.TEXAS_UFM
     case_type: CaseType = CaseType.CIVIL
@@ -72,6 +72,8 @@ class DraftIn(BaseModel):
 
     @model_validator(mode="after")
     def validate_details(self):
+        if self.company_owned == (self.client_id is not None):
+            raise ValueError("Choose either LexScribe or a client")
         if self.certification_required:
             raise ValueError("Certified records are not offered at launch")
         if self.external_ai_authorized and not self.ai_authorized:
@@ -105,9 +107,9 @@ def _draft(db, order_id, *, allow_published=False):
     return order, record
 
 
-def _apply(db, order, record, body: DraftIn):
-    client = db.get(User, body.client_id)
-    if client is None or client.role != UserRole.CLIENT or client.status != UserStatus.ACTIVE:
+def _apply(db, order, record, body: DraftIn, admin):
+    client = admin if body.company_owned else db.get(User, body.client_id)
+    if not body.company_owned and (client is None or client.role != UserRole.CLIENT or client.status != UserStatus.ACTIVE):
         raise DomainError("Choose an active client")
     validate_options(body.template_options)
     protected = body.protect_identities or body.case_type in {
@@ -142,6 +144,8 @@ def _apply(db, order, record, body: DraftIn):
     record.order_id = order.id
     record.details = {
         "created_by_admin": True,
+        "company_owned": body.company_owned,
+        "created_by": str(admin.id),
         "service": "proofreading" if body.role == "proofreader" else "transcription",
         "matter_name": body.name,
         "contains_sensitive": body.contains_sensitive,
@@ -184,17 +188,17 @@ def create_draft(body: DraftIn, admin: CurrentAdmin, db: DbSession):
         commercial_gate_required=False,
         consent_version="admin-task-v1",
     )
-    _apply(db, order, OrderIntake(), body)
+    _apply(db, order, OrderIntake(), body, admin)
     audit.record(db, actor_id=admin.id, action="order.admin_task_created", entity_type="order", entity_id=order.id,
-                 meta={"client_id": str(order.client_id)})
+                 meta={"client_id": None if body.company_owned else str(order.client_id), "company_owned": body.company_owned})
     db.commit()
     return {"id": str(order.id)}
 
 
 @router.put("/{order_id}")
-def update_draft(order_id: uuid.UUID, body: DraftIn, _: CurrentAdmin, db: DbSession):
+def update_draft(order_id: uuid.UUID, body: DraftIn, admin: CurrentAdmin, db: DbSession):
     order, record = _draft(db, order_id)
-    _apply(db, order, record, body)
+    _apply(db, order, record, body, admin)
     db.commit()
     return {"id": str(order.id)}
 
@@ -251,9 +255,9 @@ def publish(order_id: uuid.UUID, body: PublishIn, admin: CurrentAdmin, db: DbSes
     role = AssignmentRole.PROOFREADER if record.details.get("service") == "proofreading" else AssignmentRole.TRANSCRIBER
     if body.worker_id is not None:
         worker = db.get(User, body.worker_id)
-        if worker is None or worker.role not in WORKER_ROLES or worker.status != UserStatus.ACTIVE:
+        if not tasks._receives_work(worker):
             raise NotFound("Active worker not found")
-        reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=order, role=role)
+        reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=order, role=role, readiness=False)
         if reasons:
             from app.core.errors import EligibilityError
             raise EligibilityError(reasons)

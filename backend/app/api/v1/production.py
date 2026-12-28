@@ -8,6 +8,7 @@ from urllib.parse import quote, unquote
 
 import stripe
 from fastapi import APIRouter, Depends, Header, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -18,7 +19,8 @@ from app.core.errors import Conflict, DomainError, Forbidden, NotFound
 from app.models import Order
 from app.models.enums import ClearanceLevel, TranscriptType, UserRole, VerificationStatus
 from app.models.production import DeliveryVersion, DeliveryVolume, Quote, RevisionRequest
-from app.payments.checkout import apply_paid_session, checkout, confirm_payment, simulate_payment, simulating
+from app.payments.checkout import checkout, confirm_payment, simulate_payment, simulating
+from app.payments.events import handle_event
 from app.payments.terms import next_payment
 from app.schemas.production import (
     IntakeIn,
@@ -409,8 +411,7 @@ async def webhook(request: Request, db: DbSession):
     except (ValueError, stripe.SignatureVerificationError):
         raise DomainError("Invalid webhook signature", code="INVALID_SIGNATURE")
     # The signature is verified above. Plain data, because Stripe's own objects are not dictionaries.
-    apply_paid_session(db, json.loads(raw))
-    return {"received": True}
+    return await run_in_threadpool(handle_event, db, json.loads(raw))
 
 
 @router.get("/client/orders/{order_id}/invoice")

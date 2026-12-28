@@ -79,8 +79,10 @@ def options(db):
     candidates = []
     active_ids = {user.id for user in clients}
     for order in orders:
+        if intake.company_owned(db, order):
+            continue
         quote = current(db, order)
-        if order.client_id not in active_ids or (quote and (quote.payment_status not in {"unpaid", "superseded"} or quote.currency != "USD")):
+        if order.client_id not in active_ids or (quote and (quote.payment_status not in {"unpaid", "superseded", "refunded"} or quote.currency != "USD")):
             continue
         candidates.append({"id": str(order.id), "client_id": str(order.client_id), "reference": order.reference,
                            "matter_name": order.matter_name, "quote_id": str(quote.id) if quote else None,
@@ -104,7 +106,7 @@ def create(db, admin, body):
             return out(db, order, previous, client)
     if (str(quote.id) if quote else None) != (str(body.current_quote_id) if body.current_quote_id else None):
         raise Conflict("This order's invoice changed. Refresh and review its current amount.")
-    if quote and (quote.payment_status not in {"unpaid", "superseded"} or quote.currency != "USD"):
+    if quote and (quote.payment_status not in {"unpaid", "superseded", "refunded"} or quote.currency != "USD"):
         raise Conflict("A paid or secured invoice cannot be replaced here")
     # Use existing payment/session cancellation rules, but save invoice metadata in the same transaction.
     quote = intake.issue_quote(db, admin, order, SimpleNamespace(amount=body.amount, reason=body.description),

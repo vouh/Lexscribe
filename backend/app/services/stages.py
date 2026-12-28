@@ -83,6 +83,10 @@ def _mark_pushed(db, order: Order) -> bool:
 
 def push(db, admin, order: Order) -> None:
     """Give the client the finished transcript. They can open it at once, or after paying if money is owed."""
+    from app.services.intake import company_owned
+
+    if company_owned(db, order):
+        raise Conflict("LexScribe tasks belong to the company and cannot be sent to a client")
     if not has_transcript(db, order):
         raise Conflict("There is no finished transcript to push yet", code="NO_TRANSCRIPT")
     if not _mark_pushed(db, order):
@@ -106,6 +110,10 @@ def has_transcript(db, order: Order) -> bool:
 
 def client_can_open(db, order: Order) -> bool:
     """Clients preview and download only finalised work. A revision keeps the version they already had open."""
+    from app.services.intake import company_owned
+
+    if company_owned(db, order):
+        return False
     quote = quote_for(db, order)
     if quote is not None and quote.payment_status != "paid":
         return False

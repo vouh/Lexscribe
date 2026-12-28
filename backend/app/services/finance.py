@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.models import Assignment, Order, PayrollRecord, User, WalletTransaction
 from app.models.enums import AssignmentStatus, OrderStatus, PayrollStatus, WalletTxType
+from app.models.production import StripeEvent
 from app.payments.checkout import is_test_payment
 from app.payments.terms import next_payment
 from app.services import intake, stages
@@ -34,7 +35,7 @@ def _received(db) -> list[dict]:
     for quote, paid_at, amount in _payments(db):
         seen[quote.id] += 1
         second = seen[quote.id] == 2
-        part = "Second half" if second else "First half" if quote.payment_status != "paid" or amount < quote.amount else "Full payment"
+        part = "Second half" if second else "First half" if (quote.refunded_from or quote.payment_status) != "paid" or amount < quote.amount else "Full payment"
         session = quote.balance_session_id if second else quote.checkout_session_id
         rows.append({"quote": quote, "at": paid_at, "amount": amount, "part": part, "test": is_test_payment(session)})
     return rows
@@ -42,6 +43,8 @@ def _received(db) -> list[dict]:
 
 def _uncollected(db, order, quote, received: Decimal, now: datetime) -> tuple[Decimal, Decimal]:
     """What the client can pay now, and what follows once the transcript is ready."""
+    if quote.payment_status == "refunded":
+        return Decimal(0), Decimal(0)
     left = max(Decimal(0), quote.amount - received)
     waiting = order.status in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW}
     if quote.accepted_at is None and waiting and not received and _aware(quote.expires_at) <= now:
@@ -137,6 +140,8 @@ def summary(db, start: date | None = None, end: date | None = None, tz: tzinfo =
         sent[tx.currency] -= tx.amount
     owed, coming = _worker_balances(db)
     collected = sum((row["amount"] for row in payments), Decimal(0))
+    refunds = db.scalars(select(StripeEvent).where(StripeEvent.outcome == "refunded"))
+    refunded = sum((Decimal(r.amount_cents) / 100 for r in refunds if inside(r.created_at)), Decimal(0))
 
     first = start or min([*(local(r["at"]) for r in payments), *(local(t.created_at) for t in payouts)], default=end)
     if start is None and end == today:  # A young account still gets a readable graph.
@@ -157,6 +162,7 @@ def summary(db, start: date | None = None, end: date | None = None, tz: tzinfo =
     return {
         "clients": {
             "collected": str(intake.money(collected)),
+            "refunded": str(intake.money(refunded)),
             "test_payments": str(intake.money(sum((r["amount"] for r in payments if r["test"]), Decimal(0)))),
             "billed": str(intake.money(billed)),
             "billed_collected": str(intake.money(from_these)),
@@ -165,7 +171,7 @@ def summary(db, start: date | None = None, end: date | None = None, tz: tzinfo =
             "awaiting": str(intake.money(due_now + due_later)),
         },
         "workers": {"paid": _amounts(sent), "owed": _amounts(owed), "in_progress": _amounts(coming)},
-        "net": str(intake.money(collected - sent["USD"])),
+        "net": str(intake.money(collected - refunded - sent["USD"])),
         "unit": unit,
         "timeline": [
             {"date": d.isoformat(), "received": str(intake.money(money_in[d])), "paid_out": str(intake.money(money_out[d]))}

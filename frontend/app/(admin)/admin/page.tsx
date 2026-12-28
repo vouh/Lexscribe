@@ -10,7 +10,7 @@ import { TrendChart } from "@/components/ui/trend-chart";
 import { DataTable } from "@/components/ui/data-table";
 import { operationsApi } from "@/lib/api/operations";
 import { useResource } from "@/lib/api/use-resource";
-import { dateTime, money } from "@/lib/order-labels";
+import { dateOnly, dateTime, money, stageInfo } from "@/lib/order-labels";
 import { taskType } from "@/lib/worker-labels";
 
 /** Names a day or month from the server's date, without moving it to another time zone. */
@@ -18,6 +18,39 @@ const dateName = (date: string, options: Intl.DateTimeFormatOptions) => new Date
 /** Short amount for the scale; the exact amount shows on hover. */
 const axisMoney = (amount: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 }).format(amount);
 const title = "mb-4 text-sm font-semibold text-navy";
+const LATEST_ORDERS = 3;
+
+/** The newest orders, whatever period the graphs show. */
+function LatestOrders() {
+  const { data, error, loading, reload } = useResource(operationsApi.orders);
+  if (loading && !data) return <LoadingCard rows={LATEST_ORDERS} />;
+  if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
+  const orders = [...data].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)).slice(0, LATEST_ORDERS);
+  return (
+    <Card className="min-w-0">
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-navy">Latest orders</h2>
+        <Link href="/admin/orders" className="text-sm font-semibold text-violet hover:underline">View all orders</Link>
+      </div>
+      {orders.length === 0 ? <p className="text-sm text-muted">No orders yet.</p> : (
+        <DataTable headers={["Order", "Client", "Stage", "Date", ""]}>
+          {orders.map((o) => {
+            const stage = stageInfo(o.stage);
+            return (
+              <tr key={o.id}>
+                <td className="max-w-sm"><Link href={`/admin/orders/${o.id}`} className="font-semibold break-words text-violet hover:underline">{o.matter_name || o.reference}</Link>{o.matter_name && <span className="block text-xs text-muted">{o.reference}</span>}</td>
+                <td>{String(o.intake?.client_name ?? "—")}</td>
+                <td><Badge tone={stage.tone}>{stage.label}</Badge></td>
+                <td className="whitespace-nowrap">{dateOnly(o.created_at)}</td>
+                <td><span className="flex justify-end"><Link href={`/admin/orders/${o.id}`} aria-label={`Open ${o.matter_name || o.reference}`} className="inline-flex rounded-btn border border-line px-4 py-2 text-xs font-semibold text-navy hover:bg-cream">Open</Link></span></td>
+              </tr>
+            );
+          })}
+        </DataTable>
+      )}
+    </Card>
+  );
+}
 
 export default function AdminOverviewPage() {
   const [period, setPeriod] = useState(ALL_TIME);
@@ -32,7 +65,8 @@ export default function AdminOverviewPage() {
     labels: timeline.map((t) => dateName(t.date, unit === "day" ? { month: "short", day: "numeric", year: "numeric" } : { month: "long", year: "numeric" })),
     axisLabels: timeline.map((t) => dateName(t.date, unit === "day" ? { month: "short", day: "numeric" } : long ? { month: "short", year: "2-digit" } : { month: "short" })),
   };
-  const waiting = data.needs_attention.filter((item) => item.count > 0);
+  // New orders have their own rows below, so their count is left out here.
+  const waiting = data.needs_attention.filter((item) => item.count > 0 && item.label !== "Orders awaiting intake review");
 
   return (
     <div className="space-y-5" aria-busy={loading}>
@@ -87,6 +121,8 @@ export default function AdminOverviewPage() {
           <TrendChart label="New orders" {...time} series={[{ label: "Orders", tone: "text-violet", values: timeline.map((t) => t.orders) }]} height={245} />
         </Card>
       </div>
+
+      <LatestOrders />
 
       {waiting.length > 0 && (
         <ul aria-label="Needs attention" className="flex flex-wrap gap-2">

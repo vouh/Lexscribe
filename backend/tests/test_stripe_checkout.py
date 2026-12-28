@@ -102,7 +102,7 @@ def test_signed_webhook_confirms_and_a_forged_one_does_not(paying):
     paying.stripe.pay("cs_test_1")
     assert webhook(paying, "cs_test_1", secret="whsec_wrong").status_code == 400
     assert paying.quote.payment_status == "unpaid"
-    assert webhook(paying, "cs_test_1").json() == {"received": True}
+    assert webhook(paying, "cs_test_1").json() == {"received": True, "handled": True}
     assert webhook(paying, "cs_test_1").status_code == 200
     assert paying.quote.payment_status == "deposit_paid" and payments(paying) == 1
 

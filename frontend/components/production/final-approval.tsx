@@ -33,7 +33,7 @@ export function FinalApproval({ taskId, onDone }: { taskId: string; onDone: () =
       ) : (
         <div className="flex flex-wrap items-center justify-end gap-3">
           <Button variant="secondary" disabled={busy} onClick={() => setReturning(true)}>Send back</Button>
-          <Button variant="secondary" disabled={busy} title="Approve now and send it later, for example after attaching another file" onClick={() => void finish(true)}>Approve only</Button>
+          <Button variant="secondary" disabled={busy} title="Approve now and send it later" onClick={() => void finish(true)}>Approve only</Button>
           <Button disabled={busy} onClick={() => void finish(true, { push: true })}>{busy ? "Saving…" : "Approve and send to client"}</Button>
         </div>
       )}
