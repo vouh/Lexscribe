@@ -201,13 +201,13 @@ def on_audit(db: Session, *, action: str, entity_id: str, actor_id, meta: dict) 
         handler(db, uuid.UUID(str(entity_id)), actor_id, meta)
 
 
-def _client(db, order, kind, actor, detail=""):
+def _client(db, order, kind, actor, detail="", href=None):
     from app.services.intake import company_owned
 
     if company_owned(db, order):
         return
     send(db, [db.get(User, order.client_id)], kind, reference=order.reference, detail=detail,
-         href=f"/client/orders/{order.id}", actor_id=actor)  # fmt: skip
+         href=href or f"/client/orders/{order.id}", actor_id=actor)  # fmt: skip
 
 
 def _final_copy(db, order, actor):
@@ -220,7 +220,7 @@ def _final_copy(db, order, actor):
     db.flush()
     sent = final_copy.queue_email(db, order)
     send(db, [db.get(User, order.client_id)], "delivery_ready", reference=order.reference,
-         href=f"/client/orders/{order.id}", actor_id=actor, mail=not sent)  # fmt: skip
+         href=f"/client/transcripts/{order.id}", actor_id=actor, mail=not sent)  # fmt: skip
 
 
 def _admins(db, order, kind, actor, detail="", href=None):
@@ -342,7 +342,7 @@ def _on_revision_decided(db, entity_id, actor, meta):
     revision = db.get(RevisionRequest, entity_id)
     if revision:
         _client(db, db.get(Order, revision.order_id), "revision_decided", actor,
-                detail="approved" if meta.get("approved") else "not approved")  # fmt: skip
+                detail="approved" if meta.get("approved") else "not approved", href=f"/client/transcripts/{revision.order_id}")  # fmt: skip
 
 
 def _on_scan(db, entity_id, actor, meta):

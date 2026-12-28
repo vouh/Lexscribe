@@ -4,9 +4,10 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { publicApi } from "@/lib/api/public";
+import type { SessionInfo } from "@/lib/auth/session";
 import { signInError } from "@/components/auth/role-gate";
 
-/** Forced after admin invite / temporary password (WAP first-login password change). */
+/** Forced after a temporary password, and open to anyone signed in from their profile. */
 export default function ChangePasswordPage() {
   const router = useRouter();
   const [current, setCurrent] = useState("");
@@ -14,15 +15,12 @@ export default function ChangePasswordPage() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [session, setSession] = useState<SessionInfo | null>(null);
 
   useEffect(() => {
     publicApi
       .session()
-      .then((s) => {
-        if (!s.must_change_password) router.replace(s.home);
-        else setReady(true);
-      })
+      .then(setSession)
       .catch(() => router.replace("/login?next=/change-password"));
   }, [router]);
 
@@ -30,6 +28,10 @@ export default function ChangePasswordPage() {
     e.preventDefault();
     if (password.length < 8) {
       setError("Password must be at least 8 characters.");
+      return;
+    }
+    if (password === current) {
+      setError("Choose a password that is different from the current one.");
       return;
     }
     if (password !== confirm) {
@@ -49,21 +51,22 @@ export default function ChangePasswordPage() {
     }
   }
 
-  if (!ready) {
+  if (!session) {
     return <main className="min-h-screen bg-bg" aria-busy="true" />;
   }
 
+  const first = !!session.must_change_password;
   return (
     <main className="flex min-h-screen items-center justify-center bg-bg px-4">
       <div className="w-full max-w-md rounded-card border border-line bg-surface p-8 shadow-card">
         <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">LexScribe Solutions</p>
-        <h1 className="mt-2 font-display text-2xl font-bold text-navy">Choose your password</h1>
+        <h1 className="mt-2 font-display text-2xl font-bold text-navy">{first ? "Choose your password" : "Change your password"}</h1>
         <p className="mt-2 text-sm text-muted">
-          An admin created your account. Set a password only you know before continuing.
+          {first ? "You signed in with a temporary password. Set one only you know before continuing." : "Enter your current password, then the new one."}
         </p>
         <form onSubmit={onSubmit} className="mt-6 space-y-4">
           <label className="block text-sm">
-            <span className="mb-1 block font-semibold text-navy">Temporary / current password</span>
+            <span className="mb-1 block font-semibold text-navy">{first ? "Temporary password" : "Current password"}</span>
             <input
               type="password"
               value={current}
@@ -72,9 +75,6 @@ export default function ChangePasswordPage() {
               autoComplete="current-password"
               required
             />
-            <span className="mt-1 block text-[11px] text-muted">
-              If you used the invite link instead, open that link. You do not need this page.
-            </span>
           </label>
           <label className="block text-sm">
             <span className="mb-1 block font-semibold text-navy">New password</span>
@@ -112,8 +112,8 @@ export default function ChangePasswordPage() {
           </button>
         </form>
         <p className="mt-4 text-center text-xs text-muted">
-          <Link href="/login" className="font-semibold text-navy hover:underline">
-            Back to sign in
+          <Link href={first ? "/login" : session.home} className="font-semibold text-navy hover:underline">
+            {first ? "Back to sign in" : "Back to dashboard"}
           </Link>
         </p>
       </div>

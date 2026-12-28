@@ -131,7 +131,7 @@ def queue_email(db, order, *, again=False) -> bool:
     email_outbox.enqueue(
         db, to=client.email, name=client.full_name, title=f"Your transcript for {order.reference} is ready",
         body="Your final copy is attached. You can also open it in your account.",
-        href=f"/client/orders/{order.id}", kind="final_copy", delivery_id=str(version.id),
+        href=f"/client/transcripts/{order.id}", kind="final_copy", delivery_id=str(version.id),
     )  # fmt: skip
     return True
 

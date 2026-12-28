@@ -2,18 +2,24 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Trash2, Upload } from "lucide-react";
-import { Button, Card, CardTitle } from "@/components/ui/primitives";
+import { LocalPreview, PreviewButton } from "@/components/production/file-preview";
+import { inputClass } from "@/components/ui/data-table";
+import { checkFields, LAST_STEP, OrderStepsFooter, OrderStepsModal } from "@/components/ui/order-steps";
+import { Button } from "@/components/ui/primitives";
 import { InlineError } from "@/components/ui/states";
 import type { AdminTask, ManagedUser } from "@/lib/api/admin";
 import { api } from "@/lib/api/client";
-import { putUpload, uploadMime, type UploadKind } from "@/lib/api/production";
+import { acceptedFiles, putUpload, uploadMime, type UploadKind } from "@/lib/api/production";
 import type { CaseType, ClearanceLevel, DeliveryTier, TemplateOptions, TranscriptType } from "@/lib/api/worker-types";
-import { formatDuration } from "@/lib/utils";
-import { caseTypeLabel } from "@/lib/worker-labels";
+import { words } from "@/lib/order-labels";
+import { lengthLabel } from "@/lib/recording-length";
+import { caseTypeLabel, taskType, tierLabel, transcriptTypeLabel } from "@/lib/worker-labels";
 
-const field = "mt-1.5 block w-full rounded-btn border border-line bg-surface px-3 py-2.5 text-sm font-normal text-navy disabled:opacity-60";
-const label = "block text-sm font-medium text-navy";
-const grid = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3";
+const field = `${inputClass} disabled:opacity-60`;
+const label = "block text-sm text-navy";
+const grid = "grid gap-4 sm:grid-cols-2";
+const section = "border-t border-line-neutral pt-5 first:border-t-0 first:pt-0";
+const proceedingLabel = (value: string) => value === "euo" ? "Examination under oath" : value === "non_court" ? "Not a court matter" : words(value);
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
 type Glossary = { term: string; expansion: string; category: string };
@@ -37,6 +43,8 @@ function defaultDue() {
   d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
   return d.toISOString().slice(0, 16);
 }
+
+const inFuture = (value: string) => new Date(value).getTime() > Date.now();
 
 function errorText(e: unknown) {
   if (!(e instanceof Error)) return "Could not publish the task.";
@@ -75,16 +83,20 @@ function readDuration(file: File): Promise<number | undefined> {
 
 export function NewTaskForm({
   workers,
-  onBusyChange,
+  open,
+  onClose,
   onPublished,
 }: {
   workers: ManagedUser[];
-  onBusyChange: (busy: boolean) => void;
+  open: boolean;
+  onClose: () => void;
   onPublished: (task: AdminTask) => void;
 }) {
   const [options, setOptions] = useState<Options | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState(0);
+  const [previewing, setPreviewing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [name, setName] = useState("");
@@ -116,7 +128,7 @@ export function NewTaskForm({
   const filesRef = useRef<FileRow[]>([]);
   const draftRef = useRef<string | null>(null);
   const [hasDraft, setHasDraft] = useState(false);
-  const errorRef = useRef<HTMLDivElement>(null);
+  const form = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -133,10 +145,6 @@ export function NewTaskForm({
   function updateFile(key: string, patch: Partial<FileRow>) {
     changeFiles(filesRef.current.map((f) => f.key === key ? { ...f, ...patch } : f));
   }
-  function working(value: boolean) {
-    setBusy(value);
-    onBusyChange(value);
-  }
 
   const restricted = ["juvenile", "parental_rights", "termination"].includes(caseType);
   const protectedCase = protect || restricted;
@@ -148,38 +156,32 @@ export function NewTaskForm({
   const duration = recordings.reduce((sum, f) => sum + (f.duration ?? 0), 0);
   const unknownDuration = recordings.some((f) => f.duration === undefined);
 
-  function addFiles(list: FileList | null, kind: UploadKind) {
-    if (!list) return;
+  function addFiles(list: File[]) {
     try {
-      const added = Array.from(list).map((file) => {
+      const added = list.map((file) => {
         if (!file.size) throw new Error(`${file.name} is empty.`);
         if (file.name.length > 200) throw new Error("File names must be 200 characters or fewer.");
-        const mime = uploadMime(file);
-        const audio = mime.startsWith("audio/") || mime.startsWith("video/");
-        if ((kind === "recording") !== audio) {
-          throw new Error(kind === "recording" ? "Choose an audio or video recording." : "Choose a PDF or DOCX document.");
-        }
-        return { key: crypto.randomUUID(), file, kind };
+        const recording = /^(audio|video)\//.test(uploadMime(file));
+        return { key: crypto.randomUUID(), file, kind: (recording ? "recording" : "reference") as UploadKind };
       });
-      if (kind === "transcript" && (added.length > 1 || filesRef.current.some((f) => f.kind === "transcript"))) {
-        throw new Error("Upload one source transcript for proofreading.");
-      }
+      const documents = added.filter((row) => row.kind === "reference");
+      // One document sent for proofreading is the transcript to proofread. It can be changed in the list.
+      if (role === "proofreader" && documents.length === 1 && !filesRef.current.some((f) => f.kind === "transcript")) documents[0].kind = "transcript";
       if (filesRef.current.length + added.length > 100) throw new Error("Upload up to 100 files per task.");
       changeFiles([...filesRef.current, ...added]);
       setError(null);
-      if (kind === "recording") {
-        for (const row of added) {
-          void readDuration(row.file).then((value) => {
-            const current = filesRef.current.find((f) => f.key === row.key);
-            if (current && !current.clean && value !== undefined) updateFile(row.key, { duration: value });
-          });
-        }
+      for (const row of added) {
+        if (row.kind !== "recording") continue;
+        void readDuration(row.file).then((value) => {
+          const current = filesRef.current.find((f) => f.key === row.key);
+          if (current && !current.clean && value !== undefined) updateFile(row.key, { duration: value });
+        });
       }
     } catch (e) { setError(errorText(e)); }
   }
 
   async function removeFile(row: FileRow) {
-    working(true);
+    setBusy(true);
     try {
       if (row.mediaId && draftRef.current) {
         await api(`/admin/task-drafts/${draftRef.current}/uploads/${row.mediaId}`, { method: "DELETE" });
@@ -187,7 +189,7 @@ export function NewTaskForm({
       changeFiles(filesRef.current.filter((f) => f.key !== row.key));
       setError(null);
     } catch (e) { setError(errorText(e)); }
-    finally { working(false); }
+    finally { setBusy(false); }
   }
 
   async function changeDocumentKind(row: FileRow, kind: UploadKind) {
@@ -195,14 +197,14 @@ export function NewTaskForm({
       setError("Upload one source transcript for proofreading.");
       return;
     }
-    working(true);
+    setBusy(true);
     try {
       if (row.mediaId && draftRef.current) {
         await api(`/admin/task-drafts/${draftRef.current}/uploads/${row.mediaId}`, { method: "DELETE" });
       }
       updateFile(row.key, { kind, mediaId: undefined, uploaded: false, clean: false, status: undefined });
     } catch (e) { setError(errorText(e)); }
-    finally { working(false); }
+    finally { setBusy(false); }
   }
 
   function addTerm() {
@@ -218,7 +220,7 @@ export function NewTaskForm({
   }
 
   async function discardDraft() {
-    working(true);
+    setBusy(true);
     try {
       if (draftRef.current) await api(`/admin/task-drafts/${draftRef.current}`, { method: "DELETE" });
       draftRef.current = null;
@@ -226,40 +228,56 @@ export function NewTaskForm({
       changeFiles(filesRef.current.map((f) => ({ key: f.key, file: f.file, kind: f.kind, duration: f.duration })));
       setError(null);
     } catch (e) { setError(errorText(e)); }
-    finally { working(false); }
+    finally { setBusy(false); }
+  }
+
+  /** What the Files step needs. Throws the message to show. */
+  function checkFiles() {
+    if (!name.trim()) throw new Error("Enter the name of the task.");
+    if (!clientId) throw new Error("Choose a client or LexScribe.");
+    if (!recordings.length) throw new Error("Upload at least one recording.");
+    const sources = files.filter((f) => f.kind === "transcript").length;
+    if (role === "proofreader" && sources !== 1) throw new Error("Upload one source transcript for proofreading.");
+    if (role === "transcriber" && sources) {
+      throw new Error("Change the source transcript to a reference document, or choose Proofreading as the task type.");
+    }
+  }
+
+  /** What the Details step needs. Throws the message to show. */
+  function checkDetails() {
+    if (!inFuture(due)) throw new Error("Choose a due date and time in the future.");
+    const entries = [...glossary];
+    if (term.term.trim()) entries.push({ ...term, term: term.term.trim(), expansion: term.expansion.trim() });
+    if (new Set(entries.map((g) => g.term)).size !== entries.length) throw new Error("Each glossary term must be unique.");
+    let protectedIdentities: Record<string, string> | null = null;
+    if (protectedCase) {
+      if (!identitiesConfirmed) throw new Error("Confirm the protected names and initials.");
+      protectedIdentities = {};
+      for (const line of identities.split("\n").filter((s) => s.trim())) {
+        const split = line.lastIndexOf("=");
+        if (split < 1 || !line.slice(split + 1).trim()) throw new Error("Use one Full Name = Initials entry per line.");
+        protectedIdentities[line.slice(0, split).trim()] = line.slice(split + 1).trim();
+      }
+    }
+    return { entries, protectedIdentities };
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setError(null);
-    working(true);
+    if (!checkFields(form.current)) return;
+    if (step < LAST_STEP) {
+      try {
+        if (step === 0) checkFiles(); else checkDetails();
+        setStep(step + 1);
+      } catch (e) { setError(errorText(e)); }
+      return;
+    }
+    setBusy(true);
     try {
-      if (!name.trim()) throw new Error("Enter the name of the task.");
-      if (!clientId) throw new Error("Choose a client or LexScribe.");
-      if (!recordings.length) throw new Error("Upload at least one recording.");
-      if (role === "proofreader" && files.filter((f) => f.kind === "transcript").length !== 1) {
-        throw new Error("Upload one source transcript for proofreading.");
-      }
-      if (role === "transcriber" && files.some((f) => f.kind === "transcript")) {
-        throw new Error("Change the source transcript to a reference document, or choose the proofreader role.");
-      }
-      if (!due) throw new Error("Choose a due date and time in the future.");
-
-      const entries = [...glossary];
-      if (term.term.trim()) entries.push({ ...term, term: term.term.trim(), expansion: term.expansion.trim() });
-      if (new Set(entries.map((g) => g.term)).size !== entries.length) throw new Error("Each glossary term must be unique.");
-
-      let protectedIdentities: Record<string, string> | null = null;
-      if (protectedCase) {
-        if (!identitiesConfirmed) throw new Error("Confirm the protected names and initials.");
-        protectedIdentities = {};
-        for (const line of identities.split("\n").filter((s) => s.trim())) {
-          const split = line.lastIndexOf("=");
-          if (split < 1 || !line.slice(split + 1).trim()) throw new Error("Use one Full Name = Initials entry per line.");
-          protectedIdentities[line.slice(0, split).trim()] = line.slice(split + 1).trim();
-        }
-      }
+      checkFiles();
+      const { entries, protectedIdentities } = checkDetails();
 
       const body = {
         name: name.trim(),
@@ -321,7 +339,7 @@ export function NewTaskForm({
         );
         if (result.scan_status !== "clean") {
           updateFile(row.key, { status: "Failed security scan" });
-          throw new Error(`${row.file.name} did not pass the security scan. Remove it and upload another file.`);
+          throw new Error(`${row.file.name} did not pass the security scan. Go back to Files, remove it and choose another.`);
         }
         updateFile(row.key, {
           clean: true,
@@ -341,28 +359,68 @@ export function NewTaskForm({
       onPublished(task);
     } catch (e) {
       setError(errorText(e));
-      setTimeout(() => errorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
     } finally {
       setProgress("");
-      working(false);
+      setBusy(false);
     }
   }
 
+  const client = options?.clients.find((c) => c.id === clientId);
+  const worker = workers.find((w) => w.id === workerId);
+  const terms = glossary.length + (term.term.trim() ? 1 : 0);
+  const summary: [string, string, string?][] = [
+    ["Task", name.trim(), taskType(role)],
+    ["Client / owner", clientId === "lexscribe" ? "LexScribe" : client?.full_name ?? "", client?.email],
+    ["Format", transcriptTypeLabel[format], `${proceedingLabel(proceeding)}, ${caseTypeLabel[caseType]}`],
+    ["Transcript style", verbatim === "clean" ? "Clean verbatim" : "True verbatim", `Timestamps: ${timestamps === "off" ? "not required" : timestamps === "periodic" ? `every ${interval} seconds` : "speaker change"}`],
+    ["Due", due ? new Date(due).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) : "", tierLabel[delivery]],
+    ["Assigned to", worker?.full_name ?? "Open for eligible workers"],
+    ["Estimated pay", `${pay} ${currency}`],
+    ["AI draft", ai ? "Authorized by client" : "Not authorized", ai ? (externalAi ? "External AI allowed" : "Self-hosted only") : undefined],
+    ["Worker clearance", words(effectiveClearance), [sensitive && "Sensitive information", protectedCase && "Protected initials"].filter(Boolean).join(", ") || undefined],
+    ["Matter glossary", terms ? `${terms} ${terms === 1 ? "term" : "terms"}` : "None"],
+  ];
+
+  const fileList = <div>
+    <ul className="divide-y divide-line-neutral text-sm text-navy">
+      {files.map((row) => {
+        const recording = row.kind === "recording";
+        return <li key={row.key} className="flex flex-wrap items-center gap-3 py-3">
+          <div className="min-w-0 flex-1"><p className="break-words font-medium">{row.file.name}</p>
+            <p className="text-xs text-muted">
+              {(row.file.size / 1_000_000).toFixed(1)} MB
+              {row.duration !== undefined && ` · ${lengthLabel(row.duration)}`}
+              {!recording && step > 0 && ` · ${row.kind === "transcript" ? "Source transcript" : "Reference document"}`}
+              {row.status && ` · ${row.status}`}
+            </p>
+          </div>
+          {!recording && step === 0 && <select aria-label={`Document type for ${row.file.name}`} value={row.kind}
+            onChange={(e) => void changeDocumentKind(row, e.target.value as UploadKind)}
+            className="rounded-btn border border-line bg-surface px-2 py-1.5 text-sm">
+            <option value="reference">Reference document</option>
+            {(role === "proofreader" || row.kind === "transcript") && <option value="transcript">Source transcript</option>}
+          </select>}
+          <PreviewButton name={row.file.name} recording={recording} open={previewing === row.key} onClick={() => setPreviewing(previewing === row.key ? null : row.key)} />
+          {step === 0 && <button type="button" aria-label={`Remove ${row.file.name}`} onClick={() => void removeFile(row)}
+            className="rounded-btn p-2 text-muted hover:text-error"><Trash2 className="size-4" /></button>}
+          {previewing === row.key && <LocalPreview file={row.file} />}
+        </li>;
+      })}
+    </ul>
+    {recordings.length > 0 && <p className="text-xs text-muted">Recording length: {lengthLabel(duration)}{unknownDuration && " (the rest is measured after upload)"}</p>}
+  </div>;
+
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <div ref={errorRef}><InlineError message={error} /></div>
-      {!options && error && (
-        <Button type="button" variant="secondary" onClick={() => setLoadAttempt((n) => n + 1)}>Reload clients</Button>
-      )}
-      <fieldset disabled={busy} className="min-w-0 space-y-4">
-        <Card>
-          <CardTitle>Task information</CardTitle>
-          <div className={grid}>
-            <label className={`${label} sm:col-span-2 lg:col-span-3`}>
+    <OrderStepsModal title="Add task" step={step} open={open} busy={busy} onClose={onClose}>
+      <form ref={form} onSubmit={submit} noValidate className="space-y-5">
+        <fieldset disabled={busy} className="min-w-0 space-y-5">
+          {step === 0 ? <>
+            <div className={grid}>
+            <label className={`${label} sm:col-span-2`}>
               Task name
               <input required maxLength={300} value={name} onChange={(e) => setName(e.target.value)} className={field} placeholder="e.g. Civil deposition excerpt" />
             </label>
-            <label className={`${label} sm:col-span-2 lg:col-span-3`}>
+            <label className={`${label} sm:col-span-2`}>
               Client / owner
               <select required value={clientId} onChange={(e) => setClientId(e.target.value)} className={field}>
                 <option value="">{options ? "Choose a client or LexScribe" : "Loading…"}</option>
@@ -377,14 +435,18 @@ export function NewTaskForm({
                 <option value="proofreader">Proofreading</option>
               </select>
             </label>
-            <label className={label}>
-              Case type
-              <select value={caseType} onChange={(e) => {
-                setCaseType(e.target.value as CaseType); setIdentitiesConfirmed(false);
-              }} className={field}>
-                {Object.entries(caseTypeLabel).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-              </select>
-            </label>
+            </div>
+            <div className="space-y-2">
+              <label className={label}>Audio, video, PDF or Word files
+                <input type="file" multiple accept={`${acceptedFiles("recording")},${acceptedFiles("reference")}`} className={field}
+                  onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
+              </label>
+              {files.length ? fileList : <p className="flex items-center gap-2 text-xs text-muted"><Upload className="size-4" aria-hidden />You can choose more than one file.</p>}
+            </div>
+          </> : step === 1 ? <>
+            <section className={section}>
+              <h3 className="mb-3 text-sm font-semibold text-navy">Assignment and pay</h3>
+              <div className={grid}>
             <label className={label}>
               Assign to
               <select value={workerId} onChange={(e) => setWorkerId(e.target.value)} className={field}>
@@ -404,69 +466,10 @@ export function NewTaskForm({
               Currency
               <input required pattern="[A-Za-z]{3}" minLength={3} maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} className={field} />
             </label>
-          </div>
-        </Card>
-
-        <Card>
-          <CardTitle>Files</CardTitle>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className={`${label} rounded-btn border border-dashed border-line p-4`}>
-              <span className="flex items-center gap-2"><Upload className="size-4" aria-hidden />Upload recordings</span>
-              <input type="file" multiple accept=".mp3,.wav,.m4a,.ogg,.webm,.mp4" className={`${field} text-xs`}
-                onChange={(e) => { addFiles(e.target.files, "recording"); e.target.value = ""; }} />
-              <span className="mt-1 block text-xs font-normal text-muted">MP3, WAV, M4A, OGG, WebM or MP4</span>
-            </label>
-            <label className={`${label} rounded-btn border border-dashed border-line p-4`}>
-              <span className="flex items-center gap-2"><Upload className="size-4" aria-hidden />
-                {role === "proofreader" ? "Upload source transcript or references" : "Upload reference documents (optional)"}
-              </span>
-              <input type="file" multiple accept=".pdf,.docx" className={`${field} text-xs`}
-                onChange={(e) => {
-                  const list = e.target.files;
-                  const kind = role === "proofreader" && !filesRef.current.some((f) => f.kind === "transcript") && list?.length === 1
-                    ? "transcript" : "reference";
-                  addFiles(list, kind);
-                  e.target.value = "";
-                }} />
-              <span className="mt-1 block text-xs font-normal text-muted">PDF or DOCX</span>
-            </label>
-          </div>
-          {files.length > 0 && (
-            <ul className="mt-4 divide-y divide-line-neutral">
-              {files.map((row) => (
-                <li key={row.key} className="flex flex-wrap items-center gap-3 py-3 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words font-medium text-navy">{row.file.name}</p>
-                    <p className="text-xs text-muted">
-                      {(row.file.size / 1024 / 1024).toFixed(2)} MB
-                      {row.duration !== undefined && ` · ${formatDuration(row.duration)}`}
-                      {row.status && ` · ${row.status}`}
-                    </p>
-                  </div>
-                  {row.kind === "recording" ? <span className="text-xs text-muted">Recording</span> : (
-                    <select aria-label={`Document type for ${row.file.name}`} value={row.kind}
-                      onChange={(e) => void changeDocumentKind(row, e.target.value as UploadKind)}
-                      className="rounded-btn border border-line bg-surface px-2 py-1.5 text-sm">
-                      <option value="reference">Reference document</option>
-                      {role === "proofreader" && <option value="transcript">Source transcript</option>}
-                      {role !== "proofreader" && row.kind === "transcript" && <option value="transcript">Source transcript</option>}
-                    </select>
-                  )}
-                  <button type="button" aria-label={`Remove ${row.file.name}`} onClick={() => void removeFile(row)}
-                    className="rounded-btn p-2 text-muted hover:bg-cream hover:text-error"><Trash2 className="size-4" /></button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="mt-4 text-sm text-navy">
-            <span className="font-medium">Recording length:</span>{" "}
-            {recordings.length === 0 ? "Calculated from uploaded recordings" :
-              unknownDuration ? `${formatDuration(duration)} (remaining duration will be measured after upload)` : formatDuration(duration)}
-          </p>
-        </Card>
-
-        <Card>
-          <CardTitle>Transcript format</CardTitle>
+              </div>
+            </section>
+        <section className={section}>
+          <h3 className="mb-3 text-sm font-semibold text-navy">Transcript format</h3>
           <div className={grid}>
             <label className={label}>
               Transcript format
@@ -485,12 +488,20 @@ export function NewTaskForm({
               Proceeding
               <select value={proceeding} onChange={(e) => setProceeding(e.target.value)} className={field}>
                 {(format === "plain_verbatim" ? ["non_court"] : ["hearing", "trial", "motion", "deposition", "euo", "sworn_statement"])
-                  .map((p) => <option key={p} value={p}>{p.replaceAll("_", " ")}</option>)}
+                  .map((p) => <option key={p} value={p}>{proceedingLabel(p)}</option>)}
+              </select>
+            </label>
+            <label className={label}>
+              Case type
+              <select value={caseType} onChange={(e) => {
+                setCaseType(e.target.value as CaseType); setIdentitiesConfirmed(false);
+              }} className={field}>
+                {Object.entries(caseTypeLabel).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
               </select>
             </label>
           </div>
           {profile && (
-            <div className="mt-4 rounded-btn bg-cream/50 p-4">
+            <div className="mt-4 rounded-btn bg-cream p-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-muted">Format profile</p>
               <p className="mt-1 font-semibold text-navy">{profile.label}</p>
               <p className="mt-1 text-sm text-navy-soft">Verbatim: {profile.verbatim_mode === "clean" ? "Clean" : "True"} · {profile.lines_per_page} lines/page</p>
@@ -502,7 +513,7 @@ export function NewTaskForm({
           <details className="mt-4 rounded-btn border border-line p-3">
             <summary className="cursor-pointer text-sm font-semibold text-navy">Document style and court details</summary>
             <div className={`${grid} mt-4`}>
-              <div className="flex flex-wrap gap-4 sm:col-span-2 lg:col-span-3">
+              <div className="flex flex-wrap gap-4 sm:col-span-2">
                 {(["include_index", "include_appearances", "b3_ruled"] as const).map((key) => (
                   <label key={key} className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={template[key] ?? key !== "b3_ruled"}
@@ -535,10 +546,10 @@ export function NewTaskForm({
               ))}
             </div>
           </details>
-        </Card>
+        </section>
 
-        <Card>
-          <CardTitle>Task requirements</CardTitle>
+        <section className={section}>
+          <h3 className="mb-3 text-sm font-semibold text-navy">Task requirements</h3>
           <div className={grid}>
             <label className={label}>Transcript style
               <select className={field} value={verbatim} onChange={(e) => setVerbatim(e.target.value as typeof verbatim)}>
@@ -613,10 +624,10 @@ export function NewTaskForm({
               </select>
             </label>
           </div>
-        </Card>
+        </section>
 
-        <Card>
-          <CardTitle>Matter glossary</CardTitle>
+        <section className={section}>
+          <h3 className="mb-3 text-sm font-semibold text-navy">Matter glossary</h3>
           <p className="mb-3 text-sm text-muted">Names, places, and exhibits workers see on task details and in the editor.</p>
           <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr_140px_auto] sm:items-end">
             <label className={label}>Term
@@ -641,15 +652,23 @@ export function NewTaskForm({
                 className="rounded-btn p-2 text-muted hover:bg-cream"><Trash2 className="size-4" /></button>
             </li>)}
           </ul>}
-        </Card>
-      </fieldset>
-      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 rounded-card border border-line bg-surface p-4">
-        {progress && <p role="status" className="mr-auto text-sm text-muted">{progress}</p>}
-        {hasDraft && !busy && <Button type="button" variant="secondary" onClick={() => void discardDraft()}>Discard saved draft</Button>}
-        <Button type="submit" disabled={busy || !options || !clientId || !name.trim() || !pay || recordings.length === 0}>
-          {busy ? "Creating…" : hasDraft ? "Retry creating task" : "Add task"}
-        </Button>
-      </div>
-    </form>
+        </section>
+          </> : <>
+            {fileList}
+            <dl className="grid gap-3 text-sm sm:grid-cols-2">
+              {summary.map(([title, value, note]) => <div key={title} className="min-w-0"><dt className="text-xs text-muted">{title}</dt>
+                <dd className="break-words">{value}{note && <span className="block text-muted">{note}</span>}</dd></div>)}
+            </dl>
+          </>}
+        </fieldset>
+        {progress && <p role="status" className="text-xs text-muted">{progress}</p>}
+        <InlineError message={error} />
+        {!options && error && <Button type="button" variant="secondary" onClick={() => setLoadAttempt((n) => n + 1)}>Reload clients</Button>}
+        <OrderStepsFooter step={step} busy={busy} disabled={!options} submitLabel={busy ? "Creating…" : hasDraft ? "Retry creating task" : "Add task"}
+          onBack={() => { setError(null); setStep(step - 1); }}>
+          {hasDraft && !busy && <Button type="button" variant="secondary" onClick={() => void discardDraft()}>Discard saved draft</Button>}
+        </OrderStepsFooter>
+      </form>
+    </OrderStepsModal>
   );
 }

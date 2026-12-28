@@ -9,6 +9,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.core.errors import Forbidden
 from app.models import User
 from app.models.enums import ADMIN_ROLES, WORKER_ROLES, UserRole, UserStatus
 from app.repositories import users as users_repo
@@ -24,12 +25,19 @@ def token_claims(request: Request) -> TokenClaims:
 
 
 # Claims come first so an unauthenticated request is rejected before a database session is opened.
-def current_user(claims: Annotated[TokenClaims, Depends(token_claims)], db: DbSession) -> User:
+def signed_in_user(claims: Annotated[TokenClaims, Depends(token_claims)], db: DbSession) -> User:
+    """Whoever is signed in, even before they replace a temporary password. Only for the session and that change."""
     user = users_repo.by_auth_subject(db, claims.subject)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "No LexScribe account for this sign-in")
     if user.status != UserStatus.ACTIVE:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Account is {user.status}")
+    return user
+
+
+def current_user(user: Annotated[User, Depends(signed_in_user)]) -> User:
+    if user.must_change_password:
+        raise Forbidden("Choose your own password before you continue", code="PASSWORD_CHANGE_REQUIRED")
     return user
 
 
@@ -80,3 +88,4 @@ CurrentWorker = Annotated[User, Depends(current_worker)]
 CurrentAdmin = Annotated[User, Depends(current_admin)]
 CurrentSuperAdmin = Annotated[User, Depends(current_super_admin)]
 CurrentUser = Annotated[User, Depends(current_user)]
+SignedInUser = Annotated[User, Depends(signed_in_user)]

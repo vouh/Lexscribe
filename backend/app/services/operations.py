@@ -11,7 +11,7 @@ from sqlalchemy import func, or_, select, true
 from app.models import Assignment, AuditLog, ContactMessage, Order, PayrollRecord, TaskClaim, User
 from app.models.enums import AssignmentRole, AssignmentStatus, OrderStatus, PayrollStatus, UserStatus
 from app.models.production import DeliveryVersion, PaymentEvent, Quote, RevisionRequest
-from app.services import intake
+from app.services import audit_text, intake
 
 _OPEN_TASKS = (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED)
 _DAILY_LIMIT = 62  # Overview graphs show days up to about two months, then months.
@@ -363,7 +363,8 @@ def _audit_row(row: AuditLog, name: str | None) -> dict:
     }
 
 
-def audit_search(db, *, q="", since=None, until=None, offset=0, limit=50) -> dict:
+def audit_search(db, *, q="", since=None, until=None, offset=0, limit=50, plain=False) -> dict:
+    """`plain` adds what each entry means in everyday words, for the Audit Logs page."""
     where = []
     if q.strip():
         term = f"%{q.strip()}%"
@@ -371,6 +372,7 @@ def audit_search(db, *, q="", since=None, until=None, offset=0, limit=50) -> dic
         where.append(
             or_(
                 AuditLog.action.ilike(term),
+                AuditLog.action.in_(audit_text.matching(q)),
                 AuditLog.entity_id.ilike(term),
                 User.full_name.ilike(term),
                 User.email.ilike(term),
@@ -383,8 +385,11 @@ def audit_search(db, *, q="", since=None, until=None, offset=0, limit=50) -> dic
         where.append(AuditLog.created_at < until)
     base = select(AuditLog, User.full_name).outerjoin(User, User.id == AuditLog.actor_id).where(*where)
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
-    rows = db.execute(base.order_by(AuditLog.created_at.desc(), AuditLog.id).offset(offset).limit(limit))
-    return {"total": total, "items": [_audit_row(r, n) for r, n in rows]}
+    rows = db.execute(base.order_by(AuditLog.created_at.desc(), AuditLog.id).offset(offset).limit(limit)).all()
+    items = [_audit_row(r, n) for r, n in rows]
+    if plain:
+        items = [item | text for item, text in zip(items, audit_text.explain(db, [r for r, _ in rows]), strict=True)]
+    return {"total": total, "items": items}
 
 
 def payroll(db) -> list[dict]:

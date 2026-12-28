@@ -124,3 +124,23 @@ def test_certifier_can_no_longer_be_assigned(client, db):
     boss, worker = make_worker(db, role=UserRole.SUPER_ADMIN), make_worker(db)
     changed = client.patch(f"/api/v1/admin/users/{worker.id}", json={"role": "certifier"}, headers=token_for(boss))
     assert changed.status_code == 403 and changed.json()["code"] == "ROLE_NOT_ASSIGNABLE"
+
+
+def test_temporary_password_only_lets_them_choose_their_own(client, db):
+    boss = make_worker(db, role=UserRole.SUPER_ADMIN)
+    assert client.post("/api/v1/admin/users", json=NEW_WORKER, headers=token_for(boss)).status_code == 201
+    user = db.scalar(select(User).where(User.email == "new.worker@example.org"))
+    mine = token_for(user)
+
+    def change(current, new):
+        return client.post("/api/v1/public/change-password", json={"current_password": current, "new_password": new}, headers=mine)
+
+    session = client.get("/api/v1/public/session", headers=mine)
+    assert session.status_code == 200 and session.json()["must_change_password"] is True
+    blocked = client.get("/api/v1/worker/assignments", headers=mine)
+    assert blocked.status_code == 403 and blocked.json()["code"] == "PASSWORD_CHANGE_REQUIRED"
+    assert change("temp-pass-123", "temp-pass-123").json()["code"] == "SAME_PASSWORD"
+    assert change("wrong-password", "my-own-pass-456").status_code == 403
+    assert change("temp-pass-123", "my-own-pass-456").status_code == 200
+    assert client.get("/api/v1/public/session", headers=mine).json()["must_change_password"] is False
+    assert client.get("/api/v1/worker/assignments", headers=mine).status_code == 200

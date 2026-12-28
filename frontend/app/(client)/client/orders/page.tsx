@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { ClipboardList, Plus } from "lucide-react";
@@ -9,7 +10,7 @@ import { inputClass } from "@/components/ui/data-table";
 import { productionApi } from "@/lib/api/production";
 import { useResource } from "@/lib/api/use-resource";
 import { STAGES } from "@/lib/order-labels";
-import { OrderList } from "../_components/client-overview";
+import { isDelivered, OrderList } from "../_components/client-overview";
 import { NewOrderDialog } from "../_components/new-order-dialog";
 
 export default function OrdersPage() {
@@ -28,13 +29,14 @@ export default function OrdersPage() {
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const needle = query.trim().toLowerCase();
-  const inStage = (current: string) => !stage || (stage === "active" ? !["pending", "finalised"].includes(current) : current === stage);
-  const orders = data.filter((o) => inStage(o.stage) && `${o.reference} ${o.matter_name}`.toLowerCase().includes(needle));
+  const open = data.filter((order) => !isDelivered(order));
+  const inStage = (current: string) => !stage || (stage === "active" ? current !== "pending" : current === stage);
+  const orders = open.filter((o) => inStage(o.stage) && `${o.reference} ${o.matter_name}`.toLowerCase().includes(needle));
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3 text-sm text-navy">
         <label className="min-w-52 flex-1"><span className="sr-only">Search</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search orders" className={inputClass} /></label>
-        <label><span className="sr-only">Stage</span><select value={stage} onChange={(e) => setStage(e.target.value)} className={inputClass}><option value="">All stages</option><option value="active">All being worked on</option>{STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
+        <label><span className="sr-only">Stage</span><select value={stage} onChange={(e) => setStage(e.target.value)} className={inputClass}><option value="">All stages</option><option value="active">All being worked on</option>{STAGES.filter((s) => !["awaiting_payment", "finalised"].includes(s.key)).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
         <Button onClick={() => {
           const next = new URLSearchParams(params.toString());
           next.set("new", "1");
@@ -43,7 +45,8 @@ export default function OrdersPage() {
       </div>
       <Card>
         {orders.length ? <OrderList orders={orders} /> : (
-          <EmptyState icon={ClipboardList} title={data.length ? "No orders match" : "No orders yet"} description="" />
+          <EmptyState icon={ClipboardList} title={open.length ? "No orders match" : data.length ? "No orders in progress" : "No orders yet"} description=""
+            action={!open.length && data.length ? <Link href="/client/transcripts" className="text-sm font-semibold text-violet hover:underline">View delivered transcripts</Link> : undefined} />
         )}
       </Card>
       {newOpen && <NewOrderDialog onClose={closeNewOrder} onCreated={() => {

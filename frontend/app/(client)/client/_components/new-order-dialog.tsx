@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { Check as CheckIcon, Trash2, Upload, X } from "lucide-react";
-import { Button } from "@/components/ui/primitives";
+import { Check as CheckIcon, Trash2, Upload } from "lucide-react";
+import { checkFields, LAST_STEP, OrderStepsFooter, OrderStepsModal } from "@/components/ui/order-steps";
 import { InlineError } from "@/components/ui/states";
 import { inputClass } from "@/components/ui/data-table";
 import { acceptedFiles, productionApi, putUpload, uploadMime, type Intake, type Order, type SignedOrderUpload, type UploadKind } from "@/lib/api/production";
@@ -15,7 +15,6 @@ import { lengthLabel, recordingLength } from "@/lib/recording-length";
 import { cn } from "@/lib/utils";
 import { LocalPreview, PreviewButton } from "@/components/production/file-preview";
 
-const STEPS = ["Your order", "Review"];
 const FORMATS = {
   clean: { label: "Plain transcript, easy to read", type: "plain_verbatim", mode: "clean" },
   verbatim: { label: "Plain transcript, word for word", type: "plain_verbatim", mode: "true" },
@@ -67,7 +66,6 @@ type QueuedFile = {
 const isRecording = (file: File) => /^(audio|video)\//.test(uploadMime(file));
 
 export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const uploadsRef = useRef<QueuedFile[]>([]);
   const createdRef = useRef<Order | null>(null);
@@ -88,14 +86,6 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-
-  useEffect(() => {
-    const modal = dialog.current;
-    modal?.showModal();
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { modal?.close(); document.body.style.overflow = previous; };
-  }, []);
 
   const preview = session.data !== null && !["client", "super_admin"].includes(session.data.role);
   const recordings = files.filter((item) => item.recording);
@@ -173,21 +163,17 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
     if (documentWork && documents[0].file.size > MAX_WORKING_DOCUMENT) return "A document to correct can be up to 20 MB. Split it into smaller orders.";
     return null;
   }
-  async function review() {
-    setFailure(null);
-    for (const field of form.current!.querySelectorAll<HTMLInputElement>("input, select, textarea")) if (!field.reportValidity()) return;
-    const stop = problem();
-    if (stop) return setFailure(stop);
-    setStep(1);
-    dialog.current?.scrollTo(0, 0);
-
-  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || preview) return;
-    if (step === 0) return void review();
-    if (!createdRef.current && !form.current!.reportValidity()) return;
-    setBusy(true); setFailure(null);
+    setFailure(null);
+    if (!createdRef.current && !checkFields(form.current)) return;
+    if (step < LAST_STEP) {
+      const stop = step === 0 ? problem() : null;
+      if (stop) setFailure(stop); else setStep(step + 1);
+      return;
+    }
+    setBusy(true);
     let currentFile: string | null = null;
     try {
       if (!createdRef.current) {
@@ -259,90 +245,77 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
   );
 
   return (
-    <dialog ref={dialog} aria-labelledby="new-order-title" onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
-      className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-card border border-line bg-surface p-0 text-navy shadow-xl backdrop:bg-black/45">
-      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface px-5 py-4">
-        <h2 id="new-order-title" className="font-display text-xl font-semibold">New order</h2>
-        <button type="button" aria-label="Close new order" disabled={busy} onClick={onClose} className="rounded-btn p-2 text-muted hover:bg-cream disabled:opacity-50"><X className="size-5" /></button>
-      </header>
-      <div className="p-5">
-        <ol className="mb-6 grid grid-cols-2 gap-2" aria-label="Order steps">
-          {STEPS.map((name, i) => (
-            <li key={name} aria-current={i === step ? "step" : undefined} className={cn("border-t-4 pt-2 text-sm", i < step ? "border-success text-navy" : i === step ? "border-amber font-semibold text-navy" : "border-line text-muted")}>{i + 1}. {name}</li>
-          ))}
-        </ol>
-        {preview && <p role="alert" className="mb-5 rounded-btn border border-amber bg-amber/10 px-4 py-3 text-sm">This account can&apos;t place orders. Sign in with a client account.</p>}
-        <form ref={form} onSubmit={submit} noValidate={step === 0} className="space-y-5">
-          {step === 0 ? <>
-            <div className="space-y-2">
-              <label className="block text-sm text-navy">Audio, video, PDF or Word files
-                <input type="file" multiple accept={`${acceptedFiles("recording")},${acceptedFiles("reference")}`} className={inputClass}
-                  onChange={(event) => { chooseFiles([...(event.target.files ?? [])]); event.target.value = ""; }} />
-              </label>
-              {files.length ? fileList : <p className="flex items-center gap-2 text-xs text-muted"><Upload className="size-4" />You can choose more than one file.</p>}
-            </div>
-            {unreadable && <label className="block text-sm text-navy">Total length of your recordings, in minutes
-              <input type="number" required min="0.1" max="60000" step="any" value={typedMinutes} onChange={(event) => setTypedMinutes(event.target.value)} className={inputClass} />
-              <span className="mt-1 block text-xs text-muted">We couldn&apos;t read the length of every recording.</span>
-            </label>}
-            {recordings.length > 0 && documents.length > 0 && <label className="block text-sm text-navy">What is the document for?
-              <select value={correctDocument ? "correct" : "background"} onChange={(event) => setCorrectDocument(event.target.value === "correct")} className={inputClass}>
-                <option value="background">Background to help with the recording</option><option value="correct">A transcript to correct against the recording</option>
-              </select>
-            </label>}
-            <label className="block text-sm text-navy">What is this about?
-              <textarea required rows={3} maxLength={5000} value={context} onChange={(event) => setContext(event.target.value)} className={inputClass}
-                placeholder="A short explanation, for example: a team meeting with three speakers. Please spell the name Achieng correctly." />
+    <OrderStepsModal title="New order" step={step} busy={busy} onClose={onClose}>
+      {preview && <p role="alert" className="mb-5 rounded-btn border border-amber bg-amber/10 px-4 py-3 text-sm">This account can&apos;t place orders. Sign in with a client account.</p>}
+      <form ref={form} onSubmit={submit} noValidate className="space-y-5">
+        {step === 0 ? <>
+          <div className="space-y-2">
+            <label className="block text-sm text-navy">Audio, video, PDF or Word files
+              <input type="file" multiple accept={`${acceptedFiles("recording")},${acceptedFiles("reference")}`} className={inputClass}
+                onChange={(event) => { chooseFiles([...(event.target.files ?? [])]); event.target.value = ""; }} />
             </label>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <label className="block text-sm text-navy sm:col-span-2">Format
-                <select value={format} onChange={(event) => setFormat(event.target.value as FormatKey)} className={inputClass}>
-                  {Object.entries(FORMATS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
-                </select>
-              </label>
-              <label className="block text-sm text-navy">Turnaround
-                <select value={turnaround} onChange={(event) => { const chosen = event.target.value as Turnaround; setTurnaround(chosen); setNeeded(dateFor(chosen)); }} className={inputClass}>
-                  {Object.entries(TURNAROUND).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </select>
-              </label>
-              <label className="block text-sm text-navy">Date needed
-                <input type="date" required min={day(new Date())} value={needed} onChange={(event) => { const date = event.target.value; setNeeded(date); if (date) setTurnaround(turnaroundFor(date)); }} className={inputClass} />
-              </label>
-              {court && <>
-                <label className="block text-sm text-navy">Proceeding
-                  <select required value={proceeding} onChange={(event) => setProceeding(event.target.value)} className={inputClass}>
-                    <option value="">Choose one</option>{PROCEEDINGS.map((p) => <option key={p} value={p}>{p === "euo" ? "Examination under oath" : words(p)}</option>)}
-                  </select>
-                </label>
-                <label className="block text-sm text-navy">Case type
-                  <select required value={caseType} onChange={(event) => setCaseType(event.target.value)} className={inputClass}>
-                    <option value="">Choose one</option>{CASE_TYPES.map((c) => <option key={c} value={c}>{words(c)}</option>)}
-                  </select>
-                </label>
-              </>}
-            </div>
-          </> : <>
-            {fileList}
-            <dl className="grid gap-3 text-sm sm:grid-cols-2">
-              <div className="sm:col-span-2"><dt className="text-xs text-muted">About</dt><dd className="whitespace-pre-wrap break-words">{context}</dd></div>
-              <div><dt className="text-xs text-muted">Format</dt><dd>{FORMATS[format].label}{court && <span className="block text-muted">{proceeding === "euo" ? "Examination under oath" : words(proceeding)}, {words(caseType)}</span>}</dd></div>
-              <div><dt className="text-xs text-muted">Date needed</dt><dd>{new Date(`${needed}T00:00`).toLocaleDateString("en-US", { dateStyle: "medium" })}<span className="block text-muted">{TURNAROUND[turnaround]}</span></dd></div>
-            </dl>
-            <div className="rounded-btn bg-cream p-4 text-sm" role="status">
-              <p className="font-semibold">We&apos;ll review your files and send an invoice with your confirmed quote.</p>
-              <p className="mt-1 text-muted">Pay 50% of the quoted amount before we start and the remaining 50% when your work is ready.</p>
-            </div>
-            <label className="flex items-start gap-2 text-sm text-navy"><input type="checkbox" required checked={accepted} disabled={busy || !!created} onChange={(event) => setAccepted(event.target.checked)} className="mt-1" />I accept the confidentiality and data-handling terms</label>
-          </>}
-          {created && !busy && <p className="text-sm text-navy">Your order is saved. Retry to finish any remaining uploads, or <Link href={`/client/orders/${created.id}`} className="font-semibold text-violet">open order details</Link>.</p>}
-          {busy && <p role="status" className="text-xs text-muted">{created ? "Uploading and checking files. Keep this window open." : "Saving order..."}</p>}
-          <InlineError message={failure} />
-          <div className="flex justify-between border-t border-line-neutral pt-5">
-            {step === 1 ? <Button type="button" variant="secondary" disabled={busy || !!created} onClick={() => { setFailure(null); setStep(0); }}>Back</Button> : <span />}
-            <Button disabled={busy || preview}>{step === 0 ? "Review order" : busy ? "Saving and uploading..." : created ? "Retry uploads" : "Place order"}</Button>
+            {files.length ? fileList : <p className="flex items-center gap-2 text-xs text-muted"><Upload className="size-4" />You can choose more than one file.</p>}
           </div>
-        </form>
-      </div>
-    </dialog>
+          {unreadable && <label className="block text-sm text-navy">Total length of your recordings, in minutes
+            <input type="number" required min="0.1" max="60000" step="any" value={typedMinutes} onChange={(event) => setTypedMinutes(event.target.value)} className={inputClass} />
+            <span className="mt-1 block text-xs text-muted">We couldn&apos;t read the length of every recording.</span>
+          </label>}
+          {recordings.length > 0 && documents.length > 0 && <label className="block text-sm text-navy">What is the document for?
+            <select value={correctDocument ? "correct" : "background"} onChange={(event) => setCorrectDocument(event.target.value === "correct")} className={inputClass}>
+              <option value="background">Background to help with the recording</option><option value="correct">A transcript to correct against the recording</option>
+            </select>
+          </label>}
+        </> : step === 1 ? <>
+          <label className="block text-sm text-navy">What is this about?
+            <textarea required rows={3} maxLength={5000} value={context} onChange={(event) => setContext(event.target.value)} className={inputClass}
+              placeholder="A short explanation, for example: a team meeting with three speakers. Please spell the name Achieng correctly." />
+          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-sm text-navy sm:col-span-2">Format
+              <select value={format} onChange={(event) => setFormat(event.target.value as FormatKey)} className={inputClass}>
+                {Object.entries(FORMATS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm text-navy">Turnaround
+              <select value={turnaround} onChange={(event) => { const chosen = event.target.value as Turnaround; setTurnaround(chosen); setNeeded(dateFor(chosen)); }} className={inputClass}>
+                {Object.entries(TURNAROUND).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+            </label>
+            <label className="block text-sm text-navy">Date needed
+              <input type="date" required min={day(new Date())} value={needed} onChange={(event) => { const date = event.target.value; setNeeded(date); if (date) setTurnaround(turnaroundFor(date)); }} className={inputClass} />
+            </label>
+            {court && <>
+              <label className="block text-sm text-navy">Proceeding
+                <select required value={proceeding} onChange={(event) => setProceeding(event.target.value)} className={inputClass}>
+                  <option value="">Choose one</option>{PROCEEDINGS.map((p) => <option key={p} value={p}>{p === "euo" ? "Examination under oath" : words(p)}</option>)}
+                </select>
+              </label>
+              <label className="block text-sm text-navy">Case type
+                <select required value={caseType} onChange={(event) => setCaseType(event.target.value)} className={inputClass}>
+                  <option value="">Choose one</option>{CASE_TYPES.map((c) => <option key={c} value={c}>{words(c)}</option>)}
+                </select>
+              </label>
+            </>}
+          </div>
+        </> : <>
+          {fileList}
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            <div className="sm:col-span-2"><dt className="text-xs text-muted">About</dt><dd className="whitespace-pre-wrap break-words">{context}</dd></div>
+            <div><dt className="text-xs text-muted">Format</dt><dd>{FORMATS[format].label}{court && <span className="block text-muted">{proceeding === "euo" ? "Examination under oath" : words(proceeding)}, {words(caseType)}</span>}</dd></div>
+            <div><dt className="text-xs text-muted">Date needed</dt><dd>{new Date(`${needed}T00:00`).toLocaleDateString("en-US", { dateStyle: "medium" })}<span className="block text-muted">{TURNAROUND[turnaround]}</span></dd></div>
+          </dl>
+          <div className="rounded-btn bg-cream p-4 text-sm" role="status">
+            <p className="font-semibold">We&apos;ll review your files and send an invoice with your confirmed quote.</p>
+            <p className="mt-1 text-muted">Pay 50% of the quoted amount before we start and the remaining 50% when your work is ready.</p>
+          </div>
+          <label className="flex items-start gap-2 text-sm text-navy"><input type="checkbox" required checked={accepted} disabled={busy || !!created} onChange={(event) => setAccepted(event.target.checked)} className="mt-1" />I accept the confidentiality and data-handling terms</label>
+        </>}
+        {created && !busy && <p className="text-sm text-navy">Your order is saved. Retry to finish any remaining uploads, or <Link href={`/client/orders/${created.id}`} className="font-semibold text-violet">open order details</Link>.</p>}
+        {busy && <p role="status" className="text-xs text-muted">{created ? "Uploading and checking files. Keep this window open." : "Saving order..."}</p>}
+        <InlineError message={failure} />
+        <OrderStepsFooter step={step} busy={busy} lockBack={!!created} disabled={preview} submitLabel={busy ? "Saving and uploading..." : created ? "Retry uploads" : "Place order"}
+          onBack={() => { setFailure(null); setStep(step - 1); }} />
+      </form>
+    </OrderStepsModal>
   );
 }

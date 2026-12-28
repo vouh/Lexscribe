@@ -6,6 +6,9 @@ const nextConfig: NextConfig = {
   agentRules: false,
   cacheComponents: true,
   partialPrefetching: true,
+  // The admin gate holds a page back until the session is known, which Next.js reports as an "Insight" on every
+  // admin page in development. Only check pages that ask for it with `export const instant`.
+  experimental: { instantInsights: { validationLevel: "manual-warning" } },
   async rewrites() {
     const backend = process.env.BACKEND_INTERNAL_URL ?? "http://127.0.0.1:8001";
     return [{ source: "/backend/:path*", destination: `${backend}/:path*` }];

@@ -38,6 +38,12 @@ export type FinanceSummary = {
 export type AuditRow = {
   id: string; actor: string; action: string; entity_type: string; entity_id: string; details: Record<string, unknown> | null; created_at: string;
 };
+/** An Audit Logs entry, with what it means in plain words. */
+export type AuditEntry = AuditRow & {
+  label: string;
+  about: { label: string; value: string } | null;
+  lines: { label: string; value: string }[];
+};
 export type AdminOrder = Omit<Order, "revisions"> & {
   client: { name: string; email: string };
   tasks: { id: string; role: string; status: string; worker: string | null; due_at: string; pay: string; currency: string }[];
@@ -95,7 +101,7 @@ export const operationsApi = {
   finance: (query: string) => api<FinanceSummary>(`/admin/finance?${query}`),
   stripeLog: (query: string) => api<StripeLog>(`/admin/stripe-events?${query}`),
   margins: () => api<MarginRow[]>("/admin/margins"),
-  audit: (query: string) => api<{ total: number; items: AuditRow[] }>(`/admin/audit?${query}`),
+  audit: (query: string) => api<{ total: number; items: AuditEntry[] }>(`/admin/audit?${query}`),
   payroll: () => api<PayrollRow[]>("/admin/payroll"),
   releaseRetention: () => api("/admin/payroll/release-retention", json("POST")),
   pricing: () => api<{ quote_rules: QuoteRules }>("/public/pricing"),

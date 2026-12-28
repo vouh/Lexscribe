@@ -1,5 +1,6 @@
 """Notifications, sign-in codes, admin operations, pricing rules, volumes and model adapters."""
 
+import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
@@ -330,6 +331,32 @@ def test_audit_search_and_csv_neutralises_formulas(client, db):
     assert "'=HYPERLINK(1)" in text and ",=HYPERLINK" not in text
 
 
+def test_audit_log_explains_entries_in_plain_words(client, db):
+    from app import audit
+    from app.services import audit_text
+
+    _customer, admin, oid = setup_order(client, db)
+    order = db.get(Order, oid)
+    order.matter_name = "Smith v Jones"
+    audit.record(db, actor_id=admin.id, action="task.updated", entity_type="order", entity_id=oid,
+                 meta={"pay": {"from": "6.00 USD", "to": "10 USD"}, "worker_id": str(admin.id), "event_id": "evt_1"})  # fmt: skip
+    audit.record(db, actor_id=admin.id, action="media.scan_completed", entity_type="media_file", entity_id=uuid.uuid4(),
+                 meta={"clean": True, "checksum": "9d66", "duration_seconds": 62})  # fmt: skip
+    db.commit()
+    items = {row["action"]: row for row in get(client, admin, "/admin/audit").json()["items"]}
+    task = items["task.updated"]
+    assert task["label"] == "Changed a task"
+    assert task["about"] == {"label": "Order", "value": f"Smith v Jones ({order.reference})"}
+    assert task["lines"] == [{"label": "Pay", "value": "6.00 USD → 10 USD"}, {"label": "Worker", "value": admin.full_name}]
+    scan = items["media.scan_completed"]
+    assert scan["about"] is None
+    assert scan["lines"] == [{"label": "Passed the security check", "value": "Yes"}, {"label": "Length", "value": "1 min 2 s"}]
+    # Searching works with the words on the page as well as the stored code.
+    assert get(client, admin, "/admin/audit?q=changed a task").json()["total"] == 1
+    assert get(client, admin, "/admin/audit?q=task.updated").json()["total"] == 1
+    assert audit_text.label("something.new_here") == "Something new here"
+
+
 def test_quote_rules_change_estimates_but_not_issued_quotes(client, db):
     _customer, admin, _oid = setup_order(client, db)
     issued = db.scalar(select(Quote)).amount
@@ -535,7 +562,10 @@ def test_stages_follow_the_work_and_admin_can_change_them(client, db):
     assert client.get(pdf, headers=token_for(owner)).status_code == 200
     assert put("completed").status_code == 200
     assert client.get(pdf, headers=token_for(owner)).status_code == 409
-    assert put("finalised").status_code == 200 and len(get(client, owner, "/client/deliveries").json()) == 1
+    assert put("finalised").status_code == 200
+    assert len(get(client, owner, "/client/deliveries").json()) == 1
+    ready = db.query(Notification).filter_by(kind="delivery_ready", user_id=owner.id).all()
+    assert ready and ready[-1].href == f"/client/transcripts/{order.id}"
     assert set(stages.LABELS) == set(stages._BY_STATUS.values()) | {"awaiting_payment", "finalised"}
 
 

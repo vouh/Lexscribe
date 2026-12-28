@@ -1,15 +1,16 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { History } from "lucide-react";
+import { Eye, History } from "lucide-react";
 import { Button, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { DataTable, inputClass } from "@/components/ui/data-table";
-import { operationsApi } from "@/lib/api/operations";
+import { DashboardModal } from "@/components/ui/dashboard-modal";
+import { operationsApi, type AuditEntry } from "@/lib/api/operations";
 import { downloadFile } from "@/lib/api/production";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
-import { dateTime, words } from "@/lib/order-labels";
+import { dateTime } from "@/lib/order-labels";
 
 const PAGE = 50;
 
@@ -29,7 +30,11 @@ function filters(form: FormData): string {
   return query.toString();
 }
 
+/** Dates are stored in UTC; show them in the reader's own time. */
+const shown = (value: string) => /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) ? dateTime(value) : value;
+
 export function AuditView() {
+  const [opened, setOpened] = useState<AuditEntry | null>(null);
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
   const [failure, setFailure] = useState<string | null>(null);
@@ -55,15 +60,15 @@ export function AuditView() {
         <EmptyState icon={History} title="No matching records" description="Change the search or dates." />
       ) : (
         <>
-          <DataTable headers={["Time", "Action", "Person", "Record", "Details"]} minWidth={900}>
-            {data.items.map((r) => (
-              <tr key={r.id} className="align-top">
-                <td className="whitespace-nowrap">{dateTime(r.created_at)}</td>
-                <td className="font-semibold">{words(r.action)}</td>
-                <td>{r.actor}</td>
-                <td>{words(r.entity_type)}<span className="block font-mono text-xs text-muted">{r.entity_id.slice(0, 13)}</span></td>
-                <td className="max-w-sm text-xs break-words text-muted">
-                  {Object.entries(r.details ?? {}).map(([k, v]) => `${words(k)}: ${typeof v === "object" ? JSON.stringify(v) : v}`).join("; ") || "—"}
+          <DataTable headers={["Time", "Action", "Person", ""]} minWidth={560}>
+            {data.items.map((entry) => (
+              <tr key={entry.id}>
+                <td className="whitespace-nowrap">{dateTime(entry.created_at)}</td>
+                <td className="font-semibold">{entry.label}</td>
+                <td>{entry.actor}</td>
+                <td className="text-right">
+                  <button type="button" title="View details" aria-label={`View details: ${entry.label}, ${dateTime(entry.created_at)}`} onClick={() => setOpened(entry)}
+                    className="inline-flex rounded-btn border border-line p-2 text-navy hover:bg-cream"><Eye className="size-4" aria-hidden /></button>
                 </td>
               </tr>
             ))}
@@ -77,6 +82,13 @@ export function AuditView() {
           </div>
         </>
       )}
+      {opened && <DashboardModal title={opened.label} onClose={() => setOpened(null)}>
+        <dl className="grid gap-x-6 gap-y-3 text-sm text-navy sm:grid-cols-[180px_1fr]">
+          {[{ label: "When", value: dateTime(opened.created_at) }, { label: "Done by", value: opened.actor }, ...(opened.about ? [opened.about] : []), ...opened.lines].map((line, index) => (
+            <div key={index} className="contents"><dt className="text-muted">{line.label}</dt><dd className="mb-2 min-w-0 break-words whitespace-pre-wrap sm:mb-0">{shown(line.value)}</dd></div>
+          ))}
+        </dl>
+      </DashboardModal>}
     </Card>
   );
 }

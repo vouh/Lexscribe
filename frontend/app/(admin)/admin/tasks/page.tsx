@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { Pencil, Plus, Send, Search, Trash2, X } from "lucide-react";
+import { Pencil, Plus, Send, Search, Trash2 } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-modal-provider";
 import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
 import { Button, Card } from "@/components/ui/primitives";
@@ -24,11 +24,9 @@ export default function AdminTasksPage() {
     const [tasks, users] = await Promise.all([adminApi.tasks(), adminApi.users()]);
     return { tasks, users };
   });
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [formMounted, setFormMounted] = useState(false);
   const [formKey, setFormKey] = useState(0);
-  const [busy, setBusy] = useState(false);
   const [openTask, setOpenTask] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -40,14 +38,6 @@ export default function AdminTasksPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [roleFilter, setRoleFilter] = useState("all");
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog || !addOpen) return;
-    dialog.showModal();
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => { dialog.close(); document.body.style.overflow = previous; };
-  }, [addOpen]);
   const tasks = data?.tasks ?? [];
   const activeTask = tasks.find((task) => task.id === openTask);
   const editTask = tasks.find((task) => task.id === editing);
@@ -114,16 +104,9 @@ export default function AdminTasksPage() {
       onSaved={(saved) => { update(saved); setEditing(null); setFailure(null); setNotice("Changes saved."); reload(); }} />}
     {activeTask && <TaskActionsDialog task={activeTask} onClose={() => setOpenTask(null)} onStageChanged={reload}
       onUpdated={update} />}
-    <dialog ref={dialogRef} aria-labelledby="add-task-title" onCancel={(e) => { if (busy) e.preventDefault(); else setAddOpen(false); }}
-      className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-4xl overflow-y-auto rounded-card border border-line bg-surface p-0 text-navy shadow-xl backdrop:bg-black/45">
-      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-surface px-5 py-4">
-        <h2 id="add-task-title" className="font-display text-xl font-semibold">Add task</h2>
-        <button type="button" aria-label="Close add task" disabled={busy} onClick={() => setAddOpen(false)} className="rounded-btn p-2 text-muted hover:bg-cream disabled:opacity-50"><X className="size-5" /></button>
-      </div>
-      <div className="p-4">{formMounted && <NewTaskForm key={formKey} workers={workers} onBusyChange={setBusy} onPublished={() => {
-        setFormKey((key) => key + 1); setFormMounted(false); setAddOpen(false); reload();
-      }} />}</div>
-    </dialog>
+    {formMounted && <NewTaskForm key={formKey} workers={workers} open={addOpen} onClose={() => setAddOpen(false)} onPublished={() => {
+      setFormKey((key) => key + 1); setFormMounted(false); setAddOpen(false); reload();
+    }} />}
   </div>;
 }
 

@@ -34,6 +34,35 @@ def staff_with(client, db, boss, *permissions) -> User:
     return user
 
 
+def test_role_change_audit_names_the_account_and_role(client, db, boss):
+    person = make_worker(db)
+    original_name = person.full_name
+    made = client.post(ROLES, json={"name": "QA Lead", "permission_ids": ["qa.view"]}, headers=token_for(boss))
+    assert made.status_code == 201, made.text
+    changed = client.put(f"{STAFF}/{person.id}", json={"role_id": made.json()["id"]}, headers=token_for(boss))
+    assert changed.status_code == 200, changed.text
+    row = db.scalar(select(AuditLog).where(AuditLog.action == "user.access_changed", AuditLog.entity_id == str(person.id)))
+    assert row.meta["account_name"] == original_name
+    person.full_name = "Renamed member"
+    db.commit()
+    logs = client.get("/api/v1/admin/audit", headers=token_for(boss)).json()["items"]
+    entry = next(item for item in logs if item["id"] == str(row.id))
+    assert entry["label"] == f"Changed {original_name}'s role to QA Lead"
+    assert entry["actor"] == boss.full_name
+
+
+def test_legacy_access_audit_resolves_the_affected_member(db):
+    from app.services import audit_text
+
+    person = make_worker(db)
+    row = AuditLog(action="user.access_changed", entity_type="user", entity_id=str(person.id), meta={"role": "Finance"})
+    assert audit_text.explain(db, [row])[0]["label"] == f"Changed {person.full_name}'s role to Finance"
+    row.meta = {"added": "QA Lead"}
+    assert audit_text.explain(db, [row])[0]["label"] == f"Assigned QA Lead to {person.full_name}"
+    row.meta = {"removed": "QA Lead"}
+    assert audit_text.explain(db, [row])[0]["label"] == f"Removed QA Lead from {person.full_name}"
+
+
 def test_every_admin_endpoint_names_its_permission():
     """A new /admin route without a permission would be open to every admin, so it fails here."""
     allowed = {rbac.current_super_admin, rbac._super_admin_or_read_only}

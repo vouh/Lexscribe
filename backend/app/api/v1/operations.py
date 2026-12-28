@@ -98,7 +98,7 @@ def audit_log(
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> dict:
-    return operations.audit_search(db, q=q, since=since, until=until, offset=offset, limit=limit)
+    return operations.audit_search(db, q=q, since=since, until=until, offset=offset, limit=limit, plain=True)
 
 
 @router.get("/audit.csv", dependencies=[require_permission("audit.view")])

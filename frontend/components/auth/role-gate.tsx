@@ -36,7 +36,8 @@ function RoleGateContent({ area, children }: { area: AppRole; children: ReactNod
   const { data, error } = useResource(() => publicApi.session(), [], 60_000);
 
   const signedOut = error instanceof ApiError && error.status === 401;
-  const allowed = data !== null && canAccessArea(data, area);
+  // Nothing opens until a temporary password has been replaced. The server refuses requests until then too.
+  const allowed = data !== null && !data.must_change_password && canAccessArea(data, area);
   const dashboardAreas = (["admin", "client", "worker"] as AppRole[]).filter(candidate => data !== null && canAccessArea(data, candidate));
 
   useEffect(() => {

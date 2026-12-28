@@ -120,7 +120,8 @@ export function UserManagement() {
   const status = useStatus();
   const pathname = usePathname();
   const [selected, setSelected] = useState<ManagedUser | null>(null);
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  /** What the new person needs from the admin: a setup link or a temporary password. */
+  const [share, setShare] = useState<{ value: string; password: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -155,29 +156,30 @@ export function UserManagement() {
 
   return (
     <>
-      {(msg || err || inviteUrl) && (
+      {(msg || err || share) && (
         <div className="mb-4 space-y-2">
           {msg && <p className="text-sm text-emerald">{msg}</p>}
           {err && <InlineError message={err} />}
-          {inviteUrl && (
+          {share && (
             <div className="rounded-card border border-line bg-cream/50 p-4">
-              <p className="text-sm font-semibold text-navy">Share this setup link</p>
+              <p className="text-sm font-semibold text-navy">{share.password ? "Give them this temporary password" : "Share this setup link"}</p>
               <p className="mt-1 text-xs text-muted">
-                They open it, set their password, then sign in. Copy and send it securely (also emailed when Resend is configured).
+                {share.password ? "It won't be shown again. They sign in with their email and this password, then choose their own."
+                  : "They open it, set their password, then sign in. Copy and send it securely (also emailed when Resend is configured)."}
               </p>
               <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
                 <code className="flex-1 truncate rounded-lg border border-line bg-surface px-3 py-2 text-xs text-navy">
-                  {inviteUrl}
+                  {share.value}
                 </code>
                 <Button
                   type="button"
                   onClick={() => {
-                    void navigator.clipboard.writeText(inviteUrl);
-                    setMsg("Invite link copied.");
+                    void navigator.clipboard.writeText(share.value);
+                    setMsg(share.password ? "Temporary password copied." : "Invite link copied.");
                   }}
                 >
                   <Copy className="size-4" />
-                  Copy link
+                  {share.password ? "Copy password" : "Copy link"}
                 </Button>
               </div>
             </div>
@@ -194,9 +196,12 @@ export function UserManagement() {
           <option value="">All permissions</option>{options((u) => u.permissions ?? []).map((id) => <option key={id} value={id}>{id.replace(".", " · ")}</option>)}
         </select>
         <button type="button" onClick={reload} disabled={loading} className={ghostPill}>{loading ? "Refreshing…" : "Refresh"}</button>
-        {canEdit && <button type="button" onClick={() => { setAdding(true); setMsg(null); setErr(null); setInviteUrl(null); }} className={solidPill}><Plus className="size-4" aria-hidden />Add new account</button>}
+        {canEdit && <button type="button" onClick={() => { setAdding(true); setMsg(null); setErr(null); setShare(null); }} className={solidPill}><Plus className="size-4" aria-hidden />Add new account</button>}
       </div>
-      {adding && <AddAccount onClose={() => setAdding(false)} onCreated={(message, url) => { setAdding(false); setMsg(message); setInviteUrl(url); reload(); }} />}
+      {adding && <AddAccount onClose={() => setAdding(false)} onCreated={(message, made) => {
+        const value = made.password ?? made.inviteUrl;
+        setAdding(false); setMsg(message); setShare(value ? { value, password: !!made.password } : null); reload();
+      }} />}
 
       {loading && !data ? (
         <LoadingCard rows={5} />
@@ -306,7 +311,7 @@ export function UserManagement() {
               setErr(null);
               try {
                 const res = await adminApi.resendInvite(selected.id);
-                setInviteUrl(res.invite_url);
+                setShare(res.invite_url ? { value: res.invite_url, password: false } : null);
                 setMsg(`Fresh invite ready for ${res.sent_to}.`);
                 setSelected(null);
                 reload();

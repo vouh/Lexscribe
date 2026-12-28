@@ -30,7 +30,6 @@ function SettingsForm({ settings, onSave }: { settings: NotificationSettings; on
   }
   return <Card>
     <CardTitle>Notification emails</CardTitle>
-    <p className="mb-3 text-sm text-muted">Receive support messages, replies and admin alerts at these addresses.</p>
     <Can need="settings.edit"><form onSubmit={add} className="flex max-w-xl items-center gap-2">
       <input type="email" required maxLength={254} aria-label="Notification email address" placeholder="team@company.com"
         value={email} onChange={(event) => setEmail(event.target.value)} disabled={busy || emails.length >= 20}

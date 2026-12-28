@@ -99,6 +99,14 @@ Only the most specific matching sidebar link is highlighted. Assessment Scores m
 
 The home page keeps its full hero with the "Court-ready legal transcripts for your firm" headline. Other public-page banners must not show marketing headlines, explanatory descriptions or breadcrumbs. Keep their navigation compact; content belongs in the page body.
 
+### Audit Logs page
+
+The table shows the time, action and person; the eye button opens the rest. `services/audit_text.py` turns the stored codes into plain words, so give a new `audit.record` action a name there (an unknown one falls back to its code in words). The CSV export keeps the stored codes and record ids.
+
+### Temporary passwords
+
+**Add new account** asks for a temporary password (typed or generated, shown once to copy), or can email a setup link instead. While `users.must_change_password` is true the server answers every request except the session, the password change and signing out with `PASSWORD_CHANGE_REQUIRED`, and the site opens `/change-password`. The new password must differ from the temporary one. Everyone else can use the same page from My Profile.
+
 ### Staff roles and permissions
 
 `users.role` picks the dashboard. What an admin can do there comes from the database: `user_access_roles` → `access_roles` → `access_role_permissions` → `permissions`. One person can have several roles and holds everything any of them grants, except that Read Only always wins. Super admins always have everything and are not a row in the roles table.
@@ -113,7 +121,7 @@ Permissions are listed in `CATALOG` in `backend/app/services/access.py` and copi
 
 ## Client order entry
 
-Clients create orders from **My Orders → New order**. The modal keeps the intake fields and includes recordings, source transcripts and optional reference uploads, followed by delivery settings and review. The recording count comes from selected files. Uploads start after the order is saved and use the existing private storage and scanning workflow; progress and results stay inside the modal. Retrying an upload uses the saved order and skips files already checked. Rejected files can be replaced inside the modal before retrying. Files and quote cards are omitted from the order details page; invoices remain in the separate Invoices page.
+Finished transcripts, their other files (extra files, redacted copies, volumes, older versions) and revision requests are on **Delivered Transcripts**, a list like My Orders whose **Details** page is the order page plus those sections and without Track. An order leaves **My Orders** once its stage is Awaiting payment or Finalised and is listed under Delivered Transcripts instead; an unpaid one shows **Pending payment**, with **Pay now** under Details, until the balance is paid. Clients create orders from **My Orders → New order**. It and the admin **Add task** window share the same frame and three steps, Files, Details and Review (`components/ui/order-steps.tsx`). The modal keeps the intake fields and includes recordings, source transcripts and optional reference uploads, followed by delivery settings and review. The recording count comes from selected files. Uploads start after the order is saved and use the existing private storage and scanning workflow; progress and results stay inside the modal. Retrying an upload uses the saved order and skips files already checked. Rejected files can be replaced inside the modal before retrying. Files and quote cards are omitted from the order details page; invoices remain in the separate Invoices page.
 
 The separate New Order navigation item has been removed. Existing `/client/new-order` bookmarks redirect to `/client/orders?new=1`, which opens the same modal. Closing an unfinished modal before saving discards its local draft; an order already saved remains in My Orders.
 

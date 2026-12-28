@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { CircleCheck, CirclePlus, Plus } from "lucide-react";
 import { StepIcon } from "@/components/admin/step-icon";
@@ -68,9 +68,9 @@ export function RolesView() {
 }
 
 const STEPS = [
-  { title: "Account", hint: "Choose member", sub: "Select the member", icon: "person" },
-  { title: "Role", hint: "Choose role", sub: "Set their main role", icon: "badge" },
-  { title: "Access", hint: "Choose access", sub: "Choose dashboards", icon: "dashboard" },
+  { title: "Account", icon: "person" },
+  { title: "Role", icon: "badge" },
+  { title: "Access", icon: "dashboard" },
 ] as const;
 
 function AssignRole({ permissions, roles, staff, onSaved }: Data & { onSaved: () => void }) {
@@ -91,11 +91,8 @@ function AssignRole({ permissions, roles, staff, onSaved }: Data & { onSaved: ()
   const role = roles.find((item) => item.id === roleId);
   const everything = permissions.map((p) => p.id);
   const isSuper = roleId === SUPER;
-  const roleName = isSuper ? "Super Admin" : role?.name;
   const base = role?.permission_ids ?? [];
   const customised = !!role && !role.is_read_only && !same(chosen, base);
-  const added = chosen.filter((id) => !base.includes(id)).length;
-  const removed = base.filter((id) => !chosen.includes(id)).length;
   const done = [!!person, !!roleId, !!roleId && chosen.length > 0];
   const canSave = !!session?.super_admin && !!person && !!roleId && !busy;
 
@@ -118,9 +115,7 @@ function AssignRole({ permissions, roles, staff, onSaved }: Data & { onSaved: ()
     setBusy(true); setFailure(null); setNotice(null);
     try {
       await accessApi.assign(person.id, isSuper ? { super_admin: true } : { role_id: roleId, permission_ids: customised ? chosen : undefined });
-      setNotice(isSuper ? `${person.name} is now a Super Admin with access to everything.`
-        : customised ? `${person.name} now has ${chosen.length} permissions, saved as their own version of ${roleName}.`
-        : `${person.name}'s role and access have been updated.`);
+      setNotice("Access updated.");
       if (isSuper) { setPersonId(""); setRoleId(""); setChosen([]); setStep(0); }
       onSaved();
     } catch (cause) { setFailure(errorMessage(cause)); }
@@ -128,13 +123,8 @@ function AssignRole({ permissions, roles, staff, onSaved }: Data & { onSaved: ()
   }
 
   return <section className="px-1 py-2 sm:px-2">
-    <h2 className="font-display text-[28px] leading-tight text-navy sm:text-[32px]">Roles &amp; access</h2>
-    <div className="mx-auto mt-10 max-w-3xl text-center">
-      <p className="font-display text-[17px] text-navy sm:text-[18px]">Tap the three bubbles from left to right to update a member.</p>
-      <p className="mt-1.5 text-sm text-muted">Choose the account, set their primary role, then select the dashboards they can access.</p>
-    </div>
-    <div className="mx-auto mt-10 grid max-w-3xl grid-cols-3 gap-2 sm:gap-8">
-      {STEPS.map(({ title, hint, sub, icon }, index) => {
+    <div className="mx-auto mt-2 grid max-w-3xl grid-cols-3 gap-2 sm:gap-8">
+      {STEPS.map(({ title, icon }, index) => {
         const active = step === index;
         return <button key={title} type="button" onClick={() => setStep(index)} disabled={index > 0 && !done[index - 1]} aria-current={active ? "step" : undefined}
           className="flex min-w-0 flex-col items-center text-center disabled:cursor-not-allowed">
@@ -143,51 +133,36 @@ function AssignRole({ permissions, roles, staff, onSaved }: Data & { onSaved: ()
             <StepIcon name={icon} filled={active} />
           </span>
           <span className={cn("mt-3 text-[11px] font-semibold tracking-[0.18em] uppercase", active || done[index] ? "text-navy" : "text-muted")}>{title}</span>
-          <span className={cn("mt-1 text-sm", active ? "text-navy" : "text-muted")}>{hint}</span>
-          <span className="mt-0.5 hidden text-xs text-muted sm:block">{sub}</span>
         </button>;
       })}
     </div>
-
     <div className={cn(panel, "mx-auto mt-8 min-h-[118px] max-w-2xl p-4 sm:p-5")}>
-      {step === 0 && <label className="block"><span className={label}>Staff account</span>
+      {step === 0 && <label className="block"><span className={label}>Account</span>
         <select value={personId} disabled={busy} onChange={(event) => choosePerson(event.target.value)} className={cn(inputClass, "mt-2")}>
-          <option value="">Choose a staff member…</option>
+          <option value="">Choose account</option>
           {[["Staff", editable.filter((p) => p.account === "admin")] as const, ["Workers", editable.filter((p) => p.account !== "admin")] as const].map(([group, people]) =>
             people.length > 0 && <optgroup key={group} label={group}>{people.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.email}</option>)}</optgroup>)}
         </select>
-        <span className="mt-2 block text-xs text-muted">Existing Super Admins are protected and not listed here.</span>
       </label>}
-      {step === 1 && <label className="block"><span className={label}>Primary role for {person?.name ?? "this account"}</span>
-        <select value={roleId} disabled={busy} onChange={(event) => chooseRole(event.target.value)} className={cn(inputClass, "mt-2")}>
-          <option value="">Choose a role…</option>
-          <option value={SUPER}>Super Admin · full access to everything</option>
-          {roles.filter((item) => !item.base_role_id).map((item) => <option key={item.id} value={item.id}>{item.name}{item.is_read_only ? " · view only" : ""}</option>)}
+      {step === 1 && <label className="block"><span className={label}>Role</span>
+        <select value={roleId} disabled={busy || !person} onChange={(event) => chooseRole(event.target.value)} className={cn(inputClass, "mt-2")}>
+          <option value="">Choose role</option>
+          <option value={SUPER}>Super Admin</option>
+          {roles.filter((item) => !item.base_role_id || item.id === roleId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
-        <span className="mt-2 block text-xs text-muted">Selecting a role replaces this account&apos;s current role assignments.{person && person.roles.length > 0 && ` Now: ${person.roles.join(", ")}.`}</span>
       </label>}
-      {step === 2 && (role?.is_read_only ? <p className="rounded-xl border border-line bg-cream p-3 text-sm text-navy">Sees every live dashboard page, including settings. Cannot edit, send, or create accounts.</p> : <div>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0 flex-1 basis-60">
-            <p className={label}>Access for {person?.name ?? "this account"}</p>
-            <p className="mt-1 text-xs text-muted">{isSuper ? "Super Admin always has every permission, including accounts and settings. Give it to owners only."
-              : `Starts with ${roleName}'s permissions. Tick or untick anything from the whole system.`}</p>
-          </div>
-          {!isSuper && <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={() => setChosen(everything)} className={cn(ghostPill, "px-3 py-1.5")}>Select all</button>
-            <button type="button" disabled={busy} onClick={() => setChosen(base)} className={cn(ghostPill, "px-3 py-1.5")}>Match role</button>
-          </div>}
+      {step === 2 && <div className="space-y-4">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-sm font-semibold text-navy">Permissions</h3>
+          {!isSuper && !role?.is_read_only && <button type="button" disabled={busy} onClick={() => setChosen(everything)} className={cn(ghostPill, "px-3 py-1.5")}>Select all</button>}
         </div>
-        <div className="mt-4"><PermissionChips all={permissions} chosen={chosen} onChange={setChosen} disabled={busy || isSuper} /></div>
-        <p className="mt-4 text-xs text-muted">{isSuper ? `All ${permissions.length} permissions.`
-          : customised ? `${chosen.length} of ${permissions.length} permissions · ${added} added, ${removed} removed from ${roleName}. Saved as a personal role, so ${roleName} itself doesn't change.`
-          : `${chosen.length} of ${permissions.length} permissions · exactly ${roleName}.`}</p>
-      </div>)}
+        <PermissionChips all={permissions} chosen={chosen} onChange={setChosen} disabled={busy || isSuper || !!role?.is_read_only} />
+      </div>}
     </div>
     <div className="mx-auto mt-4 max-w-2xl empty:hidden"><InlineError message={failure} />{notice && <p role="status" className="text-center text-sm text-success-ink">{notice}</p>}</div>
     <button type="button" onClick={() => void save()} disabled={!canSave}
       className="mx-auto mt-8 flex min-h-[54px] w-full max-w-2xl items-center justify-center rounded-full bg-amber text-base font-medium tracking-wide text-on-accent disabled:cursor-not-allowed disabled:opacity-40">
-      {busy ? "Saving changes…" : "Save changes"}
+      {busy ? "Saving…" : "Save changes"}
     </button>
   </section>;
 }
@@ -196,6 +171,15 @@ function RoleLibrary({ permissions, roles, staff, refreshing, onChanged }: Data 
   const confirm = useConfirm();
   const manage = !!useSession()?.super_admin;
   const [editing, setEditing] = useState<AccessRole | "new" | null>(null);
+  // The editor opens above the list, so bring it (or the result of saving) into view on every click.
+  const top = useRef<HTMLDivElement>(null);
+  const [jump, setJump] = useState(0);
+  useEffect(() => {
+    if (!jump) return;
+    top.current?.scrollIntoView({ block: "start" });
+    top.current?.focus({ preventScroll: true });
+  }, [jump]);
+  function edit(role: AccessRole | "new") { setEditing(role); setNotice(null); setJump((count) => count + 1); }
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -218,20 +202,22 @@ function RoleLibrary({ permissions, roles, staff, refreshing, onChanged }: Data 
 
   return <>
     <section className={cn(panel, "flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6")}>
-      <div><h3 className="font-display text-lg text-navy">Role library</h3><p className="mt-1 text-sm text-muted">Create roles and choose the permissions each one grants.</p></div>
+      <h3 className="font-display text-lg text-navy">Role library</h3>
       <div className="flex gap-2">
         <button type="button" onClick={onChanged} disabled={refreshing} className={ghostPill}>{refreshing ? "Refreshing…" : "Refresh"}</button>
-        {manage && <button type="button" onClick={() => { setEditing("new"); setNotice(null); }} className={solidPill}><Plus className="size-4" aria-hidden />Add role</button>}
+        {manage && <button type="button" onClick={() => edit("new")} className={solidPill}><Plus className="size-4" aria-hidden />Add role</button>}
       </div>
     </section>
+    <div ref={top} tabIndex={-1} className="scroll-mt-6 space-y-4 outline-none empty:hidden">
     <InlineError message={failure} />
     {notice && <p role="status" className="text-sm text-success-ink">{notice}</p>}
     {editing && <RoleEditor key={editing === "new" ? "new" : editing.id} role={editing === "new" ? null : editing} permissions={permissions} staff={staff}
-      onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setFailure(null); setNotice(message); onChanged(); }} />}
+      onClose={() => setEditing(null)} onSaved={(message) => { setEditing(null); setFailure(null); setNotice(message); setJump((count) => count + 1); onChanged(); }} />}
+    </div>
     <section className={cn(panel, "overflow-hidden")}><ul>
       {row(SUPER, "Super Admin", "All permissions", permissions.length, staff.filter((p) => p.super_admin).length)}
       {roles.map((role) => row(role.id, role.name, role.is_read_only ? "View only" : null, role.permission_ids.length, role.members.length, manage && <>
-        <button type="button" disabled={busy} aria-label={`Edit ${role.name}`} onClick={() => { setEditing(role); setNotice(null); }} className={ghostPill}>{role.is_read_only ? "Assign emails" : "Edit"}</button>
+        <button type="button" disabled={busy} aria-label={`Edit ${role.name}`} onClick={() => edit(role)} className={ghostPill}>{role.is_read_only ? "Assign emails" : "Edit"}</button>
         {!role.is_read_only && <button type="button" disabled={busy} aria-label={`Delete ${role.name}`} onClick={() => void remove(role)} className={cn(outline, "text-error")}>Delete</button>}
       </>))}
     </ul></section>
@@ -259,11 +245,11 @@ function RoleEditor({ role, permissions, staff, onClose, onSaved }: { role: Acce
       onSaved(!role ? "Role created." : role.is_read_only ? "Read Only members updated." : "Role updated.");
     } catch (cause) { setFailure(errorMessage(cause)); setBusy(false); }
   }
-  return <form onSubmit={save} className={cn(panel, "space-y-5 p-6")}>
+  return <form onSubmit={save} aria-label={role ? `Edit ${role.name}` : "New role"} className={cn(panel, "space-y-5 p-6")}>
+    <h3 className="font-display text-lg text-navy">{role ? `Edit ${role.name}` : "New role"}</h3>
     <label className="block max-w-md"><span className={label}>Role name</span>
       <input required autoFocus={!role} maxLength={80} value={name} disabled={busy || role?.is_read_only} onChange={(event) => setName(event.target.value)} placeholder="e.g. Manager" className={inputClass} /></label>
-    {role?.is_read_only ? <p className="text-sm text-muted">Read Only always sees the live dashboard and cannot change, send, or create anything. Choose who has it here.</p>
-      : permissionGroups(permissions).map(([category, items]) => <fieldset key={category} disabled={busy}>
+    {!role?.is_read_only && permissionGroups(permissions).map(([category, items]) => <fieldset key={category} disabled={busy}>
         <legend className="mb-2 font-display text-[15px] text-navy">{category}</legend>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{items.map((permission) => <label key={permission.id} className={tickBox}>
           <input type="checkbox" className="size-4 shrink-0" checked={chosen.includes(permission.id)} onChange={() => setChosen(togglePermission(chosen, permission.id, permissions))} />{permission.label}

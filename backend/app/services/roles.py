@@ -108,6 +108,10 @@ def _store(db: Session, role: AccessRole, permission_ids: set[str]) -> None:
 
 
 def _record(db: Session, actor: User, action: str, entity_id: uuid.UUID, kind: str = "access_role", **meta) -> None:
+    if action == "user.access_changed":
+        account = db.get(User, entity_id)
+        if account is not None:
+            meta["account_name"] = account.full_name
     audit.record(db, actor_id=actor.id, action=action, entity_type=kind, entity_id=entity_id, meta=meta)
 
 

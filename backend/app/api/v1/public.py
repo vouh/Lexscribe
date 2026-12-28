@@ -27,7 +27,7 @@ from app.schemas.public import (
 from app.security.auth import email_proof, local, otp
 from app.security.auth import recovery as password_recovery
 from app.security.auth.passwords import hash_password, verify_password
-from app.security.rbac import CurrentUser, DbSession
+from app.security.rbac import DbSession, SignedInUser
 from app.security.rbac.roles import PERMISSIONS, home_for
 from app.services import access, notify
 from app.services.commercial_settings import public_pricing
@@ -132,7 +132,7 @@ def register(body: RegisterIn, db: DbSession) -> RegisterOut:
 
 
 @router.get("/session", response_model=SessionOut)
-def session(user: CurrentUser, db: DbSession) -> SessionOut:
+def session(user: SignedInUser, db: DbSession) -> SessionOut:
     """The signed-in account (401 when there is no valid session cookie or token)."""
     return _session(db, user)
 
@@ -165,12 +165,14 @@ def reset_password(body: PasswordResetIn) -> dict:
 
 
 @router.post("/change-password")
-def change_password(body: ChangePasswordIn, user: CurrentUser, db: DbSession) -> dict:
+def change_password(body: ChangePasswordIn, user: SignedInUser, db: DbSession) -> dict:
     """Signed-in password change (forced after admin invite / temporary password)."""
     if not verify_password(body.current_password, user.password_hash):
         from app.core.errors import Forbidden
 
         raise Forbidden("Current password is incorrect", code="BAD_CURRENT_PASSWORD")
+    if body.new_password == body.current_password:
+        raise DomainError("Choose a password that is different from the current one", code="SAME_PASSWORD")
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False
     db.commit()
