@@ -23,6 +23,7 @@ export const resourcesApi = {
   create: (body: ResourceInput) => api<ResourceNote>("/admin/resources", { method: "POST", ...json(body) }),
   update: (id: string, body: Partial<ResourceInput>) => api<ResourceNote>(`/admin/resources/${id}`, { method: "PATCH", ...json(body) }),
   remove: (id: string) => api(`/admin/resources/${id}`, { method: "DELETE" }),
+  removeMany: (ids: string[]) => api("/admin/resources/delete", { method: "POST", ...json({ ids }) }),
   verify: (id: string) => api<ResourceNote>(`/admin/resources/${id}/upload/complete`, { method: "POST" }),
   upload: async (id: string, file: File) => {
     const mime_type = validateResourceFile(file);

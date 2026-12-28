@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import PayrollRecord, User, WalletTransaction
@@ -51,6 +51,25 @@ def summary_for(records: list[PayrollRecord], currency: str, credits: dict | Non
     )
 
 
+def payout_totals(db: Session, worker: User, records: list[PayrollRecord], currency: str) -> dict[str, float]:
+    """Money actually sent to the worker, and approved money (held amounts included) not sent yet."""
+    moved = dict(
+        db.execute(
+            select(WalletTransaction.tx_type, func.sum(WalletTransaction.amount))
+            .where(WalletTransaction.worker_id == worker.id, WalletTransaction.currency == currency)
+            .group_by(WalletTransaction.tx_type)
+        ).all()
+    )
+    approved = sum(
+        float(r.calculated_amount)
+        for r in records
+        if r.currency == currency and r.status in (PayrollStatus.PAYABLE, PayrollStatus.HELD, PayrollStatus.PAID)
+    )
+    paid_out = -float(moved.get(WalletTxType.PAYOUT, 0))  # payouts are stored as negative amounts
+    pending = approved + float(moved.get(WalletTxType.ADJUSTMENT, 0)) - paid_out
+    return {"total_paid_out": round(paid_out, 2) + 0.0, "pending_payout": round(max(0, pending), 2)}
+
+
 def earnings_for(db: Session, worker: User) -> EarningsOut:
     records = records_for(db, worker)
     credits = dict(
@@ -61,9 +80,12 @@ def earnings_for(db: Session, worker: User) -> EarningsOut:
             )
         ).all()
     )
-    currencies = sorted({r.currency for r in records} or {"USD"}, key=lambda c: (c != "USD", c))
+    moved_in = set(db.scalars(select(WalletTransaction.currency).where(WalletTransaction.worker_id == worker.id)))
+    currencies = sorted({r.currency for r in records} | moved_in or {"USD"}, key=lambda c: (c != "USD", c))
     summaries = [
-        summary_for([r for r in records if r.currency == currency], currency, credits)
+        summary_for([r for r in records if r.currency == currency], currency, credits).model_copy(
+            update=payout_totals(db, worker, records, currency)
+        )
         for currency in currencies
     ]
     return EarningsOut(

@@ -16,8 +16,10 @@ from app.core.errors import Conflict, NotFound
 from app.models import OperationalSetting, User
 from app.models.enums import ADMIN_ROLES, WORKER_ROLES, UserRole, UserStatus
 from app.models.support import EmailOutbox, SupportMessage, SupportThread
+from app.schemas.deletion import DeleteIds
 from app.security.rbac import CurrentAdmin, CurrentUser, DbSession
 from app.services import email_outbox, notify
+from app.services.chat_visibility import hide, visible
 
 router = APIRouter(tags=["support"])
 EMAIL_SETTING = "notification_forwarding_emails"
@@ -101,11 +103,13 @@ def message_out(message):
             "from_support": message.from_support}
 
 
-def thread_out(db, thread, *, admin=False):
+def thread_out(db, thread, *, admin=False, viewer=None):
     owner = db.get(User, thread.user_id)
+    visibility = visible(viewer.id if viewer else owner.id, "admin" if admin else thread.audience)
     last = db.scalar(select(SupportMessage).where(SupportMessage.thread_id == thread.id)
+                     .where(visibility)
                      .order_by(SupportMessage.created_at.desc(), SupportMessage.id.desc()).limit(1))
-    conditions = [SupportMessage.thread_id == thread.id,
+    conditions = [SupportMessage.thread_id == thread.id, visibility,
                   SupportMessage.from_support.is_(False) if admin else SupportMessage.from_support.is_(True)]
     read_at = thread.admin_read_at if admin else thread.user_read_at
     if read_at:
@@ -113,7 +117,7 @@ def thread_out(db, thread, *, admin=False):
     unread = db.scalar(select(func.count()).select_from(SupportMessage).where(*conditions))
     role = owner.role.value if thread.audience == "worker" and owner.role in WORKER_ROLES else thread.audience
     result = {"id": str(thread.id), "name": owner.full_name, "role": role, "audience": thread.audience,
-              "last_message": last.body[:140] if last else None, "last_message_at": thread.last_message_at,
+              "last_message": last.body[:140] if last else None, "last_message_at": last.created_at if last else None,
               "unread": unread or 0}
     if admin:
         result.update(user_id=str(owner.id), email=owner.email)
@@ -141,15 +145,18 @@ def save_notification_settings(body: EmailsIn, admin: CurrentAdmin, db: DbSessio
 
 
 @router.get("/admin/support")
-def inbox(_: CurrentAdmin, db: DbSession, q: str = Query(default="", max_length=200),
+def inbox(admin: CurrentAdmin, db: DbSession, q: str = Query(default="", max_length=200),
           offset: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200)):
     query = select(SupportThread).join(User, User.id == SupportThread.user_id).where(SupportThread.audience != "legacy")
+    any_message = select(SupportMessage.id).where(SupportMessage.thread_id == SupportThread.id).exists()
+    visible_message = select(SupportMessage.id).where(SupportMessage.thread_id == SupportThread.id, visible(admin.id, "admin")).exists()
+    query = query.where(or_(~any_message, visible_message))
     if q.strip():
         term = f"%{q.strip()}%"
         query = query.where(or_(User.full_name.ilike(term), User.email.ilike(term)))
     rows = db.scalars(query.order_by(SupportThread.last_message_at.desc().nullslast(), SupportThread.id)
                       .offset(offset).limit(limit + 1)).all()
-    return {"items": [thread_out(db, row, admin=True) for row in rows[:limit]], "has_more": len(rows) > limit}
+    return {"items": [thread_out(db, row, admin=True, viewer=admin) for row in rows[:limit]], "has_more": len(rows) > limit}
 
 
 @router.post("/support/threads")
@@ -177,12 +184,12 @@ def open_thread(body: OpenIn, user: CurrentUser, db: DbSession):
             thread = db.scalar(select(SupportThread).where(SupportThread.user_id == owner.id, SupportThread.audience == audience))
             if thread is None:
                 raise
-    return thread_out(db, thread, admin=staff)
+    return thread_out(db, thread, admin=staff, viewer=user)
 
 
 def get_conversation(thread_id, user, db, before, limit, *, admin=False, audience=None):
     thread = scoped(db, user, thread_id, admin=admin, audience=audience)
-    query = select(SupportMessage).where(SupportMessage.thread_id == thread.id)
+    query = select(SupportMessage).where(SupportMessage.thread_id == thread.id, visible(user.id, "admin" if admin else thread.audience))
     if before:
         cursor = db.get(SupportMessage, before)
         if cursor is None or cursor.thread_id != thread.id:
@@ -190,7 +197,7 @@ def get_conversation(thread_id, user, db, before, limit, *, admin=False, audienc
         query = query.where(or_(SupportMessage.created_at < cursor.created_at,
                             and_(SupportMessage.created_at == cursor.created_at, SupportMessage.id < cursor.id)))
     messages = db.scalars(query.order_by(SupportMessage.created_at.desc(), SupportMessage.id.desc()).limit(limit + 1)).all()
-    return {"thread": thread_out(db, thread, admin=admin),
+    return {"thread": thread_out(db, thread, admin=admin, viewer=user),
             "messages": [message_out(message) for message in reversed(messages[:limit])],
             "has_more": len(messages) > limit}
 
@@ -281,3 +288,51 @@ def read_messages(thread_id: uuid.UUID, body: ReadIn, user: CurrentUser, db: DbS
 @router.post("/admin/support/{thread_id}/read")
 def admin_read_messages(thread_id: uuid.UUID, body: ReadIn, user: CurrentAdmin, db: DbSession):
     return mark_read(thread_id, body, user, db, admin=True)
+
+
+def delete_messages(thread_id, body, user, db, *, admin=False, audience=None):
+    thread = scoped(db, user, thread_id, lock=True, admin=admin, audience=audience)
+    ids = set(body.ids)
+    messages = db.scalars(select(SupportMessage).where(SupportMessage.thread_id == thread.id, SupportMessage.id.in_(ids))).all()
+    if len(messages) != len(ids):
+        raise NotFound("Message not found")
+    count = hide(db, messages, user.id, "admin" if admin else thread.audience)
+    audit.record(db, actor_id=user.id, action="support.messages_deleted_for_me", entity_type="support_thread",
+                 entity_id=thread.id, meta={"count": count, "context": "admin" if admin else thread.audience})
+    db.commit()
+    return {"deleted": count}
+
+
+@router.post("/support/threads/{thread_id}/messages/delete")
+def member_delete_messages(thread_id: uuid.UUID, body: DeleteIds, user: CurrentUser, db: DbSession,
+                           audience: Literal["client", "worker"] | None = None):
+    return delete_messages(thread_id, body, user, db, audience=audience)
+
+
+@router.post("/admin/support/{thread_id}/messages/delete")
+def admin_delete_messages(thread_id: uuid.UUID, body: DeleteIds, user: CurrentAdmin, db: DbSession):
+    return delete_messages(thread_id, body, user, db, admin=True)
+
+
+def clear_threads(ids, user, db, *, admin=False, audience=None):
+    threads = [scoped(db, user, thread_id, lock=True, admin=admin, audience=audience) for thread_id in sorted(set(ids))]
+    count = 0
+    for thread in threads:
+        context = "admin" if admin else thread.audience
+        messages = db.scalars(select(SupportMessage).where(SupportMessage.thread_id == thread.id, visible(user.id, context))).all()
+        count += hide(db, messages, user.id, context)
+        audit.record(db, actor_id=user.id, action="support.conversation_cleared_for_me", entity_type="support_thread",
+                     entity_id=thread.id, meta={"context": context})
+    db.commit()
+    return {"deleted": count}
+
+
+@router.post("/support/threads/{thread_id}/clear")
+def member_clear(thread_id: uuid.UUID, user: CurrentUser, db: DbSession,
+                 audience: Literal["client", "worker"] | None = None):
+    return clear_threads([thread_id], user, db, audience=audience)
+
+
+@router.post("/admin/support/clear")
+def admin_clear(body: DeleteIds, user: CurrentAdmin, db: DbSession):
+    return clear_threads(body.ids, user, db, admin=True)

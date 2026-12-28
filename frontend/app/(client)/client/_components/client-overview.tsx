@@ -56,12 +56,12 @@ export function ClientOverview() {
     <div className="space-y-6">
       <div className="grid gap-3 sm:grid-cols-3">
         {cards.map(({ label, value, button, href }) => (
-          <Card key={label} className="space-y-2 px-4 py-3">
+          <Card key={label} className="dashboard-stat-card space-y-2 px-4 py-3">
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm font-semibold text-muted">{label}</p>
               <p className="font-display text-2xl font-bold leading-none text-navy tabular-nums">{value}</p>
             </div>
-            <Link href={href} className="inline-flex items-center justify-center rounded-btn bg-amber px-3 py-1.5 text-xs font-semibold text-on-accent hover:bg-amber-hover">{button}</Link>
+            <Link href={href} className="inline-flex items-center justify-center rounded-btn bg-navy px-3 py-1.5 text-xs font-semibold text-on-navy hover:bg-navy/90">{button}</Link>
           </Card>
         ))}
       </div>

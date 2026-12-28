@@ -11,6 +11,7 @@ from app import audit
 from app.core.errors import Conflict, NotFound
 from app.models import Notification
 from app.repositories import users as users_repo
+from app.schemas.deletion import DeleteIds
 from app.security.rbac import CurrentUser, DbSession
 
 router = APIRouter(prefix="/account", tags=["account"])
@@ -24,7 +25,7 @@ class AccountIn(BaseModel):
 @router.get("/notifications")
 def notifications(user: CurrentUser, db: DbSession, limit: int = Query(default=20, ge=1, le=100),
                   offset: int = Query(default=0, ge=0)) -> dict:
-    mine = Notification.user_id == user.id
+    mine = (Notification.user_id == user.id) & Notification.deleted_at.is_(None)
     rows = db.scalars(
         select(Notification).where(mine).order_by(Notification.created_at.desc(), Notification.id.desc())
         .offset(offset).limit(limit + 1)
@@ -52,7 +53,7 @@ def notifications(user: CurrentUser, db: DbSession, limit: int = Query(default=2
 def read_all(user: CurrentUser, db: DbSession) -> dict:
     db.execute(
         update(Notification)
-        .where(Notification.user_id == user.id, Notification.read_at.is_(None))
+        .where(Notification.user_id == user.id, Notification.read_at.is_(None), Notification.deleted_at.is_(None))
         .values(read_at=datetime.now(UTC))
     )
     db.commit()
@@ -62,11 +63,30 @@ def read_all(user: CurrentUser, db: DbSession) -> dict:
 @router.post("/notifications/{notification_id}/read")
 def read_one(notification_id: uuid.UUID, user: CurrentUser, db: DbSession) -> dict:
     row = db.get(Notification, notification_id)
-    if row is None or row.user_id != user.id:
+    if row is None or row.user_id != user.id or row.deleted_at is not None:
         raise NotFound("Notification not found")
     row.read_at = row.read_at or datetime.now(UTC)
     db.commit()
     return {"ok": True}
+
+
+@router.post("/notifications/delete")
+def delete_notifications(body: DeleteIds, user: CurrentUser, db: DbSession):
+    ids = set(body.ids)
+    rows = db.scalars(select(Notification).where(Notification.id.in_(ids), Notification.user_id == user.id).with_for_update()).all()
+    if len(rows) != len(ids):
+        raise NotFound("Notification not found")
+    for row in rows:
+        row.deleted_at = row.deleted_at or datetime.now(UTC)
+    audit.record(db, actor_id=user.id, action="notifications.deleted", entity_type="user", entity_id=user.id,
+                 meta={"ids": [str(item) for item in ids]})
+    db.commit()
+    return {"deleted": len(rows)}
+
+
+@router.delete("/notifications/{notification_id}")
+def delete_notification(notification_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    return delete_notifications(DeleteIds(ids=[notification_id]), user, db)
 
 
 def _account(user) -> dict:

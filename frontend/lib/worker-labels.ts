@@ -52,7 +52,8 @@ export const payrollMeta: Record<PayrollStatus, { label: string; tone: BadgeTone
   pending: { label: "Pending", tone: "neutral" },
   held: { label: "Held (7-day)", tone: "warning" },
   payable: { label: "Payable", tone: "info" },
-  paid: { label: "Paid", tone: "success" },
+  // The record is approved and added to the worker's payout. Money sent is "Total paid out".
+  paid: { label: "Approved", tone: "success" },
   disputed: { label: "Disputed", tone: "error" },
 };
 

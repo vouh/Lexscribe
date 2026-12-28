@@ -18,7 +18,7 @@ export function EarningsView() {
     { label: "This month", value: summary.this_month, note: "Allocated this calendar month" },
     { label: "Payable", value: summary.payable, note: "Paid at the monthly payroll cut-off" },
     { label: "Held", value: summary.held, note: "5% retained for 7 days after delivery" },
-    { label: "Paid", value: summary.paid, note: "Credited to wallet" },
+    { label: "Approved", value: summary.paid, note: "Added to your payout" },
   ].map(tile => ({...tile, currency: summary.currency})));
 
   return (
@@ -73,6 +73,17 @@ export function EarningsView() {
           </div>
         )}
       </Card>
+
+      <div className="grid grid-cols-2 gap-3 pt-4 sm:gap-5">
+        {summaries.flatMap((summary) => [["Total paid out", summary.total_paid_out], ["Pending payout", summary.pending_payout]].map(([label, value]) => (
+          <Card key={`${summary.currency}-${label}`} className="bg-gradient-to-br from-[#1d224c] to-[#2b3270] text-on-navy">
+            <p className="text-xs font-bold uppercase tracking-[0.15em] text-on-navy-muted">{label}</p>
+            <p className="mt-2 font-display text-2xl font-bold break-words sm:text-4xl">
+              {formatCurrency(Number(value ?? 0), summary.currency)} <span className="text-sm font-semibold text-amber sm:text-lg">{summary.currency}</span>
+            </p>
+          </Card>
+        )))}
+      </div>
     </div>
   );
 }

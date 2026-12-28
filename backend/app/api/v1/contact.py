@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 
 from app.models.contact import ContactMessage
+from app.schemas.deletion import DeleteIds
 from app.security.rbac import CurrentAdmin, DbSession
 
 router = APIRouter(tags=["contact"])
@@ -119,3 +120,23 @@ def update_contact(message_id: uuid.UUID, body: ContactStatusIn, _: CurrentAdmin
     message.status = body.status
     db.commit()
     return {"ok": True}
+
+
+@router.post("/admin/contact-messages/delete")
+def delete_contacts(body: DeleteIds, admin: CurrentAdmin, db: DbSession):
+    from app import audit
+
+    ids = set(body.ids)
+    rows = db.scalars(select(ContactMessage).where(ContactMessage.id.in_(ids)).with_for_update()).all()
+    if len(rows) != len(ids):
+        raise HTTPException(404, "Message not found")
+    for row in rows:
+        audit.record(db, actor_id=admin.id, action="contact.deleted", entity_type="contact_message", entity_id=row.id)
+        db.delete(row)
+    db.commit()
+    return {"deleted": len(rows)}
+
+
+@router.delete("/admin/contact-messages/{message_id}")
+def delete_contact(message_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
+    return delete_contacts(DeleteIds(ids=[message_id]), admin, db)

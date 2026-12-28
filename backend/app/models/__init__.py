@@ -8,7 +8,7 @@ from .contact import ContactMessage
 from .finance import PaymentTier, RateTableEntry, Wallet, WalletTransaction
 from .identity import User, WorkerProfile
 from .notifications import Notification
-from .support import EmailOutbox, SupportMessage, SupportThread
+from .support import EmailOutbox, SupportMessage, SupportMessageHidden, SupportThread
 from .orders import MediaFile, Order
 from .payroll import PayrollRecord
 from .resources import ResourceNote
@@ -35,6 +35,7 @@ __all__ = [
     "Notification",
     "EmailOutbox",
     "SupportMessage",
+    "SupportMessageHidden",
     "SupportThread",
     "Order",
     "OperationalSetting",

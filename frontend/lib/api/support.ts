@@ -31,6 +31,13 @@ export const supportApi = {
   read: (id: string, messageId: string, view?: SupportView) => api(conversationPath(id, "/read", view), {
     method: "POST", body: JSON.stringify({ message_id: messageId }),
   }),
+  deleteMessages: (id: string, ids: string[], view?: SupportView) => api(conversationPath(id, "/messages/delete", view), {
+    method: "POST", body: JSON.stringify({ ids }),
+  }),
+  clear: (id: string, view?: SupportView) => view?.admin
+    ? supportApi.clearConversations([id])
+    : api(conversationPath(id, "/clear", view), { method: "POST" }),
+  clearConversations: (ids: string[]) => api("/admin/support/clear", { method: "POST", body: JSON.stringify({ ids }) }),
   settings: () => api<NotificationSettings>("/admin/notification-settings"),
   saveSettings: (emails: string[]) => api<NotificationSettings>("/admin/notification-settings", {
     method: "PUT", body: JSON.stringify({ emails }),

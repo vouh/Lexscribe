@@ -17,6 +17,7 @@
     "@tiptap/extensions": "^3.35.2",
     "@tiptap/pm": "^3.35.2",
     "@tiptap/react": "^3.35.2",
+    "chart.js": "^4.6.4",
     "clsx": "^2.1.1",
     "docx-preview": "^0.4.1",
     "lucide-react": "^1.85.0",

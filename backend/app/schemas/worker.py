@@ -298,6 +298,8 @@ class EarningsSummary(BaseModel):
     payable: float
     paid: float
     this_month: float
+    total_paid_out: float = 0
+    pending_payout: float = 0
 
 
 class EarningsOut(BaseModel):

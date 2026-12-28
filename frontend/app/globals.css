@@ -21,6 +21,13 @@
   --color-green: #3e9b6e;
   --color-sky: #a8dbf7;
 
+  /* five-part charts: checked for colour blindness in this order, on this theme's surface */
+  --color-chart-1: #f2a600;
+  --color-chart-2: #6a4ce2;
+  --color-chart-3: #f47230;
+  --color-chart-4: #257de0;
+  --color-chart-5: #00b894;
+
   /* surfaces & lines */
   --color-bg: #fefaf4;
   --color-surface: #ffffff;
@@ -71,6 +78,16 @@
   color-scheme: light;
 }
 
+/* Overview KPIs share a warm gold surface and dark ink in both themes. */
+.dashboard-stat-card {
+  --color-navy: #1d224c;
+  --color-navy-soft: #3a3f63;
+  --color-muted: #554b30;
+  background-color: #f8d783;
+  border-color: #dfb34f;
+  box-shadow: none;
+}
+
 /*
  * Dark theme. Toggled by the `dark` class on <html> (components/layout/theme-toggle.tsx).
  * Only tokens are overridden, so every component that uses bg-surface, text-navy, etc. flips automatically.
@@ -97,6 +114,12 @@
   --color-green: #5fbf8c;
   --color-error: #f08a7b;
   --color-info: #a79cf5;
+
+  --color-chart-1: #d28e05;
+  --color-chart-2: #9887ef;
+  --color-chart-3: #e76624;
+  --color-chart-4: #338ced;
+  --color-chart-5: #00a888;
 
   --color-success-tint: #173a2b;
   --color-success-ink: #7fd3a6;

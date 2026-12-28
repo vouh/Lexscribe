@@ -197,7 +197,7 @@ export type Earning = {
   created_at: string;
 };
 
-export type EarningsSummary = { currency: string; pending: number; held: number; payable: number; paid: number; this_month: number };
+export type EarningsSummary = { currency: string; pending: number; held: number; payable: number; paid: number; this_month: number; total_paid_out: number; pending_payout: number };
 export type Earnings = {
   summary: EarningsSummary;
   summaries: EarningsSummary[];

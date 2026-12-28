@@ -82,7 +82,7 @@ export function AssignmentsTable({
   );
 }
 
-function AssignmentAction({
+export function AssignmentAction({
   a,
   onChange,
   onError,

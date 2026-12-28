@@ -2,18 +2,19 @@
 
 import csv
 import io
-from collections import defaultdict
-from datetime import UTC, datetime, timedelta
+from collections import Counter, defaultdict
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from decimal import Decimal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, true
 
 from app.models import Assignment, AuditLog, ContactMessage, Order, PayrollRecord, User
-from app.models.enums import AssignmentStatus, OrderStatus, PayrollStatus, UserStatus
+from app.models.enums import AssignmentRole, AssignmentStatus, OrderStatus, PayrollStatus, UserStatus
 from app.models.production import DeliveryVersion, PaymentEvent, Quote, RevisionRequest
 from app.services import intake
 
 _OPEN_TASKS = (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED)
+_DAILY_LIMIT = 62  # Overview graphs show days up to about two months, then months.
 
 
 def _count(db, model, *where) -> int:
@@ -24,8 +25,9 @@ def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def overview(db, now: datetime | None = None) -> dict:
-    now = now or datetime.now(UTC)
+def overview(db, start: date | None = None, end: date | None = None, tz: tzinfo = UTC) -> dict:
+    """The period covers the cards and graphs. What needs attention and what is due is always about now."""
+    now = datetime.now(UTC)
     by_status = dict(db.execute(select(Order.status, func.count()).group_by(Order.status)).all())
     pending_release = _count(
         db, Assignment, Assignment.role == "proofreader", Assignment.status == AssignmentStatus.SUBMITTED_QA
@@ -46,7 +48,7 @@ def overview(db, now: datetime | None = None) -> dict:
         .limit(10)
     )
     return {
-        "orders_by_status": {s.value: by_status.get(s, 0) for s in OrderStatus},
+        **_figures(db, start, end, tz, now),
         "needs_attention": [{"label": label, "count": n, "href": href} for label, n, href in needs],
         "deadlines": [
             {
@@ -59,35 +61,110 @@ def overview(db, now: datetime | None = None) -> dict:
             }
             for a in due
         ],
-        "revenue": _revenue(db, now),
         "payroll": _payroll_totals(db),
     }
 
 
-def _revenue(db, now: datetime) -> list[dict]:
-    """Confirmed client payments for the last six months. Each half counts in the month it was paid."""
-    months, year, month = [], now.year, now.month
-    for _ in range(6):
-        months.append((year, month))
-        year, month = (year - 1, 12) if month == 1 else (year, month - 1)
-    totals = {m: Decimal(0) for m in reversed(months)}
-    payments: dict = {}
+def _payments(db) -> list[tuple[Quote, datetime, Decimal]]:
+    """Every confirmed client payment with its date and amount. Half-and-half quotes have one entry per half."""
+    events: dict = {}
     for quote, paid_at in db.execute(
         select(Quote, PaymentEvent.created_at)
         .join(PaymentEvent, PaymentEvent.quote_id == Quote.id)
         .order_by(PaymentEvent.created_at)
     ):
-        payments.setdefault(quote.id, (quote, []))[1].append((paid_at.year, paid_at.month))
-    for quote, paid_in in payments.values():
+        events.setdefault(quote.id, (quote, []))[1].append(_aware(paid_at).astimezone(UTC))
+    result = []
+    for quote, dates in events.values():
         if quote.payment_status != "paid":
-            paid_in = paid_in[:1]
-        share = quote.amount / (len(paid_in) if quote.payment_status == "paid" else 2)
-        for key in paid_in:
-            if key in totals:
-                totals[key] += share
-    return [
-        {"month": f"{y}-{m:02d}", "amount": str(intake.money(v)), "currency": "USD"} for (y, m), v in totals.items()
-    ]
+            dates = dates[:1]
+        share = quote.amount / (len(dates) if quote.payment_status == "paid" else 2)
+        result += [(quote, paid_at, share) for paid_at in dates]
+    return result
+
+
+def _figures(db, start: date | None, end: date | None, tz: tzinfo, now: datetime) -> dict:
+    """The Overview cards and graphs, for all time or for whole days from `start` to `end` in the viewer's time zone."""
+    today = now.astimezone(tz).date()
+    end = min(end or today, today)
+
+    def local(moment: datetime) -> date:
+        return _aware(moment).astimezone(tz).date()
+
+    def inside(moment: datetime | None) -> bool:
+        return moment is not None and (start is None or start <= local(moment)) and local(moment) <= end
+
+    def recent(column):
+        """Leaves older rows in the database. `inside` then applies the exact days."""
+        return column >= datetime.combine(start, time.min, tz).astimezone(UTC) if start else true()
+
+    placed = db.execute(select(Order.id, Order.status, Order.created_at).where(recent(Order.created_at))).all()
+    placed = [row for row in placed if inside(row.created_at)]
+    ids = {row.id for row in placed}
+    payments = _payments(db)
+    received: dict = defaultdict(Decimal)
+    for quote, _paid_at, amount in payments:
+        received[quote.id] += amount
+    payments = [(paid_at, amount) for _quote, paid_at, amount in payments if inside(paid_at)]
+    accepted = db.scalars(select(Quote).join(Order, Order.accepted_quote_id == Quote.id))
+    owed = sum((max(Decimal(0), q.amount - received[q.id]) for q in accepted if q.order_id in ids), Decimal(0))
+
+    # A transcription is the transcriber's task, not its proofreading.
+    tasks = db.execute(
+        select(Assignment.status, Assignment.accepted_at, Assignment.completed_at).where(
+            Assignment.role == AssignmentRole.TRANSCRIBER,
+            or_(recent(Assignment.accepted_at), recent(Assignment.completed_at)),
+        )
+    ).all()
+    everything = start is None and end == today
+    started = [t.accepted_at for t in tasks if inside(t.accepted_at)]
+    completed = [t.completed_at for t in tasks if inside(t.completed_at)]
+    active = [t for t in tasks if t.status in (*_OPEN_TASKS, AssignmentStatus.SUBMITTED_QA)]
+    done = [t for t in tasks if t.status == AssignmentStatus.COMPLETED]
+    if not everything:
+        active = [t for t in active if inside(t.accepted_at)]
+        done = [t for t in done if inside(t.completed_at)]
+
+    by_status = Counter(row.status for row in placed)
+    moments = [*(row.created_at for row in placed), *(paid_at for paid_at, _ in payments), *started, *completed]
+    first = start or min(map(local, moments), default=end)
+    if everything:  # A young account still gets a readable graph.
+        first = min(first, (end.replace(day=1) - timedelta(days=150)).replace(day=1))
+    unit = "day" if (end - first).days <= _DAILY_LIMIT else "month"
+
+    def bucket(day: date) -> date:
+        return day if unit == "day" else day.replace(day=1)
+
+    days = dict.fromkeys(bucket(first + timedelta(days=n)) for n in range((end - first).days + 1))
+    counts = [Counter(bucket(local(m)) for m in group) for group in ([r.created_at for r in placed], started, completed)]
+    income: dict = defaultdict(Decimal)
+    for paid_at, amount in payments:
+        income[bucket(local(paid_at))] += amount
+    timeline, running = [], Decimal(0)
+    for day in days:
+        running += income[day]
+        timeline.append(
+            {
+                "date": day.isoformat(),
+                "orders": counts[0][day],
+                "started": counts[1][day],
+                "completed": counts[2][day],
+                "received": str(intake.money(income[day])),
+                "received_total": str(intake.money(running)),
+            }
+        )
+    return {
+        "orders_by_status": {s.value: by_status[s] for s in OrderStatus},
+        "kpis": {
+            "orders": len(placed),
+            "received": str(intake.money(running)),
+            "still_to_pay": str(intake.money(owed)),
+            "transcriptions_active": len(active),
+            "transcriptions_completed": len(done),
+        },
+        "unit": unit,
+        "timeline": timeline,
+    }
 
 
 def _payroll_totals(db) -> list[dict]:

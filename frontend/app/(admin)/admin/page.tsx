@@ -1,81 +1,104 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { CalendarClock } from "lucide-react";
-import { Badge, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
+import { Badge, Card } from "@/components/ui/primitives";
+import { OrdersByStage } from "@/app/(admin)/admin/_components/orders-by-stage";
+import { ALL_TIME, periodQuery, PeriodFilter } from "@/app/(admin)/admin/_components/period-filter";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
-import { Bars } from "@/components/ui/bars";
+import { TrendChart } from "@/components/ui/trend-chart";
 import { DataTable } from "@/components/ui/data-table";
 import { operationsApi } from "@/lib/api/operations";
 import { useResource } from "@/lib/api/use-resource";
-import { dateTime, money, ORDER_STATUS, words } from "@/lib/order-labels";
-import { cn } from "@/lib/utils";
+import { dateTime, money } from "@/lib/order-labels";
 import { taskType } from "@/lib/worker-labels";
 
+/** Names a day or month from the server's date, without moving it to another time zone. */
+const dateName = (date: string, options: Intl.DateTimeFormatOptions) => new Date(date).toLocaleDateString("en-US", { ...options, timeZone: "UTC" });
+/** Short amount for the scale; the exact amount shows on hover. */
+const axisMoney = (amount: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact", maximumFractionDigits: 1 }).format(amount);
+const title = "mb-4 text-sm font-semibold text-navy";
+
 export default function AdminOverviewPage() {
-  const { data, error, loading, reload } = useResource(operationsApi.overview);
+  const [period, setPeriod] = useState(ALL_TIME);
+  const query = periodQuery(period);
+  const { data, error, loading, reload } = useResource(() => operationsApi.overview(query), [query]);
+  const filter = <PeriodFilter value={period} onChange={setPeriod} />;
   if (loading && !data) return <LoadingCard rows={6} />;
-  if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
-  const open = Object.entries(data.orders_by_status)
-    .filter(([status]) => (ORDER_STATUS[status]?.step ?? 0) < 3)
-    .reduce((sum, [, count]) => sum + count, 0);
-  const thisMonth = data.revenue.at(-1);
+  if (error || !data) return <div className="space-y-5">{filter}<ErrorCard error={error} onRetry={reload} /></div>;
+  const { kpis, timeline, unit, orders_by_status: statuses } = data;
+  const long = timeline.length > 12;
+  const time = {
+    labels: timeline.map((t) => dateName(t.date, unit === "day" ? { month: "short", day: "numeric", year: "numeric" } : { month: "long", year: "numeric" })),
+    axisLabels: timeline.map((t) => dateName(t.date, unit === "day" ? { month: "short", day: "numeric" } : long ? { month: "short", year: "2-digit" } : { month: "short" })),
+  };
+  const waiting = data.needs_attention.filter((item) => item.count > 0);
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-3">
+    <div className="space-y-5" aria-busy={loading}>
+      {filter}
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {[
-          ["Open orders", String(open)],
-          ["Delivered orders", String(data.orders_by_status.delivered + data.orders_by_status.settlement_eligible)],
-          ["Client payments this month", money(thisMonth?.amount ?? 0)],
+          ["Total orders", kpis.orders],
+          ["Open orders", data.kpis.orders - statuses.delivered - statuses.settlement_eligible],
+          ["Tasks in progress", kpis.transcriptions_active],
+          ["Tasks completed", kpis.transcriptions_completed],
+          ["Paid so far", money(kpis.received)],
+          ["Still to be paid", money(kpis.still_to_pay)],
         ].map(([label, value]) => (
-          <Card key={label}>
-            <p className="text-sm text-muted">{label}</p>
-            <p className="mt-1 font-display text-3xl font-bold text-navy">{value}</p>
-          </Card>
+          <div key={label} className="dashboard-stat-card rounded-btn border px-4 py-2.5">
+            <dt className="truncate text-xs text-muted" title={String(label)}>{label}</dt>
+            <dd className="text-lg font-semibold tabular-nums text-navy">{value}</dd>
+          </div>
         ))}
+      </dl>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="min-w-0 lg:col-span-2">
+          <h2 className={title}>Payments so far</h2>
+          <TrendChart
+            label="Client payments"
+            {...time}
+            series={[
+              { label: "Total received", tone: "text-violet", values: timeline.map((t) => Number(t.received_total)) },
+              { label: `Received that ${unit}`, tone: "text-green", values: timeline.map((t) => Number(t.received)) },
+            ]}
+            format={(value) => money(value)}
+            axis={axisMoney}
+          />
+        </Card>
+        <OrdersByStage statuses={statuses} />
       </div>
 
-      <Card>
-        <CardTitle>Needs attention</CardTitle>
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {data.needs_attention.map((item) => (
-            <li key={item.label}>
-              <Link href={item.href} className="flex h-full items-center justify-between gap-3 rounded-btn border border-line px-4 py-3 text-sm text-navy hover:bg-cream">
-                {item.label}
-                <span className={cn("font-display text-xl font-bold", item.count ? "text-terracotta" : "text-muted")}>{item.count}</span>
-              </Link>
-            </li>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="min-w-0">
+          <h2 className={title}>Transcriptions</h2>
+          <TrendChart
+            label="Transcriptions"
+            {...time}
+            series={[
+              { label: "Started", tone: "text-violet", values: timeline.map((t) => t.started) },
+              { label: "Completed", tone: "text-green", values: timeline.map((t) => t.completed) },
+            ]}
+          />
+        </Card>
+        <Card className="min-w-0">
+          <h2 className={title}>New orders</h2>
+          <TrendChart label="New orders" {...time} series={[{ label: "Orders", tone: "text-violet", values: timeline.map((t) => t.orders) }]} height={245} />
+        </Card>
+      </div>
+
+      {waiting.length > 0 && (
+        <ul aria-label="Needs attention" className="flex flex-wrap gap-2">
+          {waiting.map((item) => (
+            <li key={item.label}><Link href={item.href} className="inline-flex items-center gap-2 rounded-pill border border-line bg-surface px-4 py-2 text-sm text-navy hover:bg-cream">{item.label}<strong className="text-terracotta">{item.count}</strong></Link></li>
           ))}
         </ul>
-      </Card>
+      )}
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Card>
-          <CardTitle action={<Link href="/admin/orders" className="text-sm font-semibold text-violet">All orders</Link>}>Orders by stage</CardTitle>
-          <Bars
-            empty="No orders yet."
-            items={Object.entries(data.orders_by_status).map(([status, value]) => ({ label: ORDER_STATUS[status]?.staff ?? words(status), value }))}
-          />
-        </Card>
-        <Card>
-          <CardTitle action={<Link href="/admin/finance" className="text-sm font-semibold text-violet">Margins</Link>}>Client payments, last six months</CardTitle>
-          <Bars
-            empty="No confirmed payments in this period."
-            items={data.revenue.map((m) => ({
-              label: new Date(`${m.month}-15`).toLocaleDateString("en-US", { month: "short", year: "numeric" }),
-              value: Number(m.amount),
-              display: money(m.amount, m.currency),
-            }))}
-          />
-        </Card>
-      </div>
-
-      <Card>
-        <CardTitle>Deadlines in the next 48 hours</CardTitle>
-        {data.deadlines.length === 0 ? (
-          <EmptyState icon={CalendarClock} title="No urgent deadlines" description="Active tasks due soon or overdue appear here." />
-        ) : (
+      {data.deadlines.length > 0 && (
+        <Card className="min-w-0">
+          <h2 className={title}>Due in the next 48 hours</h2>
           <DataTable headers={["Order", "Task", "Worker", "Due", "State"]}>
             {data.deadlines.map((d) => (
               <tr key={`${d.order_id}-${d.role}-${d.due_at}`}>
@@ -84,20 +107,6 @@ export default function AdminOverviewPage() {
                 <td>{d.worker ?? "Unassigned"}</td>
                 <td>{dateTime(d.due_at)}</td>
                 <td><Badge tone={d.overdue ? "error" : "warning"}>{d.overdue ? "Overdue" : "Due soon"}</Badge></td>
-              </tr>
-            ))}
-          </DataTable>
-        )}
-      </Card>
-
-      {data.payroll.length > 0 && (
-        <Card>
-          <CardTitle action={<Link href="/admin/finance?tab=payroll" className="text-sm font-semibold text-violet">Payroll</Link>}>Worker pay by status</CardTitle>
-          <DataTable headers={["Currency", ...Object.keys(data.payroll[0]).filter((k) => k !== "currency").map(words)]}>
-            {data.payroll.map((row) => (
-              <tr key={row.currency}>
-                <td className="font-semibold">{row.currency}</td>
-                {Object.entries(row).filter(([k]) => k !== "currency").map(([k, v]) => <td key={k} className="tabular-nums">{money(v, row.currency)}</td>)}
               </tr>
             ))}
           </DataTable>

@@ -20,6 +20,7 @@ from app.models.enums import (
     TranscriptType,
     VerbatimMode,
 )
+from app.repositories import assignments as assignments_repo
 from app.schemas.admin_users import (
     ApproveUserIn,
     ManagedUserCreateOut,
@@ -36,12 +37,23 @@ from app.schemas.assessments import (
     McqResultOut,
     ScorePatchIn,
 )
+from app.schemas.deletion import DeleteIds
 from app.schemas.leaderboard import LeaderboardRowOut
-from app.schemas.worker import GlossaryTermOut, OrderSummary, WorkspaceOut
 from app.schemas.resources import ResourceNoteIn, ResourceNotePatch, ResourceUploadIn
+from app.schemas.worker import GlossaryTermOut, OrderSummary, WorkspaceOut
 from app.security.rbac import CurrentAdmin, DbSession
-from app.services import ai_controls, assessments, command_intel, commercial_settings, leaderboard, payment_tiers, tasks, transcripts, wallets, work_history
-from app.repositories import assignments as assignments_repo
+from app.services import (
+    ai_controls,
+    assessments,
+    command_intel,
+    commercial_settings,
+    leaderboard,
+    payment_tiers,
+    tasks,
+    transcripts,
+    wallets,
+    work_history,
+)
 from app.services import users as user_admin
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -535,6 +547,13 @@ def delete_resource(note_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> d
     from app.services import resources
 
     return resources.delete(db, admin, note_id)
+
+
+@router.post("/resources/delete")
+def delete_resources(body: DeleteIds, admin: CurrentAdmin, db: DbSession) -> dict:
+    from app.services import resources
+
+    return resources.delete_many(db, admin, body.ids)
 
 
 @router.post("/resources/{note_id}/upload")

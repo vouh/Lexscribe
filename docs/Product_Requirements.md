@@ -8,6 +8,7 @@ AI and other internal implementation details must never be mentioned to clients,
 
 ## Documentation
 
+- [Operations document gap review and prioritised implementation queue](Operations_Document_Review.md) — Social Ops acquisition, training gaps, draft-policy conflicts and private resource content from the supplied December 2026 documents. Planned items are not completed features.
 - [LexScribe Product Requirements](Product_Requirements.md)
 - [LexScribe System Design](System_Design.md)
 - [LexScribe Development and Operations](Development_and_Operations.md)

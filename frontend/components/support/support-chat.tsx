@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, MessageCircle, Plus, Search, Send } from "lucide-react";
+import { ArrowLeft, MessageCircle, Plus, Search, Send, Trash2 } from "lucide-react";
+import { useConfirm } from "@/components/ui/confirm-modal-provider";
+import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
 import { useSearchParams } from "next/navigation";
 import { supportApi, type SupportAudience, type SupportMessage } from "@/lib/api/support";
 import { adminApi } from "@/lib/api/admin";
@@ -30,6 +32,9 @@ export function MemberSupport({ audience }: { audience: SupportAudience }) {
 }
 
 export function AdminSupport() {
+  const confirm = useConfirm();
+  const [checked, setChecked] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
   const activeId = useSearchParams().get("conversation");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -41,6 +46,13 @@ export function AdminSupport() {
   // Only the address changes, so choosing a chat never asks the site for the page again.
   function select(id: string | null) {
     window.history.replaceState(null, "", id ? `/admin/support?conversation=${encodeURIComponent(id)}` : "/admin/support");
+  }
+  async function removeThreads(ids: string[]) {
+    if (!await confirm({ title: "Delete conversations for me?", message: "Remove the current messages from your view. Other participants keep their copies. New messages will appear normally.", confirmLabel: "Delete for me", tone: "danger" })) return;
+    setDeleting(true); setFailure(null);
+    try { await supportApi.clearConversations(ids); setChecked([]); if (activeId && ids.includes(activeId)) select(null); reload(); }
+    catch (cause) { setFailure(errorMessage(cause)); }
+    finally { setDeleting(false); }
   }
 
   return <div className="grid h-[calc(100dvh-12rem)] min-h-[450px] overflow-hidden rounded-card border border-line bg-surface md:grid-cols-[300px_minmax(0,1fr)]">
@@ -58,13 +70,16 @@ export function AdminSupport() {
           className="w-full rounded-btn border border-line bg-cream py-2 pl-9 pr-3 text-sm text-navy" />
       </div>
       <InlineError message={failure} />
+      <div className="px-3 pb-2"><DeleteSelection ids={data?.items.map(item => item.id) ?? []} selected={checked} onChange={setChecked} onDelete={ids => void removeThreads(ids)} busy={deleting} /></div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {error ? <button type="button" onClick={() => { setFailure(null); reload(); }} className="p-4 text-sm text-error">Could not load conversations. Try again.</button>
           : !data ? <p className="p-4 text-sm text-muted">Loading...</p>
           : !data.items.length ? <p className="p-4 text-sm text-muted">No conversations yet.</p>
-          : data.items.map((thread) => <button key={thread.id} type="button" onClick={() => select(thread.id)}
+          : data.items.map((thread) => <div key={thread.id} className="flex items-center border-b border-line/50 px-2">
+            <input type="checkbox" aria-label={`Select conversation with ${thread.name}`} checked={checked.includes(thread.id)} disabled={deleting} onChange={() => setChecked(value => toggleSelected(value, thread.id))} />
+            <button type="button" onClick={() => select(thread.id)}
             aria-current={thread.id === activeId ? "true" : undefined}
-            className={`flex w-full items-center gap-3 border-b border-line/50 px-4 py-3 text-left hover:bg-cream ${thread.id === activeId ? "bg-cream" : ""}`}>
+            className={`flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-left hover:bg-cream ${thread.id === activeId ? "bg-cream" : ""}`}>
             <span className="grid size-9 shrink-0 place-items-center rounded-full bg-navy text-xs font-semibold text-white">{thread.name.slice(0, 2).toUpperCase()}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold text-navy">{thread.name}</span>
@@ -72,7 +87,7 @@ export function AdminSupport() {
               <span className="block truncate text-xs text-muted">{thread.last_message || "Start a conversation"}</span>
             </span>
             {!!thread.unread && <span className="rounded-full bg-success px-1.5 py-0.5 text-[10px] font-bold text-white">{thread.unread}</span>}
-          </button>)}
+          </button><button type="button" aria-label={`Delete conversation with ${thread.name} for me`} disabled={deleting} onClick={() => void removeThreads([thread.id])} className="p-1 text-muted hover:text-error"><Trash2 className="size-3.5" /></button></div>)}
       </div>
       {(page > 0 || data?.has_more) && <div className="flex justify-between border-t border-line p-3 text-xs text-navy">
         <button type="button" disabled={!page || loading} onClick={() => setPage((value) => value - 1)}>Previous</button>
@@ -114,6 +129,8 @@ function NewConversation({ onOpen }: { onOpen: (id: string) => void }) {
 function Conversation({ threadId, admin = false, audience, onBack, onSent }: {
   threadId: string; admin?: boolean; audience?: SupportAudience; onBack?: () => void; onSent?: () => void;
 }) {
+  const confirm = useConfirm();
+  const [checked, setChecked] = useState<string[]>([]);
   const { data, error, loading, reload } = useResource(() => supportApi.conversation(threadId, undefined, { admin, audience }), [threadId, admin ? "admin" : audience ?? ""]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -151,6 +168,16 @@ function Conversation({ threadId, admin = false, audience, onBack, onSent }: {
     } catch (cause) { setFailure(errorMessage(cause)); }
     finally { setBusy(false); }
   }
+  async function remove(ids?: string[]) {
+    if (!await confirm({ title: ids ? "Delete messages for me?" : "Clear conversation for me?", message: "This removes messages from your view only. Other participants keep their copies.", confirmLabel: "Delete for me", tone: "danger" })) return;
+    setBusy(true); setFailure(null);
+    try {
+      if (ids) await supportApi.deleteMessages(threadId, ids, { admin, audience });
+      else await supportApi.clear(threadId, { admin, audience });
+      setOlder([]); setHasEarlier(null); setChecked([]); reload(); onSent?.();
+    } catch (cause) { setFailure(errorMessage(cause)); }
+    finally { setBusy(false); }
+  }
 
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error && !data) return <ErrorCard error={error} onRetry={reload} />;
@@ -165,7 +192,9 @@ function Conversation({ threadId, admin = false, audience, onBack, onSent }: {
       <MessageCircle className="size-5 text-success" />
       <div className="min-w-0"><h2 className="truncate text-sm font-semibold text-navy">{admin ? data?.thread.name : "LexScribe team"}</h2>
         {admin && <p className="truncate text-xs text-muted">{data?.thread.email} · {words(data?.thread.role ?? "")}</p>}</div>
+      <button type="button" disabled={busy || !messages.length} onClick={() => void remove()} className="ml-auto flex items-center gap-1 p-2 text-xs text-muted hover:text-error"><Trash2 className="size-3.5" />Clear chat</button>
     </header>
+    {!!messages.length && <div className="border-b border-line px-4 py-2"><DeleteSelection ids={messages.map(message => message.id)} selected={checked} onChange={setChecked} onDelete={ids => void remove(ids)} busy={busy} /></div>}
     <div ref={scrollRef} role="log" aria-label="Support messages" aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-cream/60 p-4">
       {(hasEarlier ?? data?.has_more) && <div className="text-center"><button type="button" disabled={loadingEarlier}
         className="rounded-full border border-line bg-surface px-3 py-1 text-xs text-navy" onClick={async () => {
@@ -180,9 +209,11 @@ function Conversation({ threadId, admin = false, audience, onBack, onSent }: {
       {messages.map((message) => {
         const mine = admin ? message.from_support : !message.from_support;
         return <div key={message.id} className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+          <input type="checkbox" aria-label="Select message" checked={checked.includes(message.id)} disabled={busy} onChange={() => setChecked(value => toggleSelected(value, message.id))} className="mr-2 self-center" />
           <div className={`max-w-[85%] rounded-2xl px-3 py-2 shadow-sm sm:max-w-[75%] ${mine ? "rounded-tr-sm bg-[#dcf8c6] text-[#16352a] dark:bg-[#064e3b] dark:text-white" : "rounded-tl-sm bg-surface text-navy"}`}>
             <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.body}</p>
-            <time dateTime={message.created_at} className="mt-1 block text-right text-[10px] opacity-60">{dateTime(message.created_at)}</time>
+            <div className="mt-1 flex items-center justify-end gap-2"><time dateTime={message.created_at} className="text-[10px] opacity-60">{dateTime(message.created_at)}</time>
+              <button type="button" aria-label="Delete message for me" disabled={busy} onClick={() => void remove([message.id])} className="p-1 opacity-60 hover:opacity-100"><Trash2 className="size-3" /></button></div>
           </div>
         </div>;
       })}

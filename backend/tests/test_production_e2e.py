@@ -722,8 +722,8 @@ def test_client_pays_half_before_and_half_after(client, db, monkeypatch):
     confirm("evt_2")
     assert q.payment_status == "paid" and seen()["stage"] == "finalised" and seen()["quote"]["next_payment"] is None
     assert client.get(file, headers=token_for(customer)).status_code == 200
-    revenue = client.get("/api/v1/admin/overview", headers=token_for(admin)).json()["revenue"]
-    assert revenue[-1]["amount"] == "100.01"
+    revenue = client.get("/api/v1/admin/overview", headers=token_for(admin)).json()["timeline"]
+    assert revenue[-1]["received"] == "100.01"
 
 
 def test_older_held_balance_is_still_collected(db, monkeypatch):

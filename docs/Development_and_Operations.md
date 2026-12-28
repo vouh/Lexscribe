@@ -1,7 +1,18 @@
 # LexScribe Development and Operations
 
+## Single and bulk inbox deletion
+
+Notifications in all dashboards have per-row Delete and checkbox selection with Delete selected. Select shown applies to the current page (at most 200 records per request). Dismissed notifications are excluded from the feed and unread count; their deduplication marker remains so an old scheduled reminder does not reappear. Only the recipient can dismiss them.
+
+Support messages have single/bulk **Delete for me** and **Clear chat**. Admins can also select conversations to clear from their own inbox. This is per-user and per-dashboard visibility: the other participant, other admins and the same super-admin's separate member view retain their copies. New messages appear normally after a clear. Clearing does not recall already sent emails or remove audit records. Existing messages are never globally erased by these controls.
+
+Contact enquiries and Admin Resources have single and bulk deletion with confirmations. Bulk selections validate every ID before changing anything. Contact/resource deletion is restricted to admins and audited; resource deletion removes the library entry, while private stored objects follow the existing storage policy. No delete action was added to payment, order, payroll, submitted-assessment or audit history as part of this change.
+
+Migration `0029` adds notification dismissal and the support visibility table. The local database was backed up before applying it. This update does not deploy to the live server or automatically delete any user's existing items.
+
 ## Operations document review and text resources
 
+See [Operations document review](Operations_Document_Review.md) for the prioritised Social Ops and qualification backlog. The private text pack in `backend/app/data/operations_resources.json` contains five client guides and seven worker guides; internal pay agreements and Social Ops-only procedures are excluded. Existing Admin → Resources can edit, unpublish or delete these notes. The public site receives none of them.
 
 From `backend`, preview with `.\.venv\Scripts\python.exe scripts/import_operations_resources.py`. To publish missing notes locally, add `--apply --actor-id <active-admin-uuid>`. The importer is restricted to development and a local database, writes the notes and audit entries in one transaction, and preserves existing notes on repeat runs, including admin edits and unpublished status. This content import does not implement the new CRM, change business terms or constitute staff acknowledgement.
 

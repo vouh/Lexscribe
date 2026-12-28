@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { BookOpen, Download, Pencil } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-modal-provider";
+import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
 import { Badge, Button, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { resourcesApi, validateResourceFile, type ResourceNote } from "@/lib/api/resources";
@@ -12,6 +13,7 @@ import { errorMessage } from "@/lib/api/worker";
 const field = "w-full rounded-btn border border-line bg-surface px-3 py-2 text-sm text-navy";
 export default function AdminResourcesPage() {
   const confirm = useConfirm();
+  const [checked, setChecked] = useState<string[]>([]);
   const { data, error, loading, reload } = useResource(() => resourcesApi.list("admin"));
   const [audience, setAudience] = useState<"client" | "worker">("client");
   const [title, setTitle] = useState("");
@@ -59,6 +61,10 @@ export default function AdminResourcesPage() {
     await act(() => resourcesApi.remove(note.id));
     if (editing === note.id) reset();
   }
+  async function removeMany(ids: string[]) {
+    if (!await confirm({ title: "Delete resources?", message: `Remove ${ids.length} selected resources from the library?`, confirmLabel: "Delete", tone: "danger" })) return;
+    await act(async () => { await resourcesApi.removeMany(ids); setChecked([]); if (editing && ids.includes(editing)) reset(); });
+  }
   const notes = data?.filter(note => note.audience === audience) ?? [];
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -70,9 +76,11 @@ export default function AdminResourcesPage() {
     <InlineError message={failure} />
     <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
       <Card><CardTitle>{audience === "client" ? "Client library" : "Worker library"}</CardTitle>
+        <div className="mb-3"><DeleteSelection ids={notes.map(note => note.id)} selected={checked} onChange={setChecked} onDelete={ids => void removeMany(ids)} busy={busy} /></div>
         {loading && !data ? <LoadingCard rows={3} /> : error || !data ? <ErrorCard error={error} onRetry={reload} /> : !notes.length
           ? <EmptyState icon={BookOpen} title="No resources yet" description="Add a guide, document or useful link." />
           : <ul className="divide-y divide-line-neutral">{notes.map(note => <li key={note.id} className="space-y-3 py-4">
+            <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" aria-label={`Select ${note.title}`} checked={checked.includes(note.id)} disabled={busy} onChange={() => setChecked(value => toggleSelected(value, note.id))} />Select</label>
             <div className="flex items-start justify-between gap-3"><div><h2 className="font-semibold text-navy">{note.title}</h2>
               <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-sm text-muted">{note.body}</p>
               <p className="mt-2 text-xs text-muted">{note.category}{note.attachment_name ? ` · ${note.attachment_name} · ${note.attachment_status}` : ""}</p></div>

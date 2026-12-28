@@ -192,7 +192,7 @@ def test_admin_overview_detail_margin_and_client_timeline(client, db):
     price = db.scalar(select(Quote)).amount
     view = get(client, admin, "/admin/overview").json()
     assert view["needs_attention"][0]["count"] == 1 and view["deadlines"][0]["overdue"]
-    assert view["revenue"][-1]["amount"] == str(price) and len(view["revenue"]) == 6
+    assert view["timeline"][-1]["received"] == str(price) and len(view["timeline"]) == 6
     detail = get(client, admin, f"/admin/orders/{oid}").json()
     assert detail["margin"]["margin"] == str(price - 5) and detail["history"] and detail["client"]["email"]
     task.pay_currency = "KES"
@@ -203,6 +203,76 @@ def test_admin_overview_detail_margin_and_client_timeline(client, db):
     assert "margin" not in seen and "tasks" not in seen
     for path in ("/admin/overview", f"/admin/orders/{oid}", "/admin/margins", "/admin/audit", "/admin/payroll.csv"):
         get(client, customer, path, status=403)
+
+
+def test_admin_overview_kpis_and_monthly_graphs(client, db):
+    from app.models.enums import AssignmentRole
+    from app.models.production import PaymentEvent
+
+    _customer, admin, oid = setup_order(client, db)
+    order, quote, now = db.get(Order, oid), db.scalar(select(Quote)), datetime.now(UTC)
+    quote.amount, quote.payment_status, order.accepted_quote_id = Decimal("100.00"), "deposit_paid", quote.id
+    # An older order, paid in full before the six months on the graph.
+    old = make_order(db)
+    old_quote = Quote(order_id=old.id, amount=Decimal("40.00"), breakdown={}, expires_at=now, payment_status="paid")
+    old.created_at = now - timedelta(days=400)
+    db.add(old_quote)
+    db.flush()
+    old.accepted_quote_id = old_quote.id
+    db.add(PaymentEvent(provider_id="new", quote_id=quote.id))
+    db.add(PaymentEvent(provider_id="old", quote_id=old_quote.id, created_at=now - timedelta(days=400)))
+    worker = make_worker(db)
+    active = make_assignment(db, worker, order, status=AssignmentStatus.SUBMITTED_QA)
+    done = make_assignment(db, worker, old, status=AssignmentStatus.COMPLETED)
+    proof = make_assignment(db, worker, old, status=AssignmentStatus.COMPLETED)
+    proof.role = AssignmentRole.PROOFREADER
+    active.accepted_at = done.accepted_at = done.completed_at = proof.completed_at = now
+    db.commit()
+
+    def view(**period):
+        response = client.get("/api/v1/admin/overview", params=period, headers=token_for(admin))
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def column(data, name):
+        return [point[name] for point in data["timeline"]]
+
+    everything = view()
+    assert everything["kpis"] == {
+        "orders": 2,
+        "received": "90.00",
+        "still_to_pay": "50.00",
+        "transcriptions_active": 1,
+        "transcriptions_completed": 1,
+    }
+    assert everything["unit"] == "month" and sum(column(everything, "orders")) == 2
+    assert column(everything, "received_total")[0] == "40.00" and column(everything, "received_total")[-1] == "90.00"
+    assert (everything["timeline"][-1]["started"], everything["timeline"][-1]["completed"]) == (2, 1)
+
+    # Last month only: the older order and its payment drop out of every card and graph.
+    today = now.date()
+    month = view(start=str(today - timedelta(days=30)), end=str(today))
+    assert month["unit"] == "day" and len(month["timeline"]) == 31
+    assert month["kpis"]["orders"] == sum(month["orders_by_status"].values()) == sum(column(month, "orders")) == 1
+    assert month["kpis"]["received"] == column(month, "received_total")[-1] == "50.00"
+    before = view(start=str(today - timedelta(days=500)), end=str(today - timedelta(days=100)))
+    assert before["kpis"] == {
+        "orders": 1,
+        "received": "40.00",
+        "still_to_pay": "0.00",
+        "transcriptions_active": 0,
+        "transcriptions_completed": 0,
+    }
+    assert month["needs_attention"] == before["needs_attention"]
+
+    # A day is the viewer's own day: 22:30 UTC on the 1st is already the 2nd in Nairobi.
+    order.created_at = datetime(2026, 3, 1, 22, 30, tzinfo=UTC)
+    db.commit()
+    assert view(start="2026-03-02", end="2026-03-02", tz="Africa/Nairobi")["kpis"]["orders"] == 1
+    assert view(start="2026-03-02", end="2026-03-02", tz="not/a-zone")["kpis"]["orders"] == 0
+
+    for bad in ("start=2026-03-02&end=2026-03-01", "start=0002-01-01", "start=2999-01-01"):
+        assert client.get(f"/api/v1/admin/overview?{bad}", headers=token_for(admin)).status_code in (400, 422)
 
 
 def test_super_admin_can_read_client_orders_but_not_place_them(client, db):

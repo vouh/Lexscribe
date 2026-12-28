@@ -9,7 +9,10 @@ export type AdminOverview = {
   orders_by_status: Record<string, number>;
   needs_attention: { label: string; count: number; href: string }[];
   deadlines: { order_id: string; reference: string; role: string; worker: string | null; due_at: string; overdue: boolean }[];
-  revenue: { month: string; amount: string; currency: string }[];
+  kpis: { orders: number; received: string; still_to_pay: string; transcriptions_active: number; transcriptions_completed: number };
+  unit: "day" | "month";
+  /** `received_total` adds up from the start of the chosen period. */
+  timeline: { date: string; orders: number; started: number; completed: number; received: string; received_total: string }[];
   payroll: Record<string, string>[];
 };
 export type Margin = {
@@ -40,7 +43,7 @@ export type NotificationFeed = {
 };
 
 export const operationsApi = {
-  overview: () => api<AdminOverview>("/admin/overview"),
+  overview: (query: string) => api<AdminOverview>(`/admin/overview?${query}`),
   orders: () => api<Order[]>("/admin/orders"),
   order: (id: string) => api<AdminOrder>(`/admin/orders/${id}`),
   issueQuote: (id: string, body: { amount: string; reason: string }) =>
@@ -73,4 +76,5 @@ export const accountApi = {
   notifications: (limit = 20, offset = 0) => api<NotificationFeed>(`/account/notifications?limit=${limit}&offset=${offset}`),
   read: (id: string) => api(`/account/notifications/${id}/read`, json("POST")),
   readAll: () => api("/account/notifications/read-all", json("POST")),
+  deleteNotifications: (ids: string[]) => api("/account/notifications/delete", json("POST", { ids })),
 };

@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { Trash2 } from "lucide-react";
+import { useConfirm } from "@/components/ui/confirm-modal-provider";
+import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
 import { api } from "@/lib/api/client";
 import { useResource } from "@/lib/api/use-resource";
 import { Badge, Button, Card, CardTitle } from "@/components/ui/primitives";
@@ -20,6 +23,8 @@ type ContactMessage = {
 const limit = 50;
 
 export default function ContactMessagesPage() {
+  const confirm = useConfirm();
+  const [checked, setChecked] = useState<string[]>([]);
   const [offset, setOffset] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,10 +48,22 @@ export default function ContactMessagesPage() {
       setBusy(null);
     }
   }
+  async function remove(ids: string[]) {
+    if (!await confirm({ title: "Delete enquiries?", message: `Permanently delete ${ids.length} selected ${ids.length === 1 ? "enquiry" : "enquiries"}?`, confirmLabel: "Delete", tone: "danger" })) return;
+    setBusy("delete"); setError(null);
+    try {
+      await api("/admin/contact-messages/delete", { method: "POST", body: JSON.stringify({ ids }) });
+      setChecked([]);
+      if (ids.length >= (messages.data?.items.length ?? 0) && offset > 0) setOffset(value => Math.max(0, value - limit));
+      messages.reload();
+    } catch { setError("Could not delete these enquiries. Please try again."); }
+    finally { setBusy(null); }
+  }
 
   return (
     <div className="space-y-4">
       <InlineError message={error} />
+      <DeleteSelection ids={messages.data?.items.map(message => message.id) ?? []} selected={checked} onChange={setChecked} onDelete={ids => void remove(ids)} busy={busy !== null} />
       {messages.loading ? (
         <LoadingCard />
       ) : messages.error ? (
@@ -56,6 +73,7 @@ export default function ContactMessagesPage() {
       ) : (
         messages.data?.items.map((message) => (
           <Card key={message.id}>
+            <label className="mb-2 flex items-center gap-2 text-xs text-muted"><input type="checkbox" aria-label={`Select enquiry from ${message.name}`} checked={checked.includes(message.id)} disabled={busy !== null} onChange={() => setChecked(value => toggleSelected(value, message.id))} />Select</label>
             <CardTitle action={<Badge tone={message.status === "new" ? "warning" : "success"}>{message.status === "new" ? "New" : "Resolved"}</Badge>}>
               {message.topic}
             </CardTitle>
@@ -71,6 +89,7 @@ export default function ContactMessagesPage() {
             <Button onClick={() => update(message)} disabled={busy !== null}>
               {message.status === "new" ? "Mark as resolved" : "Mark as new"}
             </Button>
+            <Button variant="ghost" disabled={busy !== null} onClick={() => void remove([message.id])}><Trash2 className="size-4" />Delete</Button>
           </Card>
         ))
       )}

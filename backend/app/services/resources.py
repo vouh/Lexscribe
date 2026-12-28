@@ -112,6 +112,19 @@ def delete(db: Session, actor: User, note_id: uuid.UUID) -> dict:
     return {"ok": True, "deleted": True}
 
 
+def delete_many(db: Session, actor: User, ids: list[uuid.UUID]) -> dict:
+    ids = set(ids)
+    notes = db.scalars(select(ResourceNote).where(ResourceNote.id.in_(ids)).with_for_update()).all()
+    if len(notes) != len(ids):
+        raise NotFound("Resource not found")
+    for note in notes:
+        audit.record(db, actor_id=actor.id, action="resource.deleted", entity_type="resource_note",
+                     entity_id=note.id, meta={"title": note.title})
+        db.delete(note)
+    db.commit()
+    return {"deleted": len(notes)}
+
+
 def _note(db, note_id):
     note = db.scalar(select(ResourceNote).where(ResourceNote.id == note_id).with_for_update())
     if note is None:

@@ -1,20 +1,23 @@
 """Administrator operations: overview, order detail, margins, audit, exports, pricing rules and templates."""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app import audit
+from app.core.errors import DomainError
 from app.models.enums import DeliveryTier, TranscriptType
 from app.rules.loader import load_spec
 from app.security.rbac import CurrentAdmin, DbSession
 from app.services import commercial_settings, intake, notify, operations
 
 router = APIRouter(prefix="/admin", tags=["operations"])
+_FIRST_DAY = date(2020, 1, 1)
 
 
 def _csv(text: str, name: str) -> Response:
@@ -26,8 +29,20 @@ def _csv(text: str, name: str) -> Response:
 
 
 @router.get("/overview")
-def overview(_: CurrentAdmin, db: DbSession) -> dict:
-    return operations.overview(db)
+def overview(
+    _: CurrentAdmin,
+    db: DbSession,
+    start: date | None = Query(None, ge=_FIRST_DAY),
+    end: date | None = Query(None, ge=_FIRST_DAY),
+    tz: str = Query("UTC", max_length=64),
+) -> dict:
+    if start and start > min(end or date.max, datetime.now(UTC).date() + timedelta(days=1)):
+        raise DomainError("The From date must be before the To date, and not in the future.")
+    try:
+        zone = ZoneInfo(tz)
+    except (KeyError, ValueError, OSError):
+        zone = UTC
+    return operations.overview(db, start, end, zone)
 
 
 @router.get("/orders/{order_id}")

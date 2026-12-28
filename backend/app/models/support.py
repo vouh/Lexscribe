@@ -53,3 +53,12 @@ class EmailOutbox(IdMixin, TimestampMixin, Base):
     next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(String(300))
+
+
+class SupportMessageHidden(Base):
+    """Delete-for-me state, separate for admin and member dashboard views."""
+
+    __tablename__ = "support_message_hidden"
+    message_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("support_messages.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    context: Mapped[str] = mapped_column(String(16), primary_key=True)
