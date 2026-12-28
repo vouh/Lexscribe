@@ -84,6 +84,7 @@ export type Assignment = {
   estimated_pay: number;
   pay_currency: string;
   available_to_claim: boolean;
+  document_work?: boolean;
   format_profile?: FormatProfile | null;
 };
 
@@ -273,6 +274,7 @@ export type Overview = {
   status_counts: Partial<Record<AssignmentStatus, number>>;
   daily_output: { date: string; audio_minutes: number }[];
   assignments: Assignment[];
+  recent_completed_tasks: (Assignment & { completed_at: string | null })[];
   latest_reviews: QaReview[];
   clearance_level: ClearanceLevel | null;
   csr_eligible: boolean;

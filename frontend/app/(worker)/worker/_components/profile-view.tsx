@@ -2,24 +2,16 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Check, LayoutDashboard, Pencil, Plus, Star, Trash2, X } from "lucide-react";
+import { Check, Plus, Star, Trash2, X } from "lucide-react";
 import { Button, Card, CardTitle } from "@/components/ui/primitives";
 import { errorMessage, workerApi } from "@/lib/api/worker";
 import { verificationMeta } from "@/lib/worker-labels";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import type { Certification, Profile } from "@/lib/api/worker-types";
 import { useResource } from "@/lib/api/use-resource";
+import { ProfileHeader } from "@/components/account/profile-header";
 
 const SKILLS = ["transcription", "proofreading", "ai verification", "redaction", "timestamps", "speaker id"];
-
-function Stat({ value, label }: { value: React.ReactNode; label: string }) {
-  return (
-    <div className="flex flex-col items-center gap-1.5">
-      <span className="font-display text-2xl font-bold tracking-tight text-navy">{value}</span>
-      <span className="text-[10px] font-bold uppercase tracking-[0.15em] text-muted">{label}</span>
-    </div>
-  );
-}
 
 export function ProfileView() {
   const { data, error, loading, reload, setData } = useResource(() => workerApi.profile());
@@ -30,79 +22,18 @@ export function ProfileView() {
 
 function ProfileShell({ profile, onSaved }: { profile: Profile; onSaved: (p: Profile) => void }) {
   const [editing, setEditing] = useState(false);
-  const initials = profile.full_name
-    .split(" ")
-    .map((p) => p[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
 
   return (
     <div className="w-full pb-10">
       {!profile.nda_signed && <Link href="/worker/agreement" className="mb-4 block rounded-btn border border-line bg-surface p-3 text-sm font-semibold text-violet">
         Read and sign the confidentiality agreement
       </Link>}
-      {/* GS Deck–style banner restyled with LexScribe navy/amber */}
-      <div className="relative h-44 overflow-hidden rounded-card bg-gradient-to-br from-navy via-navy-2 to-navy md:h-52">
-        <div className="absolute inset-0 bg-[radial-gradient(600px_200px_at_80%_0%,rgba(240,164,1,0.22),transparent_65%)]" />
-        <div className="absolute inset-0 bg-[radial-gradient(500px_220px_at_15%_100%,rgba(168,219,247,0.18),transparent_60%)]" />
-      </div>
-
-      <div className="relative -mt-24 px-4 md:-mt-28 md:px-10">
-        <div className="relative rounded-card border border-line/60 bg-surface px-6 pb-8 pt-16 shadow-card">
-          <div
-            className="absolute -top-12 left-1/2 flex size-24 -translate-x-1/2 items-center justify-center rounded-full bg-gradient-to-br from-amber to-amber-hover text-3xl font-black text-on-accent shadow-xl"
-            style={{ border: "4px solid var(--color-surface, #fff)" }}
-          >
-            {initials}
-            <span className="absolute bottom-0.5 right-0.5 flex size-6 items-center justify-center rounded-full bg-navy text-amber">
-              <Star size={13} fill="currentColor" />
-            </span>
-          </div>
-
-          <Link
-            href="/worker"
-            className="absolute left-6 top-5 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.15em] text-violet hover:underline"
-          >
-            <LayoutDashboard size={16} />
-            Dashboard
-          </Link>
-
-          {!editing ? (
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              className="absolute right-6 top-5 inline-flex items-center gap-2 rounded-btn bg-amber px-4 py-2 text-xs font-semibold text-on-accent hover:bg-amber-hover"
-            >
-              <Pencil size={14} />
-              Edit
-            </button>
-          ) : null}
-
-          <div className="mt-2 text-center">
-            <h1 className="font-display text-3xl font-bold tracking-tight text-navy md:text-4xl">
-              {profile.full_name}
-            </h1>
-            <p className="mt-1.5 text-sm capitalize text-muted">{profile.role.replace("_", " ")}</p>
-            <p className="mt-3 text-sm text-navy-soft">{profile.email}</p>
-          </div>
-
-          <div className="mx-2 mb-6 mt-7 border-t border-line md:mx-10" />
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Stat value={profile.pay_tier || "unassigned"} label="Pay Tier" />
-            <Stat
-              value={
-                <span className={profile.verification_status === "verified" ? "text-green" : "text-muted"}>
-                  {verificationMeta[profile.verification_status]?.label ?? profile.verification_status}
-                </span>
-              }
-              label="Status"
-            />
-            <Stat value={profile.csr_eligible ? "CSR eligible" : "Not CSR"} label="Certification" />
-          </div>
-        </div>
-      </div>
+      <ProfileHeader fullName={profile.full_name} role={profile.role} email={profile.email} dashboardHref="/worker"
+        editing={editing} onEdit={() => setEditing(true)} stats={[
+          { label: "Pay Tier", value: profile.pay_tier || "unassigned" },
+          { label: "Status", value: <span className={profile.verification_status === "verified" ? "text-green" : "text-muted"}>{verificationMeta[profile.verification_status]?.label ?? profile.verification_status}</span> },
+          { label: "Certification", value: profile.csr_eligible ? "CSR eligible" : "Not CSR" },
+        ]} />
 
       <div className="mt-8 flex flex-wrap items-center gap-4 rounded-card border border-line/60 bg-surface px-6 py-5 shadow-card">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber/15 text-amber">
@@ -124,6 +55,7 @@ function ProfileShell({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
 
       <div className="mt-8">
         <ProfileForm
+          key={editing ? "edit" : "view"}
           profile={profile}
           editing={editing}
           onCancel={() => setEditing(false)}

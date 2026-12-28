@@ -14,12 +14,14 @@ export function DashboardShell({
   role,
   userName,
   canSwitchDashboards = false,
+  dashboardAreas,
   children,
 }: {
   role: Role;
   userName: string;
   /** Super admins can jump between the Admin, Worker and Client dashboards from the top bar. */
   canSwitchDashboards?: boolean;
+  dashboardAreas?: Role[];
   children: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -51,7 +53,7 @@ export function DashboardShell({
         onNavigate={() => setMobileOpen(false)}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <Topbar role={role} userName={userName} canSwitchDashboards={canSwitchDashboards} onMenuClick={toggleNav} />
+        <Topbar role={role} userName={userName} canSwitchDashboards={canSwitchDashboards} dashboardAreas={dashboardAreas} onMenuClick={toggleNav} />
         <main className="min-w-0 flex-1 overflow-y-auto px-4 py-6 text-sm sm:px-8 sm:py-8">{children}</main>
       </div>
     </div>

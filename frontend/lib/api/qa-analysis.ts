@@ -4,7 +4,7 @@ import type { AssignmentRole, AssignmentStatus, QaOutcome, Workspace } from "./w
 export type QaTask = {
   id: string; order_id: string; reference: string; name: string; worker: string | null;
   role: AssignmentRole; status: AssignmentStatus; submitted_at: string | null;
-  flags: number; can_finalize: boolean;
+  flags: number; document_work: boolean; can_finalize: boolean;
   quality: {
     score: number | null; outcome: QaOutcome; current: boolean;
     accuracy: number | null; formatting: number | null; verification: number | null; first_pass: number | null;

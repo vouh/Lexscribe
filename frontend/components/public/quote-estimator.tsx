@@ -69,7 +69,8 @@ function deliveryEstimate(tier: string) {
   });
 }
 
-export function QuoteEstimator({ initialFormat = "texas-ufm" }: { initialFormat?: string }) {
+/** `signedIn` points the actions at the client dashboard instead of the public site. */
+export function QuoteEstimator({ initialFormat = "texas-ufm", signedIn = false }: { initialFormat?: string; signedIn?: boolean }) {
   const id = useId();
   const pricing = useResource(() => api<Pricing>("/public/pricing"));
   const [format, setFormat] = useState(formats.some((f) => f.slug === initialFormat) ? initialFormat : "texas-ufm");
@@ -231,8 +232,13 @@ export function QuoteEstimator({ initialFormat = "texas-ufm" }: { initialFormat?
           </>
         )}
         <div className="ls-estimateActions">
-          <LoginButton><PublicIcon name="order" className="size-4" /> Order a Transcript</LoginButton>
-          <Link href={`/contact?${contactParams.toString()}`}>Contact us about this estimate</Link>
+          {signedIn ? <>
+            <Link href="/client/orders?new=1" className="ls-primary"><PublicIcon name="order" className="size-4" /> New order</Link>
+            <Link href="/client/support">Ask support about this estimate</Link>
+          </> : <>
+            <LoginButton><PublicIcon name="order" className="size-4" /> Order a Transcript</LoginButton>
+            <Link href={`/contact?${contactParams.toString()}`}>Contact us about this estimate</Link>
+          </>}
         </div>
       </aside>
     </div>

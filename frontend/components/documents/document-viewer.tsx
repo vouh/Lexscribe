@@ -48,11 +48,33 @@ async function showWord(data: ArrayBuffer, target: HTMLElement, cancelled: () =>
   target.append(page);
 }
 
+/** A PDF or Word file from this device, shown before it is uploaded. */
+export function LocalDocument({ file, tall = false }: { file: File; tall?: boolean }) {
+  const pages = useRef<HTMLDivElement>(null);
+  const [state, setState] = useState<"opening" | "shown" | "failed">("opening");
+  useEffect(() => {
+    let stopped = false;
+    const target = document.createElement("div");
+    pages.current?.replaceChildren(target);
+    file.arrayBuffer()
+      .then((data) => (stopped ? undefined : (/\.pdf$/i.test(file.name) ? showPdf : showWord)(data, target, () => stopped)))
+      .then(() => { if (!stopped) setState("shown"); }, () => { if (!stopped) setState("failed"); });
+    return () => { stopped = true; };
+  }, [file]);
+  return (
+    <div className={cn("overflow-auto rounded-btn bg-skeleton p-3", tall ? "max-h-[80dvh]" : "max-h-96")} tabIndex={0} aria-label={`Preview of ${file.name}`}>
+      {state === "opening" && <p role="status" className="py-6 text-center text-sm text-muted">Opening the document…</p>}
+      {state === "failed" && <p role="alert" className="py-6 text-center text-sm text-error">This file can&apos;t be shown here. Check that it opens on your device.</p>}
+      <div ref={pages} />
+    </div>
+  );
+}
+
 /** Read a finished transcript exactly as the client gets it, as PDF or Word, then download it. */
-export function DocumentViewer({ orderId, reference, title, delivery, onClose }: { orderId: string; reference: string; title: string; delivery: Pick<Delivery, "id" | "version">; onClose: () => void }) {
+export function DocumentViewer({ orderId, reference, title, delivery, onClose }: { orderId: string; reference: string; title: string; delivery: Pick<Delivery, "id" | "version" | "formats">; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pages = useRef<HTMLDivElement>(null);
-  const [format, setFormat] = useState<Format>("pdf");
+  const [format, setFormat] = useState<Format>(delivery.formats[0] ?? "pdf");
   const [loaded, setLoaded] = useState<Format | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -90,7 +112,7 @@ export function DocumentViewer({ orderId, reference, title, delivery, onClose }:
           <div className="min-w-0 flex-1 basis-40"><h2 id="document-title" className="truncate font-display text-lg font-semibold">{title}</h2><p className="text-xs text-muted">{reference} · Version {version}</p></div>
           <div className="flex items-center gap-2">
             <div role="group" aria-label="Document type" className="flex rounded-btn border border-line p-0.5">
-              {(["pdf", "docx"] as const).map((f) => (
+              {delivery.formats.map((f) => (
                 <button key={f} type="button" aria-pressed={format === f} onClick={() => setFormat(f)}
                   className={cn("rounded-btn px-3 py-1.5 text-xs font-semibold", format === f ? "bg-navy text-surface" : "text-muted hover:text-navy")}>{NAMES[f]}</button>
               ))}

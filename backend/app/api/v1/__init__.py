@@ -6,6 +6,8 @@ from . import account, admin, admin_tasks, client, contact, operations, producti
 from . import support
 from . import qa_analysis
 from . import assessment_practical
+from . import invoices
+from . import work
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(public.router)
@@ -20,3 +22,5 @@ router.include_router(account.router)
 router.include_router(support.router)
 router.include_router(qa_analysis.router)
 router.include_router(assessment_practical.router)
+router.include_router(invoices.router)
+router.include_router(work.router)

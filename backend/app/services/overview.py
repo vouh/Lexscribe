@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.models import User
 from app.models.enums import AssignmentStatus
-from app.schemas.worker import DailyOutput, OverviewOut
+from app.schemas.worker import CompletedAssignmentOut, DailyOutput, OverviewOut
 from app.services import assignments, earnings, eligibility, reviews
 
 ACTIVE = (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED)
@@ -25,6 +25,11 @@ def overview(db: Session, worker: User) -> OverviewOut:
     board_out = assignments.to_out(db, board, worker)
     out = assignments.to_out(db, rows)
     by_id = {a.id: a for a in out}
+    completed = sorted(
+        (a for a in rows if a.status == AssignmentStatus.COMPLETED),
+        key=lambda a: (_aware(a.completed_at or a.submitted_at or a.created_at), str(a.id)),
+        reverse=True,
+    )[:5]
 
     # Audio submitted per day over the last 7 days (UTC dates; the UI shows local labels).
     days = [(now - timedelta(days=i)).date() for i in range(6, -1, -1)]
@@ -46,6 +51,7 @@ def overview(db: Session, worker: User) -> OverviewOut:
         status_counts=dict(Counter(a.status.value for a in rows)),
         daily_output=[DailyOutput(date=d.isoformat(), audio_minutes=round(s / 60, 1)) for d, s in per_day.items()],
         assignments=board_out,
+        recent_completed_tasks=[CompletedAssignmentOut(**by_id[a.id].model_dump(), completed_at=a.completed_at) for a in completed],
         latest_reviews=reviews.reviews_for_worker(db, worker, limit=3),
         clearance_level=profile.clearance_level if profile else None,
         csr_eligible=bool(profile and profile.csr_eligible),

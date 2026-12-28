@@ -3,9 +3,10 @@
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -14,7 +15,7 @@ from app.core.errors import DomainError
 from app.models.enums import DeliveryTier, TranscriptType
 from app.rules.loader import load_spec
 from app.security.rbac import CurrentAdmin, DbSession
-from app.services import commercial_settings, intake, notify, operations
+from app.services import commercial_settings, finance, intake, notify, operations
 
 router = APIRouter(prefix="/admin", tags=["operations"])
 _FIRST_DAY = date(2020, 1, 1)
@@ -28,21 +29,40 @@ def _csv(text: str, name: str) -> Response:
     )
 
 
-@router.get("/overview")
-def overview(
-    _: CurrentAdmin,
-    db: DbSession,
-    start: date | None = Query(None, ge=_FIRST_DAY),
-    end: date | None = Query(None, ge=_FIRST_DAY),
+def _period(
+    start: Annotated[date | None, Query(ge=_FIRST_DAY)] = None,
+    end: Annotated[date | None, Query(ge=_FIRST_DAY)] = None,
     tz: str = Query("UTC", max_length=64),
+    window: Literal["24h", "7d"] | None = None,
 ) -> dict:
+    """The dates a figure covers: everything, whole local days, or the last 24 hours or 7 days."""
+    if window and (start is not None or end is not None):
+        raise DomainError("Choose a rolling period or custom dates, not both.")
     if start and start > min(end or date.max, datetime.now(UTC).date() + timedelta(days=1)):
         raise DomainError("The From date must be before the To date, and not in the future.")
     try:
         zone = ZoneInfo(tz)
     except (KeyError, ValueError, OSError):
         zone = UTC
-    return operations.overview(db, start, end, zone)
+    return {
+        "start": start,
+        "end": end,
+        "tz": zone,
+        "window": timedelta(hours=24 if window == "24h" else 168) if window else None,
+    }
+
+
+Period = Annotated[dict, Depends(_period)]
+
+
+@router.get("/overview")
+def overview(_: CurrentAdmin, db: DbSession, period: Period) -> dict:
+    return operations.overview(db, **period)
+
+
+@router.get("/finance")
+def finance_summary(_: CurrentAdmin, db: DbSession, period: Period) -> dict:
+    return finance.summary(db, **period)
 
 
 @router.get("/orders/{order_id}")

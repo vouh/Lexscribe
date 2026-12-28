@@ -38,11 +38,12 @@ def money(value):
 
 
 def estimate(db, details):
+    if details.service == "proofreading":
+        return {"bespoke": True, "reason": "Work on a document is priced after we review it"}
     rate = client_audio_minute_rate(db)
     if rate is None or rate <= 0:
-        raise Conflict("An administrator must configure pricing first", code="PRICING_NOT_CONFIGURED")
-    if details.service == "proofreading":
-        return {"bespoke": True, "reason": "Proofreading requires a separate reviewed quote"}
+        # No price is guessed: an admin quotes the order by hand.
+        return {"bespoke": True, "reason": "We will confirm the price for this order"}
     rules = quote_rules(db)
     base = rate * Decimal(rules["tier_multipliers"][details.delivery_tier.value])
     extra = rules["surcharges"]
@@ -80,8 +81,17 @@ def estimate(db, details):
 
 
 def create_order(db, user, body):
-    if user.role != UserRole.CLIENT:
+    # Super admins can open the client dashboard, and test the whole process with orders of their own.
+    if user.role not in {UserRole.CLIENT, UserRole.SUPER_ADMIN}:
         raise Forbidden("Sign in as a client to place an order")
+    name = body.client_name.strip() or user.full_name
+    body = body.model_copy(
+        update={
+            "client_name": name,
+            "contact_email": body.contact_email.strip() or user.email,
+            "billing_contact": body.billing_contact.strip() or name,
+        }
+    )
     order = Order(
         reference=f"LS-{datetime.now(UTC).year}-{uuid.uuid4().hex[:10].upper()}",
         client_id=user.id,
@@ -188,7 +198,7 @@ def order_out(db, order, *, include_intake=False):
         "matter_name": order.matter_name,
         "status": order.status.value,
         "stage": stage,
-        "quote": quote_out(q, next_payment(q, order, stage)),
+        "quote": quote_out(q, next_payment(q, stage)),
         "created_at": order.created_at,
         "transcript_type": order.transcript_type.value,
         "delivery_tier": order.delivery_tier.value,
@@ -245,6 +255,7 @@ def deliveries_out(db, order, *, pushed_only=False):
             "emailed_at": v.emailed_at,
             "volumes": volumes.get(v.id, []),
             "attachments": files.get(v.id, []),
+            "formats": [f for f in ("pdf", "docx") if f in (v.artifacts or {})] or ["pdf", "docx"],
         }
         for v in db.execute(
             select(
@@ -253,6 +264,7 @@ def deliveries_out(db, order, *, pushed_only=False):
                 DeliveryVersion.created_at,
                 DeliveryVersion.pushed_at,
                 DeliveryVersion.emailed_at,
+                DeliveryVersion.artifacts,
                 DeliveryVersion.redacted_pdf.is_not(None).label("redacted"),
             )
             .where(
@@ -273,6 +285,7 @@ _CLIENT_EVENTS = {
     "payment.balance_captured": "Balance paid",
     "order.intake_approved": "Order approved for production",
     "transcript.submitted": "Transcript in quality review",
+    "document.submitted": "Document in quality review",
     "delivery.pushed": "Transcript sent to you",
     "revision.requested": "Revision requested",
     "revision.decided": "Revision reviewed",
@@ -307,7 +320,26 @@ def require_payment(db, order):
         ensure_balance_authorized(quote)
 
 
+def document_only(db, order):
+    """The client sent a document to correct and no recording."""
+    record = db.scalar(select(OrderIntake).where(OrderIntake.order_id == order.id))
+    return bool(
+        record and record.details.get("service") == "proofreading" and record.details.get("file_count") == 0
+    )
+
+
 def require_recordings(db, order):
+    if document_only(db, order):
+        documents = list(
+            db.scalars(
+                select(MediaFile).where(
+                    MediaFile.order_id == order.id, MediaFile.kind == MediaKind.SOURCE_TRANSCRIPT
+                )
+            )
+        )
+        if not documents or any(m.scan_status != ScanStatus.CLEAN for m in documents):
+            raise Conflict("The document must pass scanning before production", code="MEDIA_NOT_READY")
+        return
     media = list(
         db.scalars(
             select(MediaFile).where(MediaFile.order_id == order.id, MediaFile.kind == MediaKind.ORIGINAL)
@@ -328,7 +360,7 @@ def require_recordings(db, order):
             )
 
 
-def review_intake(db, admin, order):
+def review_intake(db, admin, order, *, commit=True):
     from app.core import orchestration
     from app.rules.templates import resolve_template
 
@@ -341,7 +373,8 @@ def review_intake(db, admin, order):
         raise Conflict("Confirm protected names and approved initials before assigning this order")
     from app.services.scoping import import_source, is_scoping
 
-    if is_scoping(db, order.id):
+    # A document on its own is corrected in the file itself, so its text is not imported.
+    if is_scoping(db, order.id) and not document_only(db, order):
         import_source(db, order)
     if order.status == OrderStatus.ORDER_RECEIVED:
         orchestration.transition(order, OrderStatus.INTAKE_REVIEW)
@@ -349,16 +382,21 @@ def review_intake(db, admin, order):
     audit.record(
         db, actor_id=admin.id, action="order.intake_approved", entity_type="order", entity_id=order.id
     )
-    db.commit()
+    if commit:
+        db.commit()
 
 
-def issue_quote(db, admin, order, body):
+def issue_quote(db, admin, order, body, *, commit=True, audit_action="quote.issued"):
     if order.status not in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW}:
         raise Conflict("Requote before production starts")
     old = db.get(Quote, order.accepted_quote_id) if order.accepted_quote_id else None
     if old and old.payment_status in {"paid", "secured", "deposit_paid"}:
         raise Conflict("Paid orders need an agreed adjustment or refund before requoting")
-    if old and old.checkout_session_id:
+    from app.payments.checkout import is_simulated
+
+    if old and is_simulated(old.checkout_session_id):
+        old.payment_status = "superseded"
+    elif old and old.checkout_session_id:
         from app.payments.checkout import stripe_client
 
         client = stripe_client()
@@ -395,10 +433,13 @@ def issue_quote(db, admin, order, body):
     audit.record(
         db,
         actor_id=admin.id,
-        action="quote.issued",
+        action=audit_action,
         entity_type="order",
         entity_id=order.id,
         meta={"amount": str(body.amount), "reason": body.reason},
     )
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return quote

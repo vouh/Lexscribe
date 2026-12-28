@@ -2,41 +2,32 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { qaAnalysisApi } from "@/lib/api/qa-analysis";
-import { adminApi } from "@/lib/api/admin";
+import { FinalApproval } from "@/components/production/final-approval";
+import { DocumentFile, OriginalFiles, WorkNotes } from "@/components/production/document-files";
+import { workApi } from "@/lib/api/work";
 import { useResource } from "@/lib/api/use-resource";
-import { Badge, Button, Card } from "@/components/ui/primitives";
-import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
+import { Badge, Card } from "@/components/ui/primitives";
+import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { MediaPlayer } from "@/features/editor/media-player";
 import { formatMs } from "@/features/editor/time";
-import { errorMessage } from "@/lib/api/worker";
 import { words } from "@/lib/order-labels";
 
 export function QaTaskReview({ taskId }: { taskId: string }) {
   const router = useRouter();
   const { data, error, loading, reload } = useResource(() => qaAnalysisApi.review(taskId), [taskId]);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
   if (loading && !data) return <LoadingCard rows={6} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const { task, workspace } = data;
   const quality = task.quality;
   const speakers = new Map(workspace.speakers.map((speaker) => [speaker.id, speaker.display_name || `Speaker ${speaker.label}`]));
-  async function finalize(approve: boolean) {
-    setBusy(true); setFailure(null);
-    try { await adminApi.finalizeProofreading(taskId, approve); router.push("/admin/qa"); }
-    catch (cause) { setFailure(errorMessage(cause)); }
-    finally { setBusy(false); }
-  }
   return <div className="space-y-4">
     <Link href="/admin/qa" className="text-sm font-semibold text-violet">Back to QA Analysis</Link>
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-lg font-semibold text-navy">{task.name}</h2><p className="text-xs text-muted">{task.reference} · {task.worker || "Unassigned"}</p></div>
       <Link href={`/admin/orders/${task.order_id}`} className="text-sm font-semibold text-violet">Order details</Link>
     </div>
-    <InlineError message={failure} />
-    <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
+    {task.document_work ? <DocumentReview taskId={taskId} /> : <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-4">
         <MediaPlayer media={workspace.media} onTime={() => undefined} title={task.name} />
         <Card><h3 className="mb-3 font-semibold text-navy">Transcript</h3>
@@ -67,10 +58,23 @@ export function QaTaskReview({ taskId }: { taskId: string }) {
           </>}
         </Card>
       </aside>
-    </div>
-    {task.can_finalize && <div className="flex flex-wrap justify-end gap-2">
-      <Button variant="secondary" disabled={busy} onClick={() => void finalize(false)}>Return to proofreading</Button>
-      <Button disabled={busy} onClick={() => void finalize(true)}>{busy ? "Saving..." : "Approve transcript"}</Button>
     </div>}
+    {task.can_finalize && <FinalApproval taskId={taskId} onDone={() => router.push("/admin/qa")} />}
+  </div>;
+}
+
+/** The finished file next to the client's original. */
+function DocumentReview({ taskId }: { taskId: string }) {
+  const { data, error, loading, reload } = useResource(() => workApi.brief(taskId), [taskId]);
+  if (loading && !data) return <LoadingCard rows={4} />;
+  if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
+  return <div className="space-y-4">
+    <WorkNotes brief={data} />
+    <Card><h3 className="mb-3 font-semibold text-navy">Finished document</h3>
+      {!data.finished.length ? <p className="text-sm text-muted">Nothing uploaded yet</p> : <ul className="divide-y divide-line-neutral text-sm text-navy">
+        {data.finished.map((file) => <DocumentFile key={file.format} path={`/work/${taskId}/finished/${file.format}`} title={file.name} format={file.format} size={file.size_bytes} saveAs={file.name} />)}
+      </ul>}
+    </Card>
+    <Card><h3 className="mb-3 font-semibold text-navy">Original</h3><OriginalFiles taskId={taskId} brief={data} /></Card>
   </div>;
 }

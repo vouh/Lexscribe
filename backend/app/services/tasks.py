@@ -12,6 +12,7 @@ from app.core import orchestration
 from app.core.errors import Conflict, DomainError, EligibilityError, NotFound
 from app.models import Assignment, GlossaryTerm, Order, TaskClaim, User
 from app.models.enums import (
+    ADMIN_ROLES,
     WORKER_ROLES,
     AssignmentRole,
     AssignmentStatus,
@@ -26,7 +27,6 @@ from app.repositories import assignments as assignments_repo
 from app.repositories import transcripts as transcripts_repo
 from app.services import eligibility
 
-
 PUBLISHABLE = (
     AssignmentStatus.OFFERED,
     AssignmentStatus.WAITING_APPROVAL,
@@ -35,6 +35,12 @@ PUBLISHABLE = (
 )
 
 MOVABLE = (AssignmentStatus.OFFERED, AssignmentStatus.WAITING_APPROVAL, AssignmentStatus.IN_PROGRESS)
+
+
+def _receives_work(user):
+    return user is not None and user.status == UserStatus.ACTIVE and user.mfa_enabled and (
+        user.role in WORKER_ROLES or (user.role in ADMIN_ROLES and user.worker_profile is not None)
+    )
 
 
 def list_orders(db: Session) -> list[Order]:
@@ -112,9 +118,9 @@ def create_task(
             raise Conflict("This order already has an active transcription assignment")
     if worker_id is not None:
         worker = db.get(User, worker_id)
-        if worker is None or worker.role not in WORKER_ROLES or worker.status != UserStatus.ACTIVE:
+        if not _receives_work(worker):
             raise NotFound("Active worker not found")
-        reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=order, role=role)
+        reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=order, role=role, readiness=False)
         if reasons:
             raise EligibilityError(reasons)
     task = existing_task or Assignment(
@@ -246,9 +252,9 @@ def assign_task(db: Session, admin: User, task_id: uuid.UUID, worker_id: uuid.UU
     if task.worker_id == worker_id:
         raise Conflict("This worker already has the task")
     worker = db.get(User, worker_id)
-    if worker is None or worker.role not in WORKER_ROLES or worker.status != UserStatus.ACTIVE:
+    if not _receives_work(worker):
         raise NotFound("Active worker not found")
-    reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=task.order, role=task.role)
+    reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=task.order, role=task.role, readiness=False)
     if reasons:
         raise EligibilityError(reasons)
     _take_back(db, admin, task)
@@ -303,11 +309,11 @@ def people_for_task(db: Session, task_id: uuid.UUID) -> dict:
     def person(user: User) -> dict:
         quality = reviews.quality_for(db, user)
         active = assignments_repo.for_worker(db, user.id, (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED))
-        return {"id": str(user.id), "name": user.full_name, "email": user.email, "quality": quality.index,
+        return {"id": str(user.id), "name": user.full_name, "email": user.email, "role": user.role.value, "quality": quality.index,
                 "scored_jobs": quality.scored_jobs, "active_tasks": len(active)}  # fmt: skip
 
     workers = db.scalars(
-        select(User).where(User.role.in_(WORKER_ROLES), User.status == UserStatus.ACTIVE).order_by(User.full_name)
+        select(User).where(User.role.in_(WORKER_ROLES | ADMIN_ROLES), User.status == UserStatus.ACTIVE).order_by(User.full_name)
     )
     return {
         "claims": [person(c.worker) | {"claimed_at": c.claimed_at} for c in assignments_repo.claims(db, task.id)],
@@ -317,15 +323,15 @@ def people_for_task(db: Session, task_id: uuid.UUID) -> dict:
                 # Written for the worker; reworded for the admin reading it.
                 "blockers": [
                     r.replace("Your profile", "Profile").replace("You transcribed", "Transcribed")
-                    for r in eligibility.check(db, worker=w, profile=w.worker_profile, order=task.order, role=task.role)
+                    for r in eligibility.check(db, worker=w, profile=w.worker_profile, order=task.order, role=task.role, readiness=False)
                 ]
             }
-            for w in workers
+            for w in workers if _receives_work(w)
         ],
     }
 
 
-def finalize_proofreading(db: Session, admin: User, task_id: uuid.UUID, *, approve: bool) -> Assignment:
+def finalize_proofreading(db: Session, admin: User, task_id: uuid.UUID, *, approve: bool, note: str | None = None) -> Assignment:
     task = assignments_repo.get_task(db, task_id, lock=True)
     if task is None or task.role != AssignmentRole.PROOFREADER or task.status != AssignmentStatus.SUBMITTED_QA:
         raise Conflict("This proofreading task is not waiting for admin approval")
@@ -343,8 +349,8 @@ def finalize_proofreading(db: Session, admin: User, task_id: uuid.UUID, *, appro
         if template["initials_required"] and task.order.protected_identities is None:
             raise DomainError("Record the approved protected-name mapping before release", code="IDENTITY_REVIEW_REQUIRED")
         if task.order.redacted_copy_required:
-            from app.services.redaction_workflow import _latest, current_hash
             from app.models.enums import RedactionStatus
+            from app.services.redaction_workflow import _latest, current_hash
             request = _latest(db, task.order_id)
             if not request or request.status != RedactionStatus.GENERATED or request.source_hash != current_hash(db, task.order):
                 raise DomainError("A current approved redacted copy is required before release", code="REDACTION_REVIEW_REQUIRED")
@@ -359,6 +365,7 @@ def finalize_proofreading(db: Session, admin: User, task_id: uuid.UUID, *, appro
     else:
         # Keep the approved transcript on hold and reopen the proofreader assignment.
         task.status = AssignmentStatus.RETURNED
+        task.return_note = (note or "").strip() or None
         action = "proofreading.returned_for_rework"
 
     audit.record(db, actor_id=admin.id, action=action, entity_type="assignment", entity_id=task.id)

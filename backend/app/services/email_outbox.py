@@ -35,6 +35,13 @@ def flush(db: Session) -> int:
     sent = 0
     for row in rows:
         payload, version, more = row.payload, None, {}
+        if payload.get("invoice_id"):
+            from app.services import invoices
+
+            payload = invoices.email_payload(db, uuid.UUID(payload["invoice_id"]))
+            if payload is None:
+                db.delete(row)
+                continue
         if payload.get("delivery_id"):
             # A final copy is read when it is sent, and only if the client may still open it.
             version = db.get(DeliveryVersion, uuid.UUID(payload["delivery_id"]))
@@ -48,8 +55,8 @@ def flush(db: Session) -> int:
             else:
                 payload = {**payload, "body": "Your final copy is too large to attach. Open your account to download it."}
         html, text = render_email(payload)
-        result = send_email(to_email=row.payload["to"], subject=row.payload["title"],
-                            html=html, text=text, template=row.payload["kind"], **more)
+        result = send_email(to_email=payload["to"], subject=payload["title"],
+                            html=html, text=text, template=payload["kind"], **more)
         row.attempts += 1
         if result["status"] == "sent":
             row.sent_at, row.last_error = now, None

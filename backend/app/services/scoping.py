@@ -73,6 +73,10 @@ def import_source(db, order):
         raise Conflict("The source transcript has no extractable text. Supply a text-based PDF or DOCX.")
     if db.scalar(select(TranscriptSegment.id).where(TranscriptSegment.order_id == order.id).limit(1)):
         return
+    from app.services.intake import document_only
+
+    # With no recording there is nothing to time the text against.
+    has_audio = not document_only(db, order)
     for index, text in enumerate(paragraphs):
         db.add(
             TranscriptSegment(
@@ -82,9 +86,11 @@ def import_source(db, order):
                 end_ms=0,
                 text=text,
                 source="client",
-                timing_estimated=True,
+                timing_estimated=has_audio,
                 flagged=True,
-                flag_note="Client source transcript. Align this text to the audio and verify it.",
+                flag_note="Client source transcript. Align this text to the audio and verify it."
+                if has_audio
+                else "Client document. Check this text and verify it.",
                 review_status=SegmentReviewStatus.PENDING,
             )
         )

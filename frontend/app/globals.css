@@ -82,9 +82,9 @@
 .dashboard-stat-card {
   --color-navy: #1d224c;
   --color-navy-soft: #3a3f63;
-  --color-muted: #554b30;
-  background-color: #f8d783;
-  border-color: #dfb34f;
+  --color-muted: #433c2c;
+  background-color: var(--color-amber);
+  border-color: var(--color-amber-hover);
   box-shadow: none;
 }
 
@@ -851,7 +851,7 @@ body {
 .ls-deliveryEstimate strong { display: block; margin-top: 3px; font-size: 14px; }
 .ls-estimateNote { margin-bottom: 10px; color: var(--color-on-navy-muted); font-size: 12px; line-height: 1.6; }
 .ls-estimateActions { display: flex; flex-direction: column; align-items: stretch; gap: 14px; margin-top: auto; padding-top: 14px; text-align: center; }
-.ls-estimateActions a { color: var(--color-on-navy); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
+.ls-estimateActions a:not(.ls-primary) { color: var(--color-on-navy); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .ls-submit { align-self: flex-start; }
 .ls-submit:disabled { opacity: .65; cursor: wait; }
 .ls-panel .ls-error { color: var(--color-error); font-weight: 600; }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Receipt } from "lucide-react";
-import { Card, CardTitle, EmptyState } from "@/components/ui/primitives";
+import { Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { DataTable } from "@/components/ui/data-table";
 import { operationsApi } from "@/lib/api/operations";
@@ -15,8 +15,6 @@ export function MarginsView() {
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   return (
     <Card>
-      <CardTitle>Payments and margins by order</CardTitle>
-      <p className="mb-4 text-sm text-muted">Client price less the pay agreed on each task. Management only: clients and workers never see this page.</p>
       {data.length === 0 ? <EmptyState icon={Receipt} title="Nothing to compare yet" description="Orders appear once they have a quote or a task." /> : (
         <DataTable headers={["Order", "Status", "Payment", "Client price", "Worker pay", "Margin"]} minWidth={860}>
           {data.map((row) => (

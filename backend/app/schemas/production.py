@@ -1,6 +1,6 @@
 """Saved intake contract shared by the portal, quoting and production."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -10,10 +10,11 @@ from app.models.enums import CaseType, DeliveryTier, TranscriptType, VerbatimMod
 
 
 class IntakeIn(BaseModel):
-    client_name: str = Field(min_length=2, max_length=120)
+    # Name, email and billing contact fall back to the signed-in client's account.
+    client_name: str = Field(default="", max_length=200)
     firm: str = Field(default="", max_length=200)
-    contact_email: str = Field(min_length=5, max_length=254)
-    billing_contact: str = Field(min_length=2, max_length=254)
+    contact_email: str = Field(default="", max_length=320)
+    billing_contact: str = Field(default="", max_length=254)
     matter_name: str = Field(min_length=2, max_length=300)
     cause_number: str = Field(default="", max_length=100)
     court: str = Field(default="", max_length=200)
@@ -32,8 +33,9 @@ class IntakeIn(BaseModel):
     redacted_copy_required: Literal[False] = False
     redaction_decision_maker: str = Field(default="", max_length=200)
     standing_protection: str = Field(default="", max_length=4000)
-    audio_seconds: int = Field(gt=0, le=3_600_000)
-    file_count: int = Field(ge=1, le=100)
+    # Recordings only. Both are 0 when the client sends just a document to correct.
+    audio_seconds: int = Field(ge=0, le=3_600_000)
+    file_count: int = Field(ge=0, le=100)
     speakers: int = Field(ge=1, le=100)
     audio_quality: Literal["good", "poor"]
     heavy_accents: bool = False
@@ -48,6 +50,8 @@ class IntakeIn(BaseModel):
     multi_volume: str = Field(default="", max_length=2000)
     delivery_tier: DeliveryTier
     hard_deadline: datetime | None = None
+    # The date the client picked. It sets the turnaround and, unlike a fixed deadline, needs no reviewed quote.
+    needed_by: date | None = None
     nda_required: bool = True
     confidentiality_accepted: bool
     glossary: list[dict[str, str]] = Field(default_factory=list, max_length=500)
@@ -65,6 +69,10 @@ class IntakeIn(BaseModel):
             raise ValueError("Court formats require true verbatim")
         if (self.transcript_type == TranscriptType.PLAIN_VERBATIM) != (self.proceeding_type == "non_court"):
             raise ValueError("Proceeding type must match the transcript format")
+        if bool(self.file_count) != bool(self.audio_seconds):
+            raise ValueError("Give both the number of recordings and their length")
+        if not self.file_count and self.service != "proofreading":
+            raise ValueError("Transcription needs at least one recording")
         if not self.delivery_formats:
             raise ValueError("Select at least one delivery format")
         if any(not g.get("term", "").strip() for g in self.glossary):

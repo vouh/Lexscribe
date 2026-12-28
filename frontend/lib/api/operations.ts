@@ -19,6 +19,21 @@ export type Margin = {
   price: string | null; currency: string | null; costs: { currency: string; amount: string }[]; margin: string | null; margin_pct: number | null;
 };
 export type MarginRow = Margin & { order_id: string; reference: string; status: string; payment_status: string | null };
+type Amounts = { currency: string; amount: string }[];
+export type FinanceSummary = {
+  /** `billed` and what is due cover orders placed in the period; `collected` covers payments made in it. */
+  clients: { collected: string; test_payments: string; billed: string; billed_collected: string; due_now: string; due_later: string; awaiting: string };
+  /** `paid` is for the period. The other two are balances as of now. */
+  workers: { paid: Amounts; owed: Amounts; in_progress: Amounts };
+  net: string;
+  unit: "day" | "month";
+  timeline: { date: string; received: string; paid_out: string }[];
+  awaiting: { order_id: string; reference: string; client: string; currency: string; price: string; paid: string; due_now: string; due_later: string }[];
+  payments_total: number;
+  payments: { id: string; at: string; order_id: string; reference: string; client: string; part: string; test: boolean; currency: string; amount: string }[];
+  payouts_total: number;
+  payouts: { id: string; at: string; worker: string; note: string | null; currency: string; amount: string }[];
+};
 export type AuditRow = {
   id: string; actor: string; action: string; entity_type: string; entity_id: string; details: Record<string, unknown> | null; created_at: string;
 };
@@ -57,11 +72,11 @@ export const operationsApi = {
     api(`/admin/orders/${id}/deliveries/${deliveryId}/attachments/${fileId}`, { method: "DELETE" }),
   emailFinal: (id: string) => api(`/admin/orders/${id}/email-final`, json("POST")),
   pushToClient: (id: string) => api<Order>(`/admin/orders/${id}/push`, json("POST")),
-  approveIntake: (id: string) => api(`/admin/orders/${id}/approve-intake`, json("POST")),
   protectIdentities: (id: string, protected_identities: Record<string, string>) =>
     api(`/admin/tasks/orders/${id}`, json("PATCH", { protected_identities })),
   decideRevision: (id: string, approve: boolean, notes: string) =>
     api(`/admin/revisions/${id}/decide`, json("POST", { approve, notes })),
+  finance: (query: string) => api<FinanceSummary>(`/admin/finance?${query}`),
   margins: () => api<MarginRow[]>("/admin/margins"),
   audit: (query: string) => api<{ total: number; items: AuditRow[] }>(`/admin/audit?${query}`),
   payroll: () => api<PayrollRow[]>("/admin/payroll"),

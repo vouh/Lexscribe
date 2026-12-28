@@ -41,6 +41,7 @@ DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
     "account_pending": ("Admin", "New account awaiting approval", "Requested role: {detail}", False),
     "task_overdue_admin": ("Admin", "Task overdue on {reference}", "The {detail} task passed its deadline.", True),
     "quote_ready": ("Client", "Your quote for {reference} is ready", "Review and accept it before it expires.", True),
+    "invoice_ready": ("Client", "{reference}", "Your invoice is available in your account.", False),
     "quote_expiring": ("Client", "Your quote for {reference} expires soon", "Accept it to keep the quoted price.", True),
     "payment_received": ("Client", "Payment received for {reference}", "Thank you. Your receipt is in your account.", True),
     "order_in_production": ("Client", "{reference} is in production", "Your order was approved and is being prepared.", True),
@@ -57,6 +58,8 @@ DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
     "claim_approved": ("Worker", "Claim approved: {reference}", "You can start the task now.", True),
     "claim_rejected": ("Worker", "Claim not approved: {reference}", "This task went to someone else or is still under review. Check Tasks for other open work.", False),
     "review_passed": ("Worker", "Review passed: {reference}", "Your transcript passed quality review.", False),
+    "document_submitted": ("Admin", "Finished document for {reference}", "Check it, then approve and send it to the client.", True),
+    "task_reopened": ("Worker", "Correction requested: {reference}", "The client asked for a change. Open the task to see it.", True),
     "rework_required": ("Worker", "Changes needed: {reference}", "Open the task to see the review notes.", True),
     "task_due_soon": ("Worker", "Due soon: {reference}", "Your {detail} task is due within 24 hours.", True),
     "task_overdue": ("Worker", "Overdue: {reference}", "Your {detail} task passed its deadline.", True),
@@ -269,6 +272,12 @@ def _on_review(db, entity_id, actor, meta):
         _admins(db, task.order, "ready_for_release", actor, href="/admin/tasks")
 
 
+def _on_document_submitted(db, entity_id, actor, meta):
+    task = db.get(Assignment, entity_id)
+    if task:
+        _admins(db, task.order, "document_submitted", actor, href=f"/admin/qa/{task.id}")
+
+
 def _on_revision_decided(db, entity_id, actor, meta):
     revision = db.get(RevisionRequest, entity_id)
     if revision:
@@ -322,6 +331,8 @@ _HANDLERS = {
     "assignment.declined": _task_event(_admins, "task_declined"),
     "transcript.submitted": _task_event(_admins, "transcript_submitted"),
     "proofreading.returned_for_rework": _task_event(_worker, "rework_required"),
+    "document.submitted": _on_document_submitted,
+    "task.reopened": _task_event(_worker, "task_reopened"),
     "qa.reviewed": _on_review,
     "revision.decided": _on_revision_decided,
     "media.scan_completed": _on_scan,

@@ -8,11 +8,25 @@ from sqlalchemy import select
 
 from app import audit
 from app.core.config import get_settings
-from app.core.errors import Conflict, DomainError
+from app.core.errors import Conflict, DomainError, NotFound
 from app.models.production import PaymentEvent, Quote
 from app.payments.terms import next_payment, quote_cents
 from app.services.intake import latest_quote, owned_order
 
+
+def simulating() -> bool:
+    """The pretend payment page. A Stripe key turns it off, so adding one is all it takes to switch over."""
+    settings = get_settings()
+    return settings.payments_simulated and not settings.stripe_secret_key and settings.environment != "production"
+
+
+def is_simulated(session_id) -> bool:
+    return bool(session_id) and session_id.startswith("sim_")
+
+
+def is_test_payment(session_id) -> bool:
+    """Pretend payments and Stripe test mode: no real money moved."""
+    return is_simulated(session_id) or (bool(session_id) and session_id.startswith("cs_test_"))
 
 def stripe_client():
     settings = get_settings()
@@ -83,36 +97,41 @@ def checkout(db, user, order_id):
         raise Conflict("An administrator must issue a quote first")
     if q.payment_status == "paid":
         raise Conflict("This quote is already paid")
-    from app.services import stages
-
-    order_stage = stages.current(db, order, q)
+    order_stage = _stage(db, order, q)
     finished = order_stage == "awaiting_payment"
-    due = next_payment(q, order, order_stage)
+    due = next_payment(q, order_stage)
     if due is None:
         raise Conflict("There is nothing to pay on this order")
     stage = due["stage"]
     balance = stage == "balance"
     if not due["payable"]:
-        if balance:
-            raise Conflict("The second half is due once your transcript is ready.", code="BALANCE_NOT_DUE")
-        raise Conflict("This order is already in production")
+        raise Conflict("The second half is due once your transcript is ready.", code="BALANCE_NOT_DUE")
     expires = q.expires_at.replace(tzinfo=UTC) if q.expires_at.tzinfo is None else q.expires_at
-    if expires <= datetime.now(UTC) and q.accepted_at is None and not finished:
+    waiting = order.status in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW}
+    if expires <= datetime.now(UTC) and q.accepted_at is None and waiting:
         raise Conflict("This quote expired. Request a new quote.", code="QUOTE_EXPIRED")
-    if order.commercial_gate_required and not finished:
+    # Files only hold up a payment before the work starts.
+    if order.commercial_gate_required and waiting and not finished:
         from app.services.intake import require_recordings
 
         require_recordings(db, order)
-    settings = get_settings()
-    if not settings.stripe_secret_key:
-        raise Conflict("Card payments are not configured. Contact support.", code="PAYMENTS_NOT_CONFIGURED")
-    client = stripe_client()
     session_id = q.balance_session_id if balance else q.checkout_session_id
-    if session_id:
-        session = client.v1.checkout.sessions.retrieve(session_id)
+    if simulating():
+        if not is_simulated(session_id):
+            _start(db, user, order, q, stage, f"sim_{uuid.uuid4().hex}")
+        return {"url": f"/client/pay?order={order.id}"}
+    settings = get_settings()
+    client = stripe_client()
+    returned = f"{settings.app_base_url.rstrip('/')}/client/pay/done?order={order.id}"
+    session = _find_session(client, session_id)
+    if session is not None:
         if session.status == "open":
             return {"url": session.url}
         if session.status == "complete":
+            if session.payment_status == "paid":
+                # Paid already, but the confirmation never reached us. Never charge a second time.
+                _apply_session(db, session)
+                return {"url": returned}
             raise Conflict("Payment confirmation is pending. Refresh your order shortly.")
     params = {
         "mode": "payment",
@@ -129,22 +148,101 @@ def checkout(db, user, order_id):
                 "quantity": 1,
             }
         ],
-        "success_url": settings.app_base_url.rstrip("/") + "/client/orders?payment=processing",
-        "cancel_url": settings.app_base_url.rstrip("/") + "/client/orders",
+        "success_url": returned,
+        "cancel_url": f"{settings.app_base_url.rstrip('/')}/client/invoices?order={order.id}",
     }
     session = client.v1.checkout.sessions.create(
         params, options={"idempotency_key": f"quote-{q.id}-{stage}-{session_id or 'initial'}"}
     )
-    if balance:
-        q.balance_session_id = session.id
+    _start(db, user, order, q, stage, session.id)
+    return {"url": session.url}
+
+
+def _find_session(client, session_id):
+    if not session_id or is_simulated(session_id):
+        return None
+    try:
+        return client.v1.checkout.sessions.retrieve(session_id)
+    except stripe.InvalidRequestError as exc:
+        # Made with another key, for example before moving from test to live.
+        if exc.code == "resource_missing":
+            return None
+        raise
+
+def _apply_session(db, session):
+    """Confirm from a session Stripe itself just gave us, through the same checks as the webhook."""
+    event = {"id": session.id, "type": "checkout.session.completed", "data": {"object": session.to_dict()}}
+    apply_paid_session(db, event)
+
+def confirm_payment(db, user, order_id):
+    """Ask Stripe whether the current payment went through, for when its webhook is late or cannot reach us.
+
+    The browser only says which order. Whether it is paid comes from Stripe.
+    """
+    order = owned_order(db, user, order_id, lock=True)
+    q = db.get(Quote, order.accepted_quote_id, populate_existing=True) if order.accepted_quote_id else None
+    if q is None:
+        return {"status": "unpaid"}
+    if q.payment_status == "unpaid":
+        session_id = q.checkout_session_id
+    elif q.payment_status == "deposit_paid" and q.balance_session_id:
+        session_id = q.balance_session_id
     else:
-        q.checkout_session_id = session.id
+        return {"status": "paid"}
+    if not session_id or is_simulated(session_id):
+        return {"status": "unpaid"}
+    session = _find_session(stripe_client(), session_id)
+    if session is None or session.status != "complete":
+        return {"status": "unpaid"}
+    if session.payment_status != "paid":
+        return {"status": "processing"}
+    _apply_session(db, session)
+    return {"status": "paid"}
+
+def _start(db, user, order, q, stage, session_id):
+    if stage == "balance":
+        q.balance_session_id = session_id
+    else:
+        q.checkout_session_id = session_id
     if q.accepted_at is None:
         q.accepted_at = datetime.now(UTC)
     order.accepted_quote_id = q.id
     audit.record(db, actor_id=user.id, action="quote.accepted", entity_type="quote", entity_id=q.id)
     db.commit()
-    return {"url": session.url}
+
+
+def simulate_payment(db, user, order_id):
+    """Stand in for Stripe's confirmation, through the same checks a real one goes through."""
+    if not simulating():
+        raise NotFound("Test payments are off")
+    checkout(db, user, order_id)
+    order = owned_order(db, user, order_id, lock=True)
+    q = db.get(Quote, order.accepted_quote_id)
+    stage = next_payment(q, _stage(db, order, q))["stage"]
+    session_id = q.balance_session_id if stage == "balance" else q.checkout_session_id
+    apply_paid_session(
+        db,
+        {
+            "id": f"evt_{session_id}",
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "id": session_id,
+                    "payment_status": "paid",
+                    "amount_total": quote_cents(q, stage),
+                    "currency": q.currency.lower(),
+                    "metadata": {"quote_id": str(q.id), "stage": stage},
+                    "payment_intent": f"pi_{session_id}",
+                }
+            },
+        },
+    )
+
+
+def _stage(db, order, q):
+    from app.services import stages
+
+    return stages.current(db, order, q)
 
 
 def apply_paid_session(db, event):
@@ -157,7 +255,7 @@ def apply_paid_session(db, event):
         qid = uuid.UUID(obj.get("metadata", {}).get("quote_id", ""))
     except (ValueError, TypeError):
         raise DomainError("Payment is missing a valid quote", code="INVALID_PAYMENT")
-    q = db.scalar(select(Quote).where(Quote.id == qid).with_for_update())
+    q = db.scalar(select(Quote).where(Quote.id == qid).with_for_update().execution_options(populate_existing=True))
     if db.scalar(select(PaymentEvent.id).where(PaymentEvent.provider_id == event["id"])):
         return
     stage = obj.get("metadata", {}).get("stage", "full")
@@ -171,8 +269,7 @@ def apply_paid_session(db, event):
     if quote_cents(q, stage) != obj.get("amount_total") or q.currency.lower() != obj.get("currency"):
         raise DomainError("Payment amount or currency does not match", code="INVALID_PAYMENT")
     if q.payment_status == "paid" or (stage == "deposit" and q.payment_status in {"deposit_paid", "secured"}):
-        db.add(PaymentEvent(provider_id=event["id"], quote_id=q.id))
-        db.commit()
+        # Already confirmed another way. A second row would count as a second payment in Finance.
         return
     if obj.get("payment_status") != "paid":
         return

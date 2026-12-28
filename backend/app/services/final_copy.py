@@ -150,7 +150,7 @@ def email_again(db, admin, order) -> None:
 def email_files(db, version, order) -> list[dict] | None:
     """What to attach, or None when it is too large to email."""
     base = f"{order.reference}-v{version.version}"
-    files = [(f"{base}.pdf", version.pdf), (f"{base}.docx", version.docx)]
+    files = [(f"{base}.{kind}", data) for kind, data in (("pdf", version.pdf), ("docx", version.docx)) if data]
     files += [
         (a.name, a.data)
         for a in db.scalars(

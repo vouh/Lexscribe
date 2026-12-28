@@ -1,5 +1,29 @@
 # LexScribe Development and Operations
 
+## Demo workers and assigning admin accounts
+
+Task actions is a compact modal with Assign and Push to client. The worker picker appears after Assign, lists eligible recipients and marks the current owner Assigned. Its duplicate helper sentence and long order subtitle are removed. Administrators with an existing worker profile and MFA may receive work as well; normal clients and admins without a worker profile cannot. Regular admins with a worker profile receive the server-issued `worker:self` permission and a switcher limited to Admin and Worker; this does not grant them the client dashboard. Super-admin dashboard access remains unchanged.
+
+An admin can schedule an **offered** task before that person's current pre-shift/compulsory assessment is complete. Identity verification, NDA, onboarding, format, skill, clearance and independent-review checks still apply when assigning. The worker must pass current readiness checks before accepting or editing work. Assignment does not create or refresh assessment results for a real account.
+
+Two synthetic local accounts, **Demo Worker 1** and **Demo Worker 2**, were created for assignment testing. They have demo-only fixture qualifications, transcription/proofreading skills and confidentiality clearance; neither claims CSR certification. `backend/scripts/seed_demo_workers.py` is restricted to the local development database, preserves existing users/profiles/passwords on repeat runs, and stores generated temporary logins only in ignored `backups/demo-worker-logins.json`. First sign-in requires changing the temporary password. Their `.test` email addresses are not deliverable. No existing task was reassigned by the seed script, and the current admin's qualification/assessment history was preserved.
+
+## Finance invoices
+
+**Admin → Finance → Invoices** lists each order's current invoice, with client/order search, payment-status filtering, preview and sending. Create invoice selects an active client and an existing order that is still before production, then records a USD total, description, validity period and either full or split payment terms. Super admins placing their own client orders are also valid recipients. Paid/secured invoices cannot be repriced here. Replacing an unpaid invoice uses the existing quote/session cancellation rules and checks that the selected quote has not changed since the form loaded.
+
+Invoices use canonical `Quote` records, not a second balance or payment ledger. The same amount, terms, invoice number and description appear in Client → Invoices, and the existing checkout/payment-confirmation flow remains authoritative. Existing quotes are listed too. This feature does not create standalone bills without an order, invent taxes or mark a payment paid manually.
+
+Creation saves the invoice; sending is a separate reviewed action. **Send to client** creates an in-app notification and a durable email-outbox entry containing a secure portal link. Preview and email use the actual order owner, including when an admin views the client invoice route. Creation and send requests have retry identifiers to prevent duplicate invoices/mail after a lost response. The sender rechecks current invoice, client and expiry before delivery; replaced or expired unpaid requests are discarded, and a paid invoice is described as a receipt.
+
+Email status is Not sent, Queued or Sent, based on the outbox and the provider result. Delivery requires the existing Resend configuration and notification worker; absent configuration leaves the email queued and is shown in the interface. No real client invoice or email was created or sent while implementing this feature. No database migration is required: invoice metadata is stored in the quote breakdown and delivery state uses the existing outbox.
+
+## Current estimator baseline
+
+The existing public/client estimator and intake quote engine both read the admin-owned client rate and quote rules. The documented baseline is USD 1.50/audio minute: standard 1×, expedited 1.5×, rush 2× and same-day 2.6666666667×, rounded to USD 1.50/2.25/3.00/4.00 per minute. Existing extras are poor audio +0.50, each speaker beyond two +0.25, heavy accents +0.50, true verbatim +0.25 and timestamping +0.20 per minute. Texas/Federal strict-verbatim requirements still apply.
+
+`backend/scripts/configure_baseline_pricing.py` previews local saved pricing. With `--apply --actor-id <active-admin-uuid>`, it fills a missing rate with the documented USD 1.50 baseline, records the existing rate-setting audit event and preserves saved admin rates, surcharge rules and issued quotes. It is restricted to local development. This enables the current calculation without changing the estimator algorithm or enabling proofreading prices; enhancements can follow later.
+
 ## Single and bulk inbox deletion
 
 Notifications in all dashboards have per-row Delete and checkbox selection with Delete selected. Select shown applies to the current page (at most 200 records per request). Dismissed notifications are excluded from the feed and unread count; their deduplication marker remains so an old scheduled reminder does not reappear. Only the recipient can dismiss them.
@@ -267,6 +291,8 @@ Official service behavior was checked against [Cloudflare R2 presigned URL docum
 ### Card payments
 
 Set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `APP_BASE_URL` to the real frontend origin. Register the backend endpoint `/api/v1/payments/stripe/webhook` and subscribe to `checkout.session.completed` and `checkout.session.async_payment_succeeded`. Verify this exact route in the application's API docs if the reverse proxy adds a prefix. The endpoint verifies the raw request and signature. Never mark payment complete from a browser success URL.
+
+After paying, Stripe returns the client to `/client/pay/done`. That page asks the backend, which asks Stripe directly whether the session is paid and applies the same checks as the webhook. Local payments therefore confirm without a webhook. A deployed site still needs one, for clients who close the page before returning. `APP_BASE_URL` must be the exact address clients use (`http://localhost:3000` locally), or they return signed out. Hosted Checkout needs only the secret key, not the publishable key. Setting `STRIPE_SECRET_KEY` turns off the pretend payment page (`PAYMENTS_SIMULATED`). Restart the backend after changing keys.
 
 Use Stripe test mode for acceptance first. Every order is paid in two ordinary card payments: 50% (rounded up) before work starts and the rest once the finished transcript is pushed to the client. The transcript opens after the second payment.
 

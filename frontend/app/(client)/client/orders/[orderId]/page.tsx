@@ -14,8 +14,10 @@ import { dateOnly, dateTime, FORMAT_LABEL, money, PAYMENT_LABEL, stageInfo, word
 import { DeliveryFiles } from "@/components/production/delivery-files";
 import { TranscriptActions } from "../../_components/deliveries-view";
 import { canPay } from "../../_components/client-overview";
+import { UploadedFiles } from "@/components/production/file-preview";
 import { OrderFiles } from "../../_components/order-files";
 import { TrackButton } from "../../_components/order-progress";
+import { usePay } from "../../_components/use-pay";
 import { lengthLabel } from "@/lib/recording-length";
 
 type Act = (work: () => Promise<unknown>) => Promise<void>;
@@ -23,6 +25,7 @@ type Act = (work: () => Promise<unknown>) => Promise<void>;
 export default function OrderPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const { data: order, error, loading, reload } = useResource(() => productionApi.order(orderId), [orderId]);
+  const { pay, paying, failure: payFailure } = usePay();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -45,7 +48,7 @@ export default function OrderPage() {
     ["Ordered", dateOnly(order.created_at)],
     ["Format", FORMAT_LABEL[order.transcript_type] ?? words(order.transcript_type)],
     ["Turnaround", words(order.delivery_tier)],
-    ["Recordings", recordings.length ? `${recordings.length}${seconds ? ` · ${lengthLabel(seconds)}` : ""}` : "None uploaded"],
+    ["Recordings", recordings.length ? `${recordings.length}${seconds ? ` · ${lengthLabel(seconds)}` : ""}` : order.media.some((file) => file.kind === "source_transcript") ? "Document only" : "None uploaded"],
     ["Price", quote ? `${money(quote.amount, quote.currency)} · ${PAYMENT_LABEL[quote.payment_status] ?? words(quote.payment_status)}` : "Quote pending"],
   ];
 
@@ -66,11 +69,16 @@ export default function OrderPage() {
         {owes && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-btn border border-amber bg-amber/10 px-4 py-3 text-sm text-navy">
             <span>{order.stage === "awaiting_payment" ? `Your transcript is complete. Pay ${due} to open and download it.` : `Pay ${due} so we can start your order.${later}`}</span>
-            <Link href={`/client/invoices?order=${order.id}`} className="inline-flex rounded-btn bg-amber px-4 py-2 font-semibold text-on-accent hover:bg-amber-hover">View and pay invoice</Link>
+            <span className="flex flex-wrap items-center gap-4">
+              <Link href={`/client/invoices?order=${order.id}`} className="font-semibold text-violet">View invoice</Link>
+              <Button disabled={paying !== null} onClick={() => void pay(order.id)}>{paying ? "Opening payment…" : `Pay ${due}`}</Button>
+            </span>
           </div>
         )}
+        <InlineError message={payFailure} />
       </Card>
       <OrderFiles order={order} onChanged={reload} />
+      <UploadedFiles order={order} />
       <InlineError message={failure} />
       {!!order.deliveries?.length && <Deliveries order={order} busy={busy} act={act} />}
       {!!order.deliveries?.length && <Revisions order={order} busy={busy} act={act} />}
@@ -80,7 +88,7 @@ export default function OrderPage() {
 
 function Deliveries({ order, busy, act }: { order: Order; busy: boolean; act: Act }) {
   const links = (d: Delivery, volume?: number) =>
-    [false, ...(d.redacted ? [true] : [])].flatMap((redacted) => (["pdf", "docx"] as const).map((format) => (
+    [false, ...(d.redacted ? [true] : [])].flatMap((redacted) => d.formats.map((format) => (
       <button key={`${format}-${redacted}`} type="button" disabled={busy} className="font-semibold text-violet" onClick={() => void act(() => downloadDelivery(order.id, order.reference, d, format, redacted, volume))}>
         {redacted ? "Redacted " : ""}{format.toUpperCase()}
       </button>

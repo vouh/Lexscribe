@@ -39,7 +39,7 @@ export function PushToClient({ orderId, reference, title, latest, payment, onCha
       </p>
       {!latest.pushed_at && owes && <p className={compact ? "text-xs text-muted" : "text-muted"}>{compact ? "Payment required to open" : "The invoice isn't paid, so the client will be asked to pay before opening it."}</p>}
       <DeliveryFiles orderId={orderId} deliveryId={latest.id} files={latest.attachments} edit={{ locked: !!latest.pushed_at, onChanged }} />
-      {!latest.pushed_at && !compact && <p className="text-muted">{owes ? "Once it is paid, the PDF, Word file and attachments are also emailed to the client." : "Pushing also emails the PDF, Word file and attachments to the client."}</p>}
+      {!latest.pushed_at && !compact && <p className="text-muted">{owes ? "Once it is paid, the finished files are also emailed to the client." : "Pushing also emails the finished files to the client."}</p>}
       {latest.emailed_at && <p className="text-xs text-muted">Emailed · {dateTime(latest.emailed_at)}</p>}
       <div className="flex flex-wrap gap-3">
         <Button variant="secondary" className={compact ? "px-3 py-2" : undefined} onClick={() => setViewing(true)}><Eye className="size-4" aria-hidden />{compact ? "View" : "Open document"}</Button>

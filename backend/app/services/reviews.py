@@ -120,6 +120,7 @@ def submit_review(db: Session, reviewer: User, assignment_id: uuid.UUID, body: Q
         # Proofreading is complete; hold delivery for an admin's final sign-off.
         mine.status = AssignmentStatus.SUBMITTED_QA
         mine.submitted_at = now
+        mine.return_note = None
     else:
         orchestration.transition(order, OrderStatus.REWORK_REQUIRED)
         # The proofreader's own assignment stays open to re-review the resubmission.

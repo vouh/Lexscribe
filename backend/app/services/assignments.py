@@ -60,11 +60,14 @@ def to_out(db: Session, rows: Sequence[Assignment], viewer: User | None = None) 
     audio = orders_repo.audio_seconds(db, order_ids)
     low = transcripts_repo.low_confidence_counts(db, order_ids, get_settings().ai_confidence_threshold)
     sensitive = set(transcripts_repo.orders_with_tags(db, order_ids))
+    documents = set()
     if order_ids:
         from app.models.production import OrderIntake
         for record in db.scalars(select(OrderIntake).where(OrderIntake.order_id.in_(order_ids))):
             if record.details.get("contains_sensitive") is True:
                 sensitive.add(record.order_id)
+            if record.details.get("service") == "proofreading" and record.details.get("file_count") == 0:
+                documents.add(record.order_id)
     return [
         AssignmentOut(
             id=a.id,
@@ -81,6 +84,7 @@ def to_out(db: Session, rows: Sequence[Assignment], viewer: User | None = None) 
             estimated_pay=float(a.estimated_pay or 0),
             pay_currency=a.pay_currency,
             available_to_claim=is_open(a) and a.id not in claimed,
+            document_work=a.order_id in documents,
             format_profile=format_profile(
                 a.order.transcript_type,
                 verbatim_mode=str(getattr(a.order.verbatim_mode, "value", a.order.verbatim_mode)),

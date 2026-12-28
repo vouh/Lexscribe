@@ -107,7 +107,7 @@ export type AdminTask = {
 };
 
 export type TaskPerson = {
-  id: string; name: string; email: string; quality: number | null; scored_jobs: number; active_tasks: number; claimed_at?: string;
+  id: string; name: string; email: string; role?: string; quality: number | null; scored_jobs: number; active_tasks: number; claimed_at?: string;
 };
 export type TaskPeople = { claims: TaskPerson[]; workers: (TaskPerson & { blockers: string[] })[] };
 
@@ -159,8 +159,8 @@ export const adminApi = {
   taskOrders: () => api<OrderSummary[]>("/admin/tasks/orders"),
   tasks: () => api<AdminTask[]>("/admin/tasks"),
   taskWorkspace: (id: string) => api<Workspace>(`/admin/tasks/${id}/workspace`),
-  finalizeProofreading: (id: string, approve: boolean) =>
-    api<AdminTask>(`/admin/tasks/${id}/finalize`, { method: "POST", ...json({ approve }) }),
+  finalizeProofreading: (id: string, approve: boolean, options: { push?: boolean; note?: string } = {}) =>
+    api<AdminTask>(`/admin/tasks/${id}/finalize`, { method: "POST", ...json({ approve, ...options }) }),
   createTask: (body: {
     order_id: string;
     role: AssignmentRole;

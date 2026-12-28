@@ -9,6 +9,12 @@ import { resourcesApi } from "@/lib/api/resources";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
 
+/** One colour per category, so cards of a kind are easy to spot. */
+const COLOURS = [
+  "!border-violet/40 !bg-info-tint", "!border-amber/50 !bg-warning-tint",
+  "!border-green/40 !bg-success-tint", "!border-coral/40 !bg-error-tint",
+];
+
 export function ResourceLibrary({ audience }: { audience: "client" | "worker" }) {
   const { data, error, loading, reload } = useResource(() => resourcesApi.list(audience), [audience]);
   const [search, setSearch] = useState("");
@@ -19,19 +25,20 @@ export function ResourceLibrary({ audience }: { audience: "client" | "worker" })
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const matches = data.filter(note => (!category || note.category === category)
     && `${note.title} ${note.body} ${note.category}`.toLowerCase().includes(search.toLowerCase()));
+  const categories = [...new Set(data.map(n => n.category))].sort();
   return <div className="space-y-5">
     <div className="flex flex-wrap gap-3">
       <input aria-label="Search resources" placeholder="Search resources…" value={search} onChange={e => setSearch(e.target.value)}
         className="min-w-48 flex-1 rounded-btn border border-line bg-surface px-3 py-2 text-sm text-navy" />
       <select aria-label="Resource category" value={category} onChange={e => setCategory(e.target.value)}
         className="rounded-btn border border-line bg-surface px-3 py-2 text-sm text-navy">
-        <option value="">All categories</option>{[...new Set(data.map(n => n.category))].sort().map(c => <option key={c}>{c}</option>)}
+        <option value="">All categories</option>{categories.map(c => <option key={c}>{c}</option>)}
       </select>
     </div>
     <InlineError message={failure} />
     {!matches.length ? <Card><EmptyState icon={BookOpen} title={data.length ? "No matching resources" : "No resources yet"}
       description={audience === "client" ? "" : data.length ? "Try a different search or category." : "Resources published by our team will appear here."} /></Card>
-      : <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">{matches.map(note => <Card key={note.id} className="!p-0">
+      : <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">{matches.map(note => <Card key={note.id} className={`!p-0 ${COLOURS[categories.indexOf(note.category) % COLOURS.length]}`}>
         <details className="group">
           <summary className="flex cursor-pointer list-none items-center gap-3 rounded-card p-4 text-navy outline-none focus-visible:ring-2 focus-visible:ring-violet [&::-webkit-details-marker]:hidden">
             <BookOpen className="size-4 shrink-0 text-muted" aria-hidden />

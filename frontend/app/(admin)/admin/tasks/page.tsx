@@ -75,7 +75,7 @@ export default function AdminTasksPage() {
   const tasks = data?.tasks ?? [];
   const activeTask = tasks.find((task) => task.id === openTask?.id);
   const workers = (data?.users ?? []).filter(
-    (user) => ["transcriber", "proofreader", "certifier"].includes(user.role) && user.status === "active",
+    (user) => ["transcriber", "proofreader", "certifier", "admin", "super_admin"].includes(user.role) && user.status === "active",
   );
   const proofreadingTaskOrderIds = new Set(
     tasks.filter((task) => task.role === "proofreader" && task.status !== "declined").map((task) => task.order.id),
@@ -328,8 +328,6 @@ export default function AdminTasksPage() {
           )}
           {activeTask && openTask?.view === "actions" && (
             <TaskActionsDialog task={activeTask} onClose={() => setOpenTask(null)} onStageChanged={reload}
-              needsProofreader={proofreadQueue.some((item) => item.id === activeTask.id)}
-              onAssignProofreader={() => { setOpenTask(null); openAddTask(activeTask); }}
               onUpdated={(updated) => setData((prev) => prev && { ...prev, tasks: prev.tasks.map((t) => (t.id === updated.id ? updated : t)) })} />
           )}
           <dialog ref={dialogRef} aria-labelledby="add-task-title"

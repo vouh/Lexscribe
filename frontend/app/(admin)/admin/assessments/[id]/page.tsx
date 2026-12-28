@@ -8,10 +8,12 @@ import { useConfirm } from "@/components/ui/confirm-modal-provider";
 import { Badge, Button, Card, CardTitle } from "@/components/ui/primitives";
 import { inputClass } from "@/components/ui/data-table";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
-import { ASSESSMENT_TYPES, ASSESSMENT_KINDS, adminApi, type QuestionDetails, type AssessmentQuestion, type AssessmentSet } from "@/lib/api/admin";
+import { ASSESSMENT_KINDS, adminApi, type QuestionDetails, type AssessmentQuestion, type AssessmentSet } from "@/lib/api/admin";
 import { AssessmentAudioInput } from "@/components/admin/assessment-audio-input";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
+import { SettingsDialog } from "../_components/settings-dialog";
+import { SettingsFields, settingsProblem } from "../_components/settings-fields";
 
 type Draft = { key: string; id: string | null; prompt: string; options: string[]; correct: number; marks: string; details: QuestionDetails };
 const LETTERS = "ABCDEF";
@@ -52,6 +54,7 @@ function Builder({ set, questions, onReload }: { set: AssessmentSet; questions: 
   const audioBusy = Object.values(uploading).some(Boolean);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const confirm = useConfirm();
   const router = useRouter();
   const live = set.is_active;
@@ -77,10 +80,8 @@ function Builder({ set, questions, onReload }: { set: AssessmentSet; questions: 
   });
 
   function problem(): string | null {
-    if (!form.title.trim()) return "Give the assessment a title.";
-    if (!(form.passing_score_pct >= 1 && form.passing_score_pct <= 100)) return "The pass mark must be between 1 and 100.";
-    if (form.is_timed && !((form.time_limit_minutes ?? 0) >= 1)) return "Enter the time limit in minutes.";
-    if (form.allow_retakes && !(form.max_attempts >= 2)) return "Allow at least 2 attempts, or turn retakes off.";
+    const wrong = settingsProblem(form);
+    if (wrong) return wrong;
     for (const [i, d] of drafts.entries()) {
       if (!d.prompt.trim()) return `Question ${i + 1} has no text.`;
       if (isMcq && d.options.some((o) => !o.trim())) return `Question ${i + 1} has an empty answer. Fill it in or remove it.`;
@@ -121,34 +122,18 @@ function Builder({ set, questions, onReload }: { set: AssessmentSet; questions: 
     <div className="space-y-5 pb-24 text-sm text-navy">
       <div className="flex flex-wrap items-center gap-3">
         <Link href="/admin/assessments" onClick={(e) => { if (dirty) { e.preventDefault(); void leave(); } }}
-          className="inline-flex items-center gap-2 font-semibold text-violet hover:underline"><ArrowLeft className="size-4" aria-hidden />Back to assessments</Link>
+          className="inline-flex items-center gap-2 rounded-btn border border-line bg-surface px-4 py-2 font-semibold text-navy hover:bg-cream"><ArrowLeft className="size-4" aria-hidden />Back to assessments</Link>
         <Badge tone={live ? "success" : "neutral"}>{live ? "Active" : "Draft"}</Badge>
         {set.is_compulsory && <Badge tone="warning">Compulsory</Badge>}
       </div>
-      {live && <p className="rounded-btn border border-amber bg-cream px-4 py-3">Workers can take this now. Deactivate it to make changes.</p>}
+      {live && <div className="flex flex-wrap items-center justify-between gap-3 rounded-btn border border-amber bg-cream px-4 py-3"><p>Workers can take this now. Deactivate it to change the questions.</p><Button type="button" variant="secondary" onClick={() => setSettingsOpen(true)}>Change settings</Button></div>}
+
+      {settingsOpen && <SettingsDialog set={set} onClose={() => setSettingsOpen(false)} onSaved={onReload} />}
 
       <fieldset disabled={live || busy || audioBusy} className="space-y-5">
         <Card>
-          <CardTitle>{ASSESSMENT_KINDS[form.assessment_type]}</CardTitle>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            <label className="md:col-span-2">Title<input value={form.title} maxLength={255} onChange={(e) => edit({ title: e.target.value })} className={inputClass} /></label>
-            <label>Purpose<select value={form.category} className={inputClass}
-              onChange={(e) => edit({ category: e.target.value, ...(e.target.value === "preshift" ? { is_timed: true, time_limit_minutes: 15 } : {}) })}>
-              {Object.entries(ASSESSMENT_TYPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select></label>
-            <label>Pass mark (%)<input type="number" min={1} max={100} value={form.passing_score_pct} onChange={(e) => edit({ passing_score_pct: Number(e.target.value) })} className={inputClass} /></label>
-            <label className="md:col-span-2 xl:col-span-4">Instructions for workers<textarea rows={2} value={form.instructions} onChange={(e) => edit({ instructions: e.target.value })} className={inputClass} /></label>
-            <label className="flex items-start gap-2 md:col-span-2 xl:col-span-4"><input type="checkbox" className="mt-1" checked={form.is_compulsory} onChange={(e) => edit({ is_compulsory: e.target.checked })} />Compulsory: workers must pass it before they can work</label>
-            <div>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={form.is_timed} disabled={form.category === "preshift"} onChange={(e) => edit({ is_timed: e.target.checked, time_limit_minutes: e.target.checked ? form.time_limit_minutes ?? 15 : null })} />Time limit</label>
-              {form.category === "preshift" ? <p className="mt-2 text-muted">Pre-shift is always 15 minutes.</p>
-                : form.is_timed && <label className="mt-2 block">Minutes<input type="number" min={1} max={600} value={form.time_limit_minutes ?? ""} onChange={(e) => edit({ time_limit_minutes: Number(e.target.value) || null })} className={inputClass} /></label>}
-            </div>
-            <div>
-              <label className="flex items-center gap-2"><input type="checkbox" checked={form.allow_retakes} onChange={(e) => edit({ allow_retakes: e.target.checked, max_attempts: e.target.checked ? Math.max(2, form.max_attempts) : 1 })} />Allow retakes</label>
-              {form.allow_retakes && <label className="mt-2 block">Attempts in total<input type="number" min={2} max={100} value={form.max_attempts} onChange={(e) => edit({ max_attempts: Number(e.target.value) })} className={inputClass} /></label>}
-            </div>
-          </div>
+          <CardTitle>{ASSESSMENT_KINDS[form.assessment_type]} settings</CardTitle>
+          <SettingsFields form={form} onChange={edit} />
         </Card>
 
         {drafts.map((d, index) => (

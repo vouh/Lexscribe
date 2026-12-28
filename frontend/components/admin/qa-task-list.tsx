@@ -33,11 +33,11 @@ export function QaTaskList() {
           <td><span className="block font-semibold">{task.name}</span><span className="text-xs text-muted">{task.reference} · {taskType(task.role)}</span></td>
           <td>{task.worker || "Unassigned"}</td>
           <td className="text-xs text-muted">{task.submitted_at ? dateTime(task.submitted_at) : "—"}</td>
-          <td><span className="font-semibold">{task.quality?.score != null ? `${task.quality.score.toFixed(1)} / 100` : "Not scored"}</span>
+          <td><span className="font-semibold">{task.document_work ? "Document" : task.quality?.score != null ? `${task.quality.score.toFixed(1)} / 100` : "Not scored"}</span>
             {task.quality && !task.quality.current && <span className="block text-xs text-warning-ink">Previous version</span>}
             {!!task.flags && <span className="block text-xs text-warning-ink">{task.flags} flags</span>}
           </td>
-          <td>{!task.format_check ? <span className="text-xs text-muted">Not checked</span>
+          <td>{task.document_work ? "—" : !task.format_check ? <span className="text-xs text-muted">Not checked</span>
             : !task.format_check.current ? <Badge tone="warning">Previous version</Badge>
             : <Badge tone={task.format_check.ok ? "success" : "warning"}>{task.format_check.ok ? "Passed" : "Needs changes"}</Badge>}</td>
           <td><Badge tone={task.status === "completed" ? "success" : task.status === "returned" ? "warning" : "info"}>

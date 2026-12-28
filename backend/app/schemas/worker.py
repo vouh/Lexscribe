@@ -67,6 +67,7 @@ class AssignmentOut(_Out):
     estimated_pay: float
     pay_currency: str
     available_to_claim: bool
+    document_work: bool = False  # a PDF or Word file, corrected outside the transcript editor
     format_profile: dict | None = None
 
 
@@ -362,6 +363,10 @@ class DailyOutput(BaseModel):
     audio_minutes: float
 
 
+class CompletedAssignmentOut(AssignmentOut):
+    completed_at: datetime | None
+
+
 class OverviewOut(BaseModel):
     full_name: str
     active_jobs: int
@@ -373,6 +378,7 @@ class OverviewOut(BaseModel):
     status_counts: dict[str, int]
     daily_output: list[DailyOutput]
     assignments: list[AssignmentOut]
+    recent_completed_tasks: list[CompletedAssignmentOut] = Field(default_factory=list)
     latest_reviews: list[QaReviewOut]
     clearance_level: ClearanceLevel | None
     csr_eligible: bool

@@ -29,6 +29,7 @@ class Assignment(IdMixin, TimestampMixin, Base):
     # G2 · worker declaration that the full recording was played and checked.
     verification_declared: Mapped[bool] = mapped_column(Boolean, default=False)
     decline_reason: Mapped[str | None] = mapped_column(Text)
+    return_note: Mapped[str | None] = mapped_column(Text)  # why an admin sent the work back; cleared on resubmission
     estimated_pay: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=0)
     pay_currency: Mapped[str] = mapped_column(String(3), default="USD")
     # Admin switch: an unpublished task is hidden from workers and cannot be opened; saved work is kept.

@@ -45,6 +45,7 @@ class ClientDelivery(BaseModel):
     version_id: uuid.UUID
     version: int
     attachments: list[dict]
+    formats: list[str]
     transcript: list[DeliverySegment]
 
 
@@ -73,6 +74,7 @@ def list_deliveries(user: CurrentUser, db: DbSession) -> list[ClientDelivery]:
                 version_id=frozen.id,
                 version=frozen.version,
                 attachments=final_copy.listed(db, frozen.id),
+                formats=[f for f in ("pdf", "docx") if getattr(frozen, f)],
                 transcript=[DeliverySegment(**segment) for segment in frozen.snapshot.get("transcript", [])],
             )
         )

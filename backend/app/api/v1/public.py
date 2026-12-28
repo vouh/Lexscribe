@@ -41,13 +41,16 @@ def pricing(db: DbSession) -> dict:
 
 
 def _session(user: User) -> SessionOut:
+    permissions = list(PERMISSIONS[user.role])
+    if user.role == UserRole.ADMIN and user.worker_profile is not None and user.mfa_enabled:
+        permissions.append("worker:self")
     return SessionOut(
         email=user.email,
         full_name=user.full_name,
         username=user.username,
         role=user.role.value,
         home=home_for(user.role),
-        permissions=PERMISSIONS[user.role],
+        permissions=permissions,
         super_admin=user.role == UserRole.SUPER_ADMIN,
         must_change_password=bool(user.must_change_password),
     )

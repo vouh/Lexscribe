@@ -33,6 +33,7 @@ function RoleGateContent({ area, children }: { area: AppRole; children: ReactNod
 
   const signedOut = error instanceof ApiError && error.status === 401;
   const allowed = data !== null && canAccessArea(data, area);
+  const dashboardAreas = (["admin", "client", "worker"] as AppRole[]).filter(candidate => data !== null && canAccessArea(data, candidate));
 
   useEffect(() => {
     if (signedOut) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
@@ -46,7 +47,8 @@ function RoleGateContent({ area, children }: { area: AppRole; children: ReactNod
     <DashboardShell
       role={area}
       userName={allowed ? data.username : ""}
-      canSwitchDashboards={allowed && data.super_admin}
+      canSwitchDashboards={allowed && dashboardAreas.length > 1}
+      dashboardAreas={dashboardAreas}
     >
       {/* A CSS class, not the `hidden` attribute: React defers rendering of subtrees under `hidden`. */}
       <div className={allowed ? undefined : "hidden"}>{children}</div>

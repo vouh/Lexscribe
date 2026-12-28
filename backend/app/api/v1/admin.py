@@ -109,6 +109,8 @@ class TaskPublishedIn(BaseModel):
 
 class ProofreadingFinalizeIn(BaseModel):
     approve: bool
+    note: str | None = Field(default=None, max_length=5000)  # what to change, when sending it back
+    push: bool = False  # also send it to the client
 
 
 class OrderDetailsPatch(BaseModel):
@@ -246,7 +248,11 @@ def proofread_workspace(task_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) 
 def finalize_proofreading(
     task_id: uuid.UUID, body: ProofreadingFinalizeIn, admin: CurrentAdmin, db: DbSession
 ) -> dict:
-    task = tasks.finalize_proofreading(db, admin, task_id, approve=body.approve)
+    task = tasks.finalize_proofreading(db, admin, task_id, approve=body.approve, note=body.note)
+    if body.approve and body.push:
+        from app.services import stages
+
+        stages.push(db, admin, task.order)
     return _task_out(task)
 
 

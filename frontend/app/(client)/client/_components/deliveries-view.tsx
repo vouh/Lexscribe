@@ -18,6 +18,7 @@ type Delivery = {
   version_id: string;
   version: number;
   attachments: Attachment[];
+  formats: ("pdf" | "docx")[];
 };
 
 const actionClass = "inline-flex items-center justify-center gap-1.5 rounded-btn px-3 py-2 text-xs font-semibold disabled:opacity-50";
@@ -32,7 +33,7 @@ export function DeliveriesView() {
     setDownloading(delivery.id);
     setDownloadError(null);
     try {
-      await downloadDelivery(delivery.id, delivery.reference, { id: delivery.version_id, version: delivery.version }, "pdf");
+      await downloadDelivery(delivery.id, delivery.reference, { id: delivery.version_id, version: delivery.version }, delivery.formats[0] ?? "pdf");
     } catch (cause) {
       setDownloadError(cause instanceof Error ? cause.message : "Could not download the transcript. Try again.");
     } finally {
@@ -67,7 +68,7 @@ export function DeliveriesView() {
                     <Eye className="size-3.5" aria-hidden />View
                   </button>
                   <button type="button" disabled={downloading !== null} onClick={() => void download(delivery)}
-                    aria-label={`Download ${delivery.matter_name || delivery.reference} as PDF`}
+                    aria-label={`Download ${delivery.matter_name || delivery.reference} as ${delivery.formats[0] === "docx" ? "Word" : "PDF"}`}
                     className={`${actionClass} bg-amber text-on-accent hover:bg-amber-hover`}>
                     <Download className="size-3.5" aria-hidden />{downloading === delivery.id ? "Downloading..." : "Download"}
                   </button>
@@ -78,7 +79,7 @@ export function DeliveriesView() {
         )}
       </Card>
       {selected && <DocumentViewer orderId={selected.id} reference={selected.reference} title={selected.matter_name || selected.reference}
-        delivery={{ id: selected.version_id, version: selected.version }} onClose={() => setSelected(null)} />}
+        delivery={{ id: selected.version_id, version: selected.version, formats: selected.formats }} onClose={() => setSelected(null)} />}
     </div>
   );
 }

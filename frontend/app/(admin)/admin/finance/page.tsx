@@ -1,13 +1,17 @@
 "use client";
 
 import { PageTabs } from "@/components/ui/page-tabs";
+import { FinanceOverview } from "./_components/finance-overview";
 import { MarginsView } from "./_components/margins-view";
 import { PayrollView } from "./_components/payroll-view";
 import { PricingView } from "./_components/pricing-view";
 import { WalletsView } from "./_components/wallets-view";
+import { InvoicesView } from "./_components/invoices-view";
 
 const TABS = [
-  { key: "payments", label: "Payments", View: MarginsView },
+  { key: "overview", label: "Overview", View: FinanceOverview },
+  { key: "payments", label: "Orders & margins", View: MarginsView },
+  { key: "invoices", label: "Invoices", View: InvoicesView },
   { key: "payroll", label: "Payroll", View: PayrollView },
   { key: "payouts", label: "Payouts", View: WalletsView },
   { key: "pricing", label: "Pricing", View: PricingView },

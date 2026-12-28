@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Briefcase, ChevronDown, LayoutGrid, LogOut, ShieldCheck, User } from "lucide-react";
 import { clearSession, SIGNED_OUT_URL } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -16,11 +16,13 @@ export function Topbar({
   role,
   userName,
   canSwitchDashboards = false,
+  dashboardAreas,
   onMenuClick,
 }: {
   role: Role;
   userName: string;
   canSwitchDashboards?: boolean;
+  dashboardAreas?: Role[];
   onMenuClick: () => void;
 }) {
   const pathname = usePathname();
@@ -80,7 +82,7 @@ export function Topbar({
       </div>
 
       <div className="ml-auto flex shrink-0 items-center gap-3">
-        {canSwitchDashboards && <DashboardSwitcher role={role} />}
+        {canSwitchDashboards && <DashboardSwitcher role={role} dashboardAreas={dashboardAreas} />}
 
         {dateLabel && (
           <p className="hidden whitespace-nowrap text-[11px] font-medium uppercase tracking-[0.12em] text-muted lg:block">
@@ -116,14 +118,15 @@ export function Topbar({
 }
 
 /** Current time for the greeting and date. Null on the server and first render, so markup never mismatches. */
+function subscribeClock(onChange: () => void) {
+  const id = setInterval(onChange, 60_000);
+  return () => clearInterval(id);
+}
+const clockMinute = () => Math.floor(Date.now() / 60_000);
+const serverClockMinute = () => null;
 function useNow() {
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    setNow(new Date());
-    const id = setInterval(() => setNow(new Date()), 60_000);
-    return () => clearInterval(id);
-  }, []);
-  return now;
+  const minute = useSyncExternalStore<number | null>(subscribeClock, clockMinute, serverClockMinute);
+  return minute === null ? null : new Date(minute * 60_000);
 }
 
 function greetingFor(hour: number) {
@@ -133,7 +136,7 @@ function greetingFor(hour: number) {
 }
 
 // Super admins only: jump between the Admin, Worker and Client dashboards.
-function DashboardSwitcher({ role }: { role: Role }) {
+function DashboardSwitcher({ role, dashboardAreas = Object.keys(roleMeta) as Role[] }: { role: Role; dashboardAreas?: Role[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -167,7 +170,7 @@ function DashboardSwitcher({ role }: { role: Role }) {
       </button>
       {open && (
         <div role="menu" className="absolute right-0 z-20 mt-2 w-56 rounded-card border border-line bg-surface p-1.5 shadow-pop">
-          {(Object.keys(roleMeta) as Role[]).map((r) => {
+          {dashboardAreas.map((r) => {
             const Icon = roleIcons[r];
             return (
               <Link

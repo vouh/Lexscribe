@@ -2,14 +2,13 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
 import { Receipt } from "lucide-react";
 import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { productionApi, type Quote } from "@/lib/api/production";
 import { useResource } from "@/lib/api/use-resource";
-import { errorMessage } from "@/lib/api/worker";
 import { dateOnly, money, PAYMENT_LABEL, words } from "@/lib/order-labels";
+import { usePay } from "../_components/use-pay";
 
 /** "Pay $8.75 now, $8.75 when the transcript is ready", from the amounts the server worked out. */
 function terms({ next_payment: next, currency }: Quote): string | null {
@@ -22,18 +21,6 @@ function terms({ next_payment: next, currency }: Quote): string | null {
 export default function InvoicesPage() {
   const id = useSearchParams().get("order");
   return id ? <Invoice id={id} /> : <Invoices />;
-}
-
-/** Opens Stripe Checkout for an order's invoice. */
-function usePay() {
-  const [paying, setPaying] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  async function pay(id: string) {
-    setPaying(id); setFailure(null);
-    try { window.location.assign((await productionApi.checkout(id)).url); }
-    catch (e) { setFailure(errorMessage(e)); setPaying(null); }
-  }
-  return { pay, paying, failure };
 }
 
 function Invoices() {
@@ -88,13 +75,15 @@ function Invoice({ id }: { id: string }) {
       <Card>
         <p className="font-display text-lg font-bold text-navy">LexScribe Solutions</p>
         <h1 className="mt-4 font-display text-2xl font-bold text-navy">{data.receipt ? "Payment receipt" : "Invoice"}</h1>
+        {data.invoice_number && <p className="mt-1 break-words text-xs text-muted">{data.invoice_number}</p>}
         <dl className="my-5 grid grid-cols-2 gap-4 text-sm text-navy">
           <div><dt className="text-xs text-muted">Order</dt><dd>{data.reference}</dd></div>
           <div><dt className="text-xs text-muted">Billed to</dt><dd>{data.client}</dd></div>
-          <div><dt className="text-xs text-muted">Payment terms</dt><dd>{quote.payment_plan === "split" ? "50% before we start, 50% when the transcript is ready" : "Paid in full"}</dd></div>
+          <div><dt className="text-xs text-muted">Payment terms</dt><dd>{quote.payment_plan === "split" ? "50% before we start, 50% when the transcript is ready" : "Full payment"}</dd></div>
           <div><dt className="text-xs text-muted">Status</dt><dd>{PAYMENT_LABEL[quote.payment_status] ?? words(quote.payment_status)}</dd></div>
           {quote.payment_status === "unpaid" && <div><dt className="text-xs text-muted">Valid until</dt><dd>{dateOnly(quote.expires_at)}</dd></div>}
         </dl>
+        {data.description && <p className="mb-4 whitespace-pre-wrap break-words text-sm text-navy">{data.description}</p>}
         {items.length > 0 && <ul className="border-t border-line-neutral py-3 text-sm text-navy">{items.map((i) => <li key={i.label} className="flex justify-between py-1"><span>{i.label}</span><span className="tabular-nums">{money(i.rate, quote.currency)} per minute</span></li>)}</ul>}
         <p className="flex justify-between border-t border-line pt-4 font-display text-xl font-bold text-navy"><span>Total</span><span>{money(quote.amount, quote.currency)}</span></p>
         {quote.next_payment && <p className="mt-2 text-sm text-navy">{terms(quote)}</p>}

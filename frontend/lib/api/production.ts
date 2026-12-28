@@ -9,7 +9,7 @@ export type Quote = {
 export type Intake = Record<string, string | number | boolean | null | unknown[] | Record<string, unknown>>;
 export type Volume = { number: number; first_page: number; last_page: number };
 export type Attachment = { id: string; name: string; size_bytes: number };
-export type Delivery = { id: string; version: number; created_at: string; redacted: boolean; volumes: Volume[]; attachments: Attachment[]; pushed_at: string | null; emailed_at: string | null };
+export type Delivery = { id: string; version: number; created_at: string; redacted: boolean; volumes: Volume[]; attachments: Attachment[]; formats: ("pdf" | "docx")[]; pushed_at: string | null; emailed_at: string | null };
 export type Order = {
   id: string; reference: string; matter_name: string; status: string; stage: string; created_at: string;
   transcript_type: string; delivery_tier: string;
@@ -23,7 +23,7 @@ export type Estimate = {
   bespoke: boolean; reason: string | null; amount?: string; currency?: string; rate_per_minute?: string;
   items?: { label: string; rate: string }[];
 };
-export type Invoice = { reference: string; client: string; receipt: boolean; quote: Quote };
+export type Invoice = { reference: string; client: string; receipt: boolean; quote: Quote; invoice_number?: string; description?: string | null; issued_at?: string };
 export type UploadKind = "recording" | "reference" | "transcript";
 export type SignedOrderUpload = { id: string; url: string; headers: Record<string, string> };
 
@@ -64,10 +64,15 @@ export const productionApi = {
   estimate: (body: Intake) => api<Estimate>("/public/estimate", { method: "POST", ...json(body) }),
   create: (body: Intake) => api<Order>("/client/orders", { method: "POST", ...json(body) }),
   checkout: (id: string) => api<{ url: string }>(`/client/orders/${id}/checkout`, { method: "POST" }),
+  /** Asks the server to check with Stripe. */
+  confirmPayment: (id: string) => api<{ status: "paid" | "processing" | "unpaid" }>(`/client/orders/${id}/confirm-payment`, { method: "POST" }),
+  simulatePayment: (id: string) => api(`/client/orders/${id}/simulate-payment`, { method: "POST" }),
   revision: (id: string, reason: string) => api(`/client/orders/${id}/revisions`, { method: "POST", ...json({ reason }) }),
   invoice: (id: string) => api<Invoice>(`/client/orders/${id}/invoice`),
   verifyUpload: (id: string, mediaId: string) => api<{ scan_status: string; duration_seconds?: number | null }>(`/client/orders/${id}/uploads/${mediaId}/complete`, { method: "POST" }),
   removeUpload: (id: string, mediaId: string) => api(`/client/orders/${id}/uploads/${mediaId}`, { method: "DELETE" }),
+  /** A link to play an uploaded recording. It stops working after a few minutes. */
+  playUpload: (id: string, mediaId: string) => api<{ url: string }>(`/client/orders/${id}/uploads/${mediaId}/play`),
   startUpload: (id: string, file: File, kind: UploadKind) => api<SignedOrderUpload>(`/client/orders/${id}/uploads`,
     { method: "POST", ...json({ filename: file.name, mime_type: uploadMime(file), size_bytes: file.size, kind }) }),
   upload: async (id: string, file: File, kind: UploadKind, onProgress: (percent: number) => void) => {
@@ -91,6 +96,15 @@ export async function downloadFile(path: string, fallbackName: string) {
 
 export const downloadAttachment = (orderId: string, deliveryId: string, file: Attachment) =>
   downloadFile(`/client/orders/${orderId}/deliveries/${deliveryId}/attachments/${file.id}`, file.name);
+
+/** An uploaded PDF or Word file, for showing on screen. */
+export const uploadDocument = (orderId: string, mediaId: string, name: string) => openDocument(`/client/orders/${orderId}/uploads/${mediaId}/view`, name);
+
+export async function openDocument(path: string, name: string): Promise<File> {
+  const response = await fetch(`${API_URL}/api/v1${path}`, { credentials: "include" });
+  if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail ?? "The document couldn't be opened. Refresh the page and try again.");
+  return new File([await response.blob()], name);
+}
 
 /** The file itself, for showing on screen. Recorded as viewed, not downloaded. */
 export async function deliveryFile(orderId: string, deliveryId: string, format: "pdf" | "docx"): Promise<ArrayBuffer> {

@@ -30,7 +30,7 @@ def assessment_current(profile: WorkerProfile, now: datetime | None = None) -> b
     return passed is not None and now - _aware(passed) <= window
 
 
-def profile_blockers(profile: WorkerProfile | None, now: datetime | None = None) -> list[str]:
+def profile_blockers(profile: WorkerProfile | None, now: datetime | None = None, *, readiness=True) -> list[str]:
     """Gates that block accepting any job, whatever the order."""
     if profile is None:
         return ["Complete your worker profile"]
@@ -41,7 +41,7 @@ def profile_blockers(profile: WorkerProfile | None, now: datetime | None = None)
         reasons.append("Sign the confidentiality agreement")
     if profile.onboarding_test_passed_at is None:
         reasons.append("Pass the onboarding formatting test")
-    if not assessment_current(profile, now):
+    if readiness and not assessment_current(profile, now):
         reasons.append("Pass the current pre-shift assessment before accepting work")
     return reasons
 
@@ -69,10 +69,11 @@ def check(
     order: Order,
     role: AssignmentRole,
     now: datetime | None = None,
+    readiness: bool = True,
 ) -> list[str]:
     if profile is None:
         return profile_blockers(None)
-    reasons = profile_blockers(profile, now) + compulsory_blockers(db, worker)
+    reasons = profile_blockers(profile, now, readiness=readiness) + (compulsory_blockers(db, worker) if readiness else [])
     if "Texas" not in (profile.jurisdictions or []):
         reasons.append("Your profile is not approved for Texas work")
     if str(order.transcript_type) not in (profile.transcript_types or []):
@@ -90,8 +91,7 @@ def check(
         reasons.append("Certification requires a verified Texas CSR")
 
     # Independent review is required for each order, including dual-role workers.
-    if role in (AssignmentRole.PROOFREADER, AssignmentRole.CERTIFIER):
-        if assignments_repo.has_transcribed(db, worker.id, order.id):
-            reasons.append("You transcribed this order and cannot review it")
+    if role in (AssignmentRole.PROOFREADER, AssignmentRole.CERTIFIER) and assignments_repo.has_transcribed(db, worker.id, order.id):
+        reasons.append("You transcribed this order and cannot review it")
 
     return reasons

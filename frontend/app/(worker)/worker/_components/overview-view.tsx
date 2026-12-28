@@ -6,12 +6,10 @@ import type { LucideIcon } from "lucide-react";
 import { ArrowRight, Clock3, FileAudio, ShieldCheck, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/modal";
-import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
+import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { formatCurrency, formatDuration } from "@/lib/utils";
 import { workerApi } from "@/lib/api/worker";
-import { AssignmentAction } from "./assignments-table";
 import { caseTypeLabel, dueFmt, statusMeta, taskType, transcriptTypeLabel } from "@/lib/worker-labels";
-import type { Assignment } from "@/lib/api/worker-types";
 import { useResource } from "@/lib/api/use-resource";
 import { OverviewCharts } from "./overview-charts";
 
@@ -34,18 +32,12 @@ function Stat({ icon: Icon, label, value, note, href, attentionCount = 0, onAtte
 }
 
 export function OverviewView() {
-  const { data, error, loading, reload, setData } = useResource(() => workerApi.overview());
-  const [actionError, setActionError] = useState<string | null>(null);
+  const { data, error, loading, reload } = useResource(() => workerApi.overview());
   const [showRequirements, setShowRequirements] = useState(false);
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
 
-  const onChange = (updated: Assignment) => {
-    setData(prev => prev && { ...prev, assignments: prev.assignments.map(a => a.id === updated.id ? updated : a) });
-    reload();
-  };
-  const priority = { returned: 0, in_progress: 1, offered: 2, waiting_approval: 3, submitted_qa: 4, completed: 5, declined: 6 };
-  const tasks = [...data.assignments].sort((a, b) => priority[a.status] - priority[b.status] || Date.parse(a.due_at) - Date.parse(b.due_at)).slice(0, 5);
+  const tasks = data.recent_completed_tasks ?? [];
   const hasAssessment = data.blockers.some(blocker => /assessment|test/i.test(blocker));
 
   return <div className="space-y-4">
@@ -66,17 +58,16 @@ export function OverviewView() {
     <OverviewCharts daily={data.daily_output} counts={data.status_counts} />
 
     <section className="overflow-hidden rounded-2xl border border-line/70 bg-surface" aria-labelledby="overview-tasks">
-      <div className="flex items-center justify-between gap-3 border-b border-line/60 px-4 py-3"><h2 id="overview-tasks" className="text-sm font-semibold text-navy">Tasks<span className="ml-2 text-xs font-normal tabular-nums text-muted">{data.assignments.length}</span></h2>
-        <Link href="/worker/tasks" className="flex items-center gap-1 text-xs font-semibold text-violet hover:underline">View all<ArrowRight className="size-3" /></Link></div>
-      <InlineError message={actionError} />
-      {!tasks.length ? <p className="px-4 py-8 text-center text-xs text-muted">No tasks available yet.</p>
+      <div className="flex items-center justify-between gap-3 border-b border-line/60 px-4 py-3"><h2 id="overview-tasks" className="text-sm font-semibold text-navy">Recently completed</h2>
+        <Link href="/worker/submitted" className="flex items-center gap-1 text-xs font-semibold text-violet hover:underline">View all<ArrowRight className="size-3" /></Link></div>
+      {!tasks.length ? <p className="px-4 py-8 text-center text-xs text-muted">No completed tasks yet.</p>
         : <ul className="divide-y divide-line/60">{tasks.map(task => <li key={task.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:flex-nowrap">
           <div className="min-w-0 flex-1 basis-1/2"><Link href={`/worker/tasks/${task.id}`} className="block truncate text-sm font-medium text-navy hover:text-violet">{task.order.matter_name || caseTypeLabel[task.order.case_type]}</Link>
             <p className="mt-1 truncate text-[11px] text-muted">{taskType(task.role)} · {transcriptTypeLabel[task.order.transcript_type]} · {formatDuration(task.audio_seconds)}</p>
           </div>
-          <div className="hidden w-32 shrink-0 text-right lg:block"><p className="text-[10px] text-muted">Due · CT</p><time dateTime={task.due_at} className="text-xs tabular-nums text-navy-soft">{dueFmt.format(new Date(task.due_at))}</time></div>
+          <div className="hidden w-32 shrink-0 text-right lg:block"><p className="text-[10px] text-muted">Completed · CT</p>{task.completed_at ? <time dateTime={task.completed_at} className="text-xs tabular-nums text-navy-soft">{dueFmt.format(new Date(task.completed_at))}</time> : <span className="text-xs text-muted">—</span>}</div>
           <Badge tone={statusMeta[task.status].tone}>{statusMeta[task.status].label}</Badge>
-          <div className="flex shrink-0 justify-end sm:min-w-28"><AssignmentAction a={task} onChange={onChange} onError={setActionError} /></div>
+          <Link href={`/worker/workspace?assignment=${task.id}`} className="shrink-0 text-xs font-semibold text-violet hover:underline">View transcript</Link>
         </li>)}</ul>}
     </section>
   </div>;

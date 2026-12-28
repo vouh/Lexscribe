@@ -1,7 +1,9 @@
 """Entry point of the Central Platform Core — mounts routers, middleware and lifespan."""
 
+import logging
 from pathlib import Path
 
+import stripe
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -11,6 +13,7 @@ from app.core.config import get_settings
 from app.core.errors import DomainError, EligibilityError
 
 settings = get_settings()
+log = logging.getLogger(__name__)
 _FIXTURES_AUDIO = Path(__file__).resolve().parents[1] / "fixtures" / "audio"
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
@@ -30,6 +33,16 @@ def domain_error(_: Request, exc: DomainError) -> JSONResponse:
     if isinstance(exc, EligibilityError):
         body["reasons"] = exc.reasons
     return JSONResponse(body, status_code=exc.status_code)
+
+
+@app.exception_handler(stripe.StripeError)
+def stripe_error(_: Request, exc: stripe.StripeError) -> JSONResponse:
+    log.error("Stripe request failed: %s code=%s request=%s", type(exc).__name__, exc.code, exc.request_id)
+    if isinstance(exc, stripe.AuthenticationError | stripe.PermissionError):
+        body = {"detail": "Card payments are not set up correctly. Contact support.", "code": "PAYMENTS_NOT_CONFIGURED"}
+    else:
+        body = {"detail": "We couldn't reach the payment service. Try again shortly.", "code": "PAYMENT_SERVICE_ERROR"}
+    return JSONResponse(body, status_code=502)
 
 
 @app.get("/health", tags=["system"])

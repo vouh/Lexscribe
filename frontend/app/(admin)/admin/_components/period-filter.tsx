@@ -1,11 +1,9 @@
 "use client";
 
-import { cn } from "@/lib/utils";
-
-export type Period = { kind: "all" | "month" | "custom"; from: string; to: string };
+export type Period = { kind: "all" | "24h" | "week" | "month" | "custom"; from: string; to: string };
 export const ALL_TIME: Period = { kind: "all", from: "", to: "" };
 
-const KINDS: [Period["kind"], string][] = [["all", "All time"], ["month", "Last 1 month"], ["custom", "Custom dates"]];
+const KINDS: [Period["kind"], string][] = [["all", "All time"], ["24h", "Last 24 hours"], ["week", "Last 1 week"], ["month", "Last 1 month"], ["custom", "Custom dates"]];
 const FIRST_DAY = "2020-01-01";
 const field = "rounded-btn border border-line bg-surface px-3 py-1.5 text-sm text-navy";
 
@@ -24,6 +22,7 @@ const backwards = ({ from, to }: Period) => !!usable(from) && !!usable(to) && fr
 
 export function periodQuery(period: Period) {
   const query = new URLSearchParams({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  if (period.kind === "24h" || period.kind === "week") query.set("window", period.kind === "24h" ? "24h" : "7d");
   if (period.kind === "month") query.set("start", monthAgo());
   if (period.kind === "custom" && !backwards(period)) {
     if (usable(period.from)) query.set("start", period.from);
@@ -36,14 +35,9 @@ export function PeriodFilter({ value, onChange }: { value: Period; onChange: (pe
   const today = day(new Date());
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <div role="group" aria-label="Period" className="inline-flex rounded-btn border border-line bg-surface p-1">
-        {KINDS.map(([kind, label]) => (
-          <button key={kind} type="button" aria-pressed={value.kind === kind} onClick={() => onChange({ ...value, kind })}
-            className={cn("rounded-md px-3 py-1.5 text-sm whitespace-nowrap", value.kind === kind ? "bg-cream-2 font-semibold text-navy" : "text-muted hover:text-navy")}>
-            {label}
-          </button>
-        ))}
-      </div>
+      <select aria-label="Period" value={value.kind} onChange={(e) => onChange({ ...value, kind: e.target.value as Period["kind"] })} className={field}>
+        {KINDS.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+      </select>
       {value.kind === "custom" && (
         <div className="flex flex-wrap items-center gap-3 text-sm text-muted">
           <label className="flex items-center gap-2">From<input type="date" value={value.from} min={FIRST_DAY} max={value.to || today} onChange={(e) => onChange({ ...value, from: e.target.value })} className={field} /></label>

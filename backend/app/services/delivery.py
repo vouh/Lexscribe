@@ -106,7 +106,8 @@ def validate_for_release(db, order):
     return segments, speakers, lint
 
 
-def freeze(db, admin, order):
+def _typeset(db, admin, order) -> dict:
+    """Lay out the approved transcript in the order's format."""
     from app.documents.export import export_docx, export_pdf
     from app.documents.layout import display_text, paginate, volumes
     from app.redaction import harvest
@@ -128,16 +129,6 @@ def freeze(db, admin, order):
         red_parts = volumes(red_layout)
         if len(red_parts) != len(parts):
             raise Conflict("The redacted copy does not split into the same volumes as the original")
-    if order.accepted_quote_id:
-        from app.models.production import Quote
-        from app.payments.checkout import capture_balance
-
-        quote = db.get(Quote, order.accepted_quote_id)
-        if quote:
-            capture_balance(db, quote)
-    number = (
-        db.scalar(select(func.max(DeliveryVersion.version)).where(DeliveryVersion.order_id == order.id)) or 0
-    ) + 1
     identities = order.protected_identities if template["initials_required"] else {}
     snapshot = {
         "template": template,
@@ -164,49 +155,65 @@ def freeze(db, admin, order):
             for s in segments
         ],
     }
-    hashes = {
-        name: hashlib.sha256(data).hexdigest()
-        for name, data in (
-            ("pdf", pdf),
-            ("docx", docx),
-            ("redacted_pdf", red_pdf),
-            ("redacted_docx", red_docx),
+    volume_rows = []
+    for i, part in enumerate(parts):
+        red = red_parts[i] if red_parts else None
+        volume_rows.append(
+            {
+                "number": part["number"],
+                "first_page": part["first_page"],
+                "last_page": part["last_page"],
+                "pdf": export_pdf(part, order.reference),
+                "docx": export_docx(part, order.reference),
+                "redacted_pdf": export_pdf(red, order.reference) if red else None,
+                "redacted_docx": export_docx(red, order.reference) if red else None,
+            }
         )
-        if data is not None
+    files = {"pdf": pdf, "docx": docx, "redacted_pdf": red_pdf, "redacted_docx": red_docx}
+    return {
+        "files": {name: data for name, data in files.items() if data is not None},
+        "source_hash": current_hash(db, order),
+        "snapshot": snapshot,
+        "volumes": volume_rows,
+        "lint": lint.as_dict(),
     }
+
+
+def freeze(db, admin, order):
+    """Record the approved files as a delivery, and hold the pay of everyone who worked on it."""
+    from app.services.document_work import deliverable
+    from app.services.intake import document_only
+
+    made = (deliverable if document_only(db, order) else _typeset)(db, admin, order)
+    if order.accepted_quote_id:
+        from app.models.production import Quote
+        from app.payments.checkout import capture_balance
+
+        quote = db.get(Quote, order.accepted_quote_id)
+        if quote:
+            capture_balance(db, quote)
+    number = (
+        db.scalar(select(func.max(DeliveryVersion.version)).where(DeliveryVersion.order_id == order.id)) or 0
+    ) + 1
+    hashes = {name: hashlib.sha256(data).hexdigest() for name, data in made["files"].items()}
     version = DeliveryVersion(
         order_id=order.id,
         version=number,
-        source_hash=current_hash(db, order),
-        snapshot=snapshot,
+        source_hash=made["source_hash"],
+        snapshot=made["snapshot"],
         artifacts=hashes,
-        pdf=pdf,
-        docx=docx,
-        redacted_pdf=red_pdf,
-        redacted_docx=red_docx,
         approved_by=admin.id,
+        **made["files"],
     )
     db.add(version)
     db.flush()
-    for i, part in enumerate(parts):
-        red = red_parts[i] if red_parts else None
+    db.add_all(DeliveryVolume(delivery_id=version.id, **volume) for volume in made["volumes"])
+    if made["lint"] is not None:
         db.add(
-            DeliveryVolume(
-                delivery_id=version.id,
-                number=part["number"],
-                first_page=part["first_page"],
-                last_page=part["last_page"],
-                pdf=export_pdf(part, order.reference),
-                docx=export_docx(part, order.reference),
-                redacted_pdf=export_pdf(red, order.reference) if red else None,
-                redacted_docx=export_docx(red, order.reference) if red else None,
+            FormatReport(
+                order_id=order.id, worker_id=admin.id, result=made["lint"], source_hash=made["source_hash"]
             )
         )
-    db.add(
-        FormatReport(
-            order_id=order.id, worker_id=admin.id, result=lint.as_dict(), source_hash=current_hash(db, order)
-        )
-    )
     # Admin task amounts are the launch source of worker pay. No percentage allocation is inferred.
     allocations = list(
         db.scalars(
@@ -320,6 +327,10 @@ def decide_revision(db, admin, revision_id, body):
                 else AssignmentStatus.IN_PROGRESS
             )
             a.completed_at = None
+            audit.record(
+                db, actor_id=admin.id, action="task.reopened", entity_type="assignment", entity_id=a.id,
+                meta={"revision_id": str(revision.id)},
+            )  # fmt: skip
     else:
         for pay in db.scalars(
             select(PayrollRecord).where(

@@ -25,7 +25,7 @@ def _aware(value: datetime) -> datetime:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
-def overview(db, start: date | None = None, end: date | None = None, tz: tzinfo = UTC) -> dict:
+def overview(db, start: date | None = None, end: date | None = None, tz: tzinfo = UTC, *, window: timedelta | None = None) -> dict:
     """The period covers the cards and graphs. What needs attention and what is due is always about now."""
     now = datetime.now(UTC)
     by_status = dict(db.execute(select(Order.status, func.count()).group_by(Order.status)).all())
@@ -48,7 +48,7 @@ def overview(db, start: date | None = None, end: date | None = None, tz: tzinfo 
         .limit(10)
     )
     return {
-        **_figures(db, start, end, tz, now),
+        **_figures(db, start, end, tz, now, window=window),
         "needs_attention": [{"label": label, "count": n, "href": href} for label, n, href in needs],
         "deadlines": [
             {
@@ -83,8 +83,11 @@ def _payments(db) -> list[tuple[Quote, datetime, Decimal]]:
     return result
 
 
-def _figures(db, start: date | None, end: date | None, tz: tzinfo, now: datetime) -> dict:
-    """The Overview cards and graphs, for all time or for whole days from `start` to `end` in the viewer's time zone."""
+def _figures(db, start: date | None, end: date | None, tz: tzinfo, now: datetime, *, window: timedelta | None = None) -> dict:
+    """Overview cards/graphs for whole local dates, or an exact rolling window ending now."""
+    cutoff = now - window if window else None
+    if cutoff is not None:
+        start = cutoff.astimezone(tz).date()
     today = now.astimezone(tz).date()
     end = min(end or today, today)
 
@@ -92,10 +95,14 @@ def _figures(db, start: date | None, end: date | None, tz: tzinfo, now: datetime
         return _aware(moment).astimezone(tz).date()
 
     def inside(moment: datetime | None) -> bool:
+        if cutoff is not None:
+            return moment is not None and cutoff <= _aware(moment) <= now
         return moment is not None and (start is None or start <= local(moment)) and local(moment) <= end
 
     def recent(column):
         """Leaves older rows in the database. `inside` then applies the exact days."""
+        if cutoff is not None:
+            return column >= cutoff
         return column >= datetime.combine(start, time.min, tz).astimezone(UTC) if start else true()
 
     placed = db.execute(select(Order.id, Order.status, Order.created_at).where(recent(Order.created_at))).all()

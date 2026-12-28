@@ -275,10 +275,10 @@ def test_admin_overview_kpis_and_monthly_graphs(client, db):
         assert client.get(f"/api/v1/admin/overview?{bad}", headers=token_for(admin)).status_code in (400, 422)
 
 
-def test_super_admin_can_read_client_orders_but_not_place_them(client, db):
+def test_super_admin_can_read_client_orders_and_place_test_orders(client, db):
     _customer, admin, _oid = setup_order(client, db)
     assert len(get(client, admin, "/client/orders").json()) == 1
-    assert client.post("/api/v1/client/orders", json=body(), headers=token_for(admin)).status_code == 403
+    assert client.post("/api/v1/client/orders", json=body(), headers=token_for(admin)).status_code == 201
 
 
 def test_audit_search_and_csv_neutralises_formulas(client, db):

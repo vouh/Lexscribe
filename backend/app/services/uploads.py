@@ -188,6 +188,47 @@ def complete(db, user, order, media_id):
     return {"scan_status": media.scan_status.value, "duration_seconds": duration}
 
 
+MAX_PREVIEW_BYTES = 50_000_000
+
+
+def _viewable(db, user, order, media_id, *, recording):
+    """A checked file on this order. Nothing is opened before its virus scan passes."""
+    media = db.get(MediaFile, media_id)
+    kinds = {MediaKind.ORIGINAL} if recording else {MediaKind.SOURCE_TRANSCRIPT, MediaKind.WORKING}
+    if media is None or media.order_id != order.id or media.kind not in kinds:
+        raise NotFound("File not found")
+    if media.scan_status != ScanStatus.CLEAN:
+        raise Conflict("This file hasn't passed its security check yet")
+    audit.record(db, actor_id=user.id, action="media.viewed", entity_type="media_file", entity_id=media.id)
+    return media
+
+
+def play(db, user, order, media_id):
+    """A short-lived link the browser can play a recording from."""
+    media = _viewable(db, user, order, media_id, recording=True)
+    url = presign_download(media.r2_key)
+    if url is None:
+        raise Conflict("Private file storage is not configured", code="STORAGE_NOT_CONFIGURED")
+    db.commit()
+    return {"url": url}
+
+
+def read_document(media) -> bytes:
+    if media.size_bytes > MAX_PREVIEW_BYTES:
+        raise Conflict("This document is too large to open here")
+    if not r2_configured():
+        raise Conflict("Private file storage is not configured", code="STORAGE_NOT_CONFIGURED")
+    return _r2_client().get_object(Bucket=get_settings().r2_bucket, Key=media.r2_key)["Body"].read()
+
+
+def view(db, user, order, media_id):
+    """A document's bytes. Storage only lets browsers upload, so a page can't read it from there."""
+    media = _viewable(db, user, order, media_id, recording=False)
+    data = read_document(media)
+    db.commit()
+    return data, media.mime_type
+
+
 def discard(db, user, order, media_id):
     if order.status not in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW} or order.accepted_quote_id:
         raise Conflict("Resolve accepted payment terms with the administrator before replacing files")

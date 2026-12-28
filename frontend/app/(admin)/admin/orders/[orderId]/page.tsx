@@ -12,10 +12,11 @@ import { downloadDelivery } from "@/lib/api/production";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
 import { dateTime, money, ORDER_STATUS, PAYMENT_LABEL, words } from "@/lib/order-labels";
-import { formatDuration } from "@/lib/utils";
 import { taskType } from "@/lib/worker-labels";
 import { OrderStageControl } from "@/components/production/order-stage-control";
 import { PushToClient } from "@/components/production/push-to-client";
+import { StartWork } from "@/components/production/start-work";
+import { UploadedFiles } from "@/components/production/file-preview";
 
 const PROTECTED_CASES = ["juvenile", "termination", "parental_rights"];
 
@@ -47,6 +48,9 @@ export default function AdminOrderPage() {
 
   const status = ORDER_STATUS[order.status];
   const inIntake = ["order_received", "intake_review"].includes(order.status);
+  const notStarted = (inIntake || order.status === "eligibility_check") && !order.tasks.some((task) => task.status !== "declined");
+  const unpaid = order.commercial_gate_required && !["paid", "secured", "deposit_paid"].includes(order.quote?.payment_status ?? "");
+  const unchecked = order.media.filter((file) => file.scan_status !== "clean");
 
   function issueQuote(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -84,6 +88,16 @@ export default function AdminOrderPage() {
         <PushToClient orderId={order.id} reference={order.reference} title={order.matter_name} latest={order.deliveries[0]} payment={order.quote?.payment_status} onChanged={reload} />
       </Card>}
 
+      <UploadedFiles order={order} title="Client's files" />
+      {(!order.media.length || unchecked.length > 0) && <Card><CardTitle>Files not ready</CardTitle>
+        {!order.media.length ? <p className="text-sm text-muted">The client has not uploaded any files.</p> : <ul className="divide-y divide-line-neutral text-sm text-navy">
+          {unchecked.map((file) => <li key={file.id} className="flex justify-between gap-3 py-2.5 first:pt-0 last:pb-0"><span>{words(file.kind)}</span><Badge tone={file.scan_status === "pending" ? "warning" : "error"}>{file.scan_status === "pending" ? "Not checked yet" : "Rejected"}</Badge></li>)}
+        </ul>}
+      </Card>}
+      {order.intake?.reference_notes ? <Card><CardTitle>Client&apos;s instructions</CardTitle><p className="text-sm whitespace-pre-wrap break-words text-navy">{String(order.intake.reference_notes)}</p></Card> : null}
+
+      {notStarted && <StartWork orderId={orderId} unpaid={unpaid} onStarted={() => { setNotice("Work started. The worker and the client have been told."); reload(); }} />}
+
       <Card>
         <CardTitle>Stage</CardTitle>
         <OrderStageControl orderId={order.id} stage={order.stage} payment={order.quote?.payment_status} onChanged={reload} />
@@ -106,15 +120,14 @@ export default function AdminOrderPage() {
               <label className="sm:col-span-2">Reason<input name="reason" minLength={5} required className={inputClass} /></label>
               <div className="flex flex-wrap gap-3 sm:col-span-2">
                 <Button variant="secondary" disabled={busy}>Issue reviewed quote</Button>
-                <Button type="button" disabled={busy} onClick={() => void act(() => operationsApi.approveIntake(orderId), "Intake approved. The order can be assigned.")}>Approve intake</Button>
               </div>
-              <p className="text-xs text-muted sm:col-span-2">The client pays 50% before work starts and 50% when it is finished. Approval needs the first half paid, scanned recordings and a matching audio duration.</p>
+              <p className="text-xs text-muted sm:col-span-2">The client pays 50% before work starts and 50% when it is finished.</p>
             </form>
           )}
         </Card>
 
         <Card>
-          <CardTitle action={<Link href="/admin/finance" className="text-sm font-semibold text-violet">All margins</Link>}>Order margin</CardTitle>
+          <CardTitle action={<Link href="/admin/finance?tab=payments" className="text-sm font-semibold text-violet">All margins</Link>}>Order margin</CardTitle>
           <dl className="space-y-2 text-sm text-navy">
             <div className="flex justify-between"><dt>Client price</dt><dd>{order.margin.price ? money(order.margin.price, order.margin.currency ?? "USD") : "Not quoted"}</dd></div>
             {order.margin.costs.map((c) => <div key={c.currency} className="flex justify-between"><dt>Agreed worker pay ({c.currency})</dt><dd>{money(c.amount, c.currency)}</dd></div>)}
@@ -172,17 +185,7 @@ export default function AdminOrderPage() {
         </Card>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Card>
-          <CardTitle>Files</CardTitle>
-          {order.media.length === 0 && <p className="text-sm text-muted">The client has not uploaded any files.</p>}
-          <ul className="divide-y divide-line-neutral text-sm text-navy">
-            {order.media.map((m, i) => (
-              <li key={m.id} className="flex flex-wrap justify-between gap-2 py-2.5"><span>File {i + 1} · {words(m.kind)}{m.duration_seconds != null ? ` · ${formatDuration(m.duration_seconds)}` : ""}</span>
-                <Badge tone={m.scan_status === "clean" ? "success" : m.scan_status === "pending" ? "warning" : "error"}>{words(m.scan_status)}</Badge></li>
-            ))}
-          </ul>
-        </Card>
+      <div>
         <Card>
           <CardTitle>Deliveries</CardTitle>
           {!order.deliveries?.length && <p className="text-sm text-muted">Nothing delivered yet.</p>}
@@ -190,7 +193,7 @@ export default function AdminOrderPage() {
             {order.deliveries?.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                 <span>Version {d.version} · {dateTime(d.created_at)}{d.volumes.length ? ` · ${d.volumes.length} volumes` : ""}</span>
-                <span className="flex gap-3">{(["pdf", "docx"] as const).map((f) => (
+                <span className="flex gap-3">{d.formats.map((f) => (
                   <button key={f} type="button" className="font-semibold text-violet" onClick={() => void act(() => downloadDelivery(orderId, order.reference, d, f))}>{f.toUpperCase()}</button>
                 ))}</span>
               </li>

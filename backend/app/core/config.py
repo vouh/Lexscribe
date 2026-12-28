@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     presigned_url_ttl_seconds: int = 900
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
+    # Testing only: the Pay button opens a pretend payment page and no money moves. Ignored in production.
+    payments_simulated: bool = False
     clamav_host: str = ""
     clamav_port: int = 3310
     max_upload_bytes: int = 5_000_000_000
@@ -56,7 +58,7 @@ class Settings(BaseSettings):
     qa_rubric_version: str = "v1"
 
     # Public site + Resend transactional email (SDD §18)
-    app_base_url: str = "http://localhost:3001"
+    app_base_url: str = "http://localhost:3000"
     resend_api_key: str = ""
     resend_from_email: str = "LexScribe <noreply@lexscribe.solutions>"
     otp_pepper: str = ""

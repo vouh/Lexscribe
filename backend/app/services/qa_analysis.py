@@ -42,6 +42,9 @@ def task_rows(db, task_id=None):
             flags[segment.order_id] = flags.get(segment.order_id, 0) + 1
     orders = {task.order_id: task.order for task in tasks}
     hashes = {order_id: current_hash(db, order) for order_id, order in orders.items()}
+    from app.services.intake import document_only
+
+    documents = {order_id for order_id, order in orders.items() if document_only(db, order)}
     rows = []
     for task in tasks:
         review = assignment_reviews.get(task.id) if task.role == AssignmentRole.TRANSCRIBER else order_reviews.get(task.order_id)
@@ -64,6 +67,7 @@ def task_rows(db, task_id=None):
             "role": task.role.value, "status": task.status.value,
             "submitted_at": task.submitted_at, "quality": quality,
             "flags": flags.get(task.order_id, 0),
+            "document_work": task.order_id in documents,
             "format_check": None if report is None else {
                 "ok": bool(report.result.get("ok")), "current": report.source_hash == hashes[task.order_id],
                 "issues": report.result.get("issues", []),

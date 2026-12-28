@@ -75,7 +75,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         </div>
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <DetailFact icon={FileAudio} label="Transcript format" value={transcriptTypeLabel[data.order.transcript_type]} />
-          <DetailFact icon={Clock3} label="Recording length" value={formatDuration(data.audio_seconds)} />
+          <DetailFact icon={Clock3} label={data.document_work ? "Work" : "Recording length"} value={data.document_work ? "PDF or Word document" : formatDuration(data.audio_seconds)} />
           <DetailFact icon={CalendarClock} label="Due" value={dueFmt.format(new Date(data.due_at))} />
           <DetailFact label="Estimated pay" value={formatCurrency(data.estimated_pay, data.pay_currency)} />
         </div>
@@ -84,7 +84,8 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         </div>
       </Card>
 
-      {formatProfile && (
+      {data.document_work && <Card><p className="text-sm text-navy">Download the client&apos;s document, correct it in Word or your PDF editor, then upload the finished file. The client gets that exact file.</p></Card>}
+      {formatProfile && !data.document_work && (
         <Card>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
@@ -109,7 +110,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         </Card>
       )}
 
-      <Card>
+      {!data.document_work && <Card>
         <CardTitle>Task requirements</CardTitle>
         <dl className="grid gap-4 text-sm sm:grid-cols-2">
           <DetailRow label="Transcript style" value={data.order.verbatim_mode === "true" ? "True verbatim" : "Clean verbatim"} />
@@ -128,7 +129,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
         <p className="mt-4 text-sm text-muted">
           Model selection and AI / manual transcription run in the transcript editor after you start or continue the task.
         </p>
-      </Card>
+      </Card>}
 
       <Card>
         <CardTitle>Matter glossary</CardTitle>

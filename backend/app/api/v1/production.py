@@ -1,5 +1,6 @@
 """Connected client ordering and administrator production review."""
 
+import json
 import uuid
 from pathlib import PurePath
 from typing import Annotated, Literal
@@ -17,7 +18,7 @@ from app.core.errors import Conflict, DomainError, Forbidden, NotFound
 from app.models import Order
 from app.models.enums import ClearanceLevel, TranscriptType, UserRole, VerificationStatus
 from app.models.production import DeliveryVersion, DeliveryVolume, Quote, RevisionRequest
-from app.payments.checkout import apply_paid_session, checkout
+from app.payments.checkout import apply_paid_session, checkout, confirm_payment, simulate_payment, simulating
 from app.payments.terms import next_payment
 from app.schemas.production import (
     IntakeIn,
@@ -288,6 +289,21 @@ def require_client(user):
         raise Forbidden("Client access only")
 
 
+def require_buyer(db, user, order_id):
+    """The client, or a super admin testing with an order they placed themselves."""
+    if user.role == UserRole.SUPER_ADMIN:
+        if intake.owned_order(db, user, order_id).client_id != user.id:
+            raise Forbidden("You can only do this on orders you placed yourself")
+        return
+    require_client(user)
+
+
+def require_payer(db, user, order_id):
+    # A pretend payment takes no money, so a super admin can test it on any order.
+    if not (user.role == UserRole.SUPER_ADMIN and simulating()):
+        require_buyer(db, user, order_id)
+
+
 @router.post("/public/estimate")
 def estimate(body: IntakeIn, db: DbSession):
     return intake.estimate(db, body)
@@ -334,25 +350,49 @@ def order_detail(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
 
 @router.post("/client/orders/{order_id}/uploads", status_code=201)
 def start_upload(order_id: uuid.UUID, body: UploadIn, user: CurrentUser, db: DbSession):
-    require_client(user)
+    require_buyer(db, user, order_id)
     return uploads.initiate(db, user, intake.owned_order(db, user, order_id, lock=True), body)
 
 
 @router.post("/client/orders/{order_id}/uploads/{media_id}/complete")
 def finish_upload(order_id: uuid.UUID, media_id: uuid.UUID, user: CurrentUser, db: DbSession):
-    require_client(user)
+    require_buyer(db, user, order_id)
     return uploads.complete(db, user, intake.owned_order(db, user, order_id, lock=True), media_id)
+
+
+@router.get("/client/orders/{order_id}/uploads/{media_id}/play")
+def play_upload(order_id: uuid.UUID, media_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    return uploads.play(db, user, intake.owned_order(db, user, order_id), media_id)
+
+
+@router.get("/client/orders/{order_id}/uploads/{media_id}/view")
+def view_upload(order_id: uuid.UUID, media_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    data, mime = uploads.view(db, user, intake.owned_order(db, user, order_id), media_id)
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "attachment"}
+    return Response(data, media_type=mime, headers=headers)
 
 
 @router.post("/client/orders/{order_id}/checkout")
 def pay(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
-    require_client(user)
+    require_payer(db, user, order_id)
     return checkout(db, user, order_id)
+
+
+@router.post("/client/orders/{order_id}/confirm-payment")
+def check_payment(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    require_payer(db, user, order_id)
+    return confirm_payment(db, user, order_id)
+
+
+@router.post("/client/orders/{order_id}/simulate-payment", status_code=204)
+def pretend_to_pay(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    require_payer(db, user, order_id)
+    simulate_payment(db, user, order_id)
 
 
 @router.delete("/client/orders/{order_id}/uploads/{media_id}")
 def discard_upload(order_id: uuid.UUID, media_id: uuid.UUID, user: CurrentUser, db: DbSession):
-    require_client(user)
+    require_buyer(db, user, order_id)
     return uploads.discard(db, user, intake.owned_order(db, user, order_id, lock=True), media_id)
 
 
@@ -363,17 +403,21 @@ async def webhook(request: Request, db: DbSession):
         raise Conflict("Stripe webhook is not configured")
     raw = await request.body()
     try:
-        event = stripe.Webhook.construct_event(
+        stripe.Webhook.construct_event(
             raw, request.headers.get("stripe-signature", ""), settings.stripe_webhook_secret
         )
     except (ValueError, stripe.SignatureVerificationError):
         raise DomainError("Invalid webhook signature", code="INVALID_SIGNATURE")
-    apply_paid_session(db, event)
+    # The signature is verified above. Plain data, because Stripe's own objects are not dictionaries.
+    apply_paid_session(db, json.loads(raw))
     return {"received": True}
 
 
 @router.get("/client/orders/{order_id}/invoice")
 def invoice(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    from app.models import User
+    from app.services.invoices import number
+
     order = intake.owned_order(db, user, order_id)
     q = (
         db.get(Quote, order.accepted_quote_id)
@@ -384,8 +428,11 @@ def invoice(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
         raise NotFound("No quote has been issued")
     return {
         "reference": order.reference,
-        "client": user.full_name,
-        "quote": intake.quote_out(q, next_payment(q, order, stages.current(db, order, q))),
+        "client": db.get(User, order.client_id).full_name,
+        "invoice_number": number(order, q),
+        "description": (q.breakdown or {}).get("invoice", {}).get("description") or (q.breakdown or {}).get("reason"),
+        "issued_at": q.created_at,
+        "quote": intake.quote_out(q, next_payment(q, stages.current(db, order, q))),
         "receipt": q.payment_status == "paid",
     }
 
@@ -478,7 +525,7 @@ def download(
             raise NotFound("Volume not found")
     data = getattr(source, ("redacted_" if redacted else "") + format)
     if data is None:
-        raise NotFound("No approved redacted copy exists")
+        raise NotFound("No approved redacted copy exists" if redacted else "This delivery has no file of that type")
     audit.record(
         db,
         actor_id=user.id,

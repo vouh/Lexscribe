@@ -57,13 +57,28 @@ class DeliveryVersion(IdMixin, TimestampMixin, Base):
     source_hash: Mapped[str] = mapped_column(String(64))
     snapshot: Mapped[dict] = mapped_column(JSON)
     artifacts: Mapped[dict] = mapped_column(JSON)  # checksums, filenames and template metadata
-    pdf: Mapped[bytes] = mapped_column(LargeBinary)
-    docx: Mapped[bytes] = mapped_column(LargeBinary)
+    # Transcripts have both. Document work has whichever the worker finished it in.
+    pdf: Mapped[bytes | None] = mapped_column(LargeBinary)
+    docx: Mapped[bytes | None] = mapped_column(LargeBinary)
     redacted_pdf: Mapped[bytes | None] = mapped_column(LargeBinary)
     redacted_docx: Mapped[bytes | None] = mapped_column(LargeBinary)
     pushed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # hidden from the client until set
     approved_by: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
     emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # last sent to the client
+
+
+class WorkFile(IdMixin, TimestampMixin, Base):
+    """The finished document a worker uploads. One per format, replaced on each new upload."""
+
+    __tablename__ = "work_files"
+    __table_args__ = (UniqueConstraint("order_id", "format", name="uq_work_file_format"),)
+    order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), index=True)
+    format: Mapped[str] = mapped_column(String(4))  # pdf or docx
+    name: Mapped[str] = mapped_column(String(200))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    checksum: Mapped[str] = mapped_column(String(64))
+    data: Mapped[bytes] = mapped_column(LargeBinary)
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
 
 
 class DeliveryAttachment(IdMixin, TimestampMixin, Base):

@@ -5,6 +5,8 @@ from datetime import UTC, datetime, timedelta
 
 os.environ.setdefault("JWT_SECRET", "test-secret-at-least-32-bytes-long!!")
 os.environ.setdefault("ENVIRONMENT", "development")
+# Tests must never reach a real Stripe account, whatever keys this machine has.
+os.environ["STRIPE_SECRET_KEY"] = os.environ["STRIPE_WEBHOOK_SECRET"] = ""
 
 import jwt  # noqa: E402
 import pytest  # noqa: E402

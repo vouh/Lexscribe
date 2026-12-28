@@ -30,8 +30,9 @@ export function areaForRole(role: UserRole): AppRole {
 }
 
 /** Whether this account may open a dashboard area. Super admins can open every area. */
-export function canAccessArea(session: Pick<SessionInfo, "role" | "super_admin">, area: AppRole): boolean {
-  return session.super_admin || areaForRole(session.role) === area;
+export function canAccessArea(session: Pick<SessionInfo, "role" | "super_admin"> & Partial<Pick<SessionInfo, "permissions">>, area: AppRole): boolean {
+  return session.super_admin || areaForRole(session.role) === area
+    || (area === "worker" && session.role === "admin" && !!session.permissions?.includes("worker:self"));
 }
 
 /** Sign-out lands on the sign-in page; `signedout` stops it bouncing back while the logout call finishes. */
