@@ -6,13 +6,17 @@ import { useEffect, useRef } from "react";
 import { Globe, LogOut, UserRound } from "lucide-react";
 import { clearSession, SIGNED_OUT_URL } from "@/lib/auth";
 import { workerApi } from "@/lib/api/worker";
+import { useClaimCount } from "@/lib/api/use-claim-count";
 import { useResource } from "@/lib/api/use-resource";
+import { CountBadge } from "@/components/ui/count-badge";
 import { cn } from "@/lib/utils";
 import { Logo } from "./logo";
 import { activeNavHref, navByRole, profileHrefByRole, type Role } from "./nav-config";
 
 type SidebarProps = {
   role: Role;
+  /** False until the session check finishes, so counts never load signed out. */
+  signedIn: boolean;
   /** Desktop only: icon-only rail. */
   collapsed: boolean;
   /** Mobile only: slide-in drawer. */
@@ -20,9 +24,10 @@ type SidebarProps = {
   onNavigate: () => void;
 };
 
-export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProps) {
+export function Sidebar({ role, signedIn, collapsed, mobileOpen, onNavigate }: SidebarProps) {
   const pathname = usePathname();
   const sections = navByRole[role];
+  const claimCount = useClaimCount(role === "admin" && signedIn);
   const { data: assignments, reload } = useResource(
     () => (role === "worker" ? workerApi.assignments() : Promise.resolve([])),
     [role],
@@ -66,7 +71,8 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
             <ul className="space-y-1">
               {section.items.map(({ label, href, icon: Icon }) => {
                 const active = href === activeHref;
-                const showContinueCount = role === "worker" && href === "/worker/tasks" && continueCount > 0;
+                const waiting = href === "/worker/tasks" ? continueCount : href === "/admin/tasks" ? claimCount : 0;
+                const waitingFor = role === "admin" ? `claim${waiting === 1 ? "" : "s"} to approve` : `task${waiting === 1 ? "" : "s"} to continue`;
                 return (
                   <li
                     key={label}
@@ -78,7 +84,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
                     <Link
                       href={href}
                       title={label}
-                      aria-label={showContinueCount ? `${label}, ${continueCount} task${continueCount === 1 ? "" : "s"} to continue` : undefined}
+                      aria-label={waiting > 0 ? `${label}, ${waiting} ${waitingFor}` : undefined}
                       aria-current={active ? "page" : undefined}
                       onClick={onNavigate}
                       className={cn(
@@ -109,14 +115,7 @@ export function Sidebar({ role, collapsed, mobileOpen, onNavigate }: SidebarProp
                       )}
                       <Icon className="size-5 shrink-0" strokeWidth={1.8} />
                       <span className={cn("truncate", collapsed && "lg:hidden")}>{label}</span>
-                      {showContinueCount && (
-                        <span
-                          aria-hidden="true"
-                          className="ml-auto grid size-5 shrink-0 place-items-center rounded-full bg-red-600 text-[11px] font-bold leading-none text-white"
-                        >
-                          {continueCount > 9 ? "9+" : continueCount}
-                        </span>
-                      )}
+                      <CountBadge count={waiting} className={cn("ml-auto", collapsed && "lg:absolute lg:top-0.5 lg:right-1.5")} />
                     </Link>
                   </li>
                 );

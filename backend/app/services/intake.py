@@ -130,23 +130,13 @@ def create_order(db, user, body):
                 order_id=order.id, term=value, expansion=term.get("expansion"), category=term.get("category")
             )
         )
-    result = estimate(db, body)
-    if not result["bespoke"]:
-        db.add(
-            Quote(
-                order_id=order.id,
-                amount=Decimal(result["amount"]),
-                breakdown=result,
-                expires_at=datetime.now(UTC) + timedelta(hours=24),
-            )
-        )
     audit.record(
         db,
         actor_id=user.id,
         action="order.intake_created",
         entity_type="order",
         entity_id=order.id,
-        meta={"intake_version": "v1", "bespoke": result["bespoke"]},
+        meta={"intake_version": "v1", "bespoke": True, "quote_review_required": True},
     )
     db.commit()
     return order
@@ -161,10 +151,15 @@ def latest_quote(db, order_id):
     )
 
 
+def reviewed_quote(q):
+    """Only admin-reviewed quotes or existing payments belong in client billing."""
+    return q is not None and (bool((q.breakdown or {}).get("reviewed")) or q.payment_status in {"paid", "deposit_paid", "secured"})
+
+
 def quote_out(q, next_payment=None):
     return (
         None
-        if q is None
+        if not reviewed_quote(q)
         else {
             "id": str(q.id),
             "amount": str(q.amount),

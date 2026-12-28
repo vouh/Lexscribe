@@ -9,6 +9,7 @@ from sqlalchemy import select
 from app import audit
 from app.core.config import get_settings
 from app.core.errors import Conflict, DomainError, NotFound
+from app.models import Order
 from app.models.production import PaymentEvent, Quote
 from app.payments.terms import next_payment, quote_cents
 from app.services.intake import latest_quote, owned_order
@@ -93,7 +94,9 @@ def checkout(db, user, order_id):
     from app.models.enums import OrderStatus
 
     q = db.get(Quote, order.accepted_quote_id) if order.accepted_quote_id else latest_quote(db, order.id)
-    if q is None:
+    from app.services.intake import reviewed_quote
+
+    if not reviewed_quote(q):
         raise Conflict("An administrator must issue a quote first")
     if q.payment_status == "paid":
         raise Conflict("This quote is already paid")
@@ -284,6 +287,15 @@ def apply_paid_session(db, event):
         q.payment_status = "deposit_paid" if stage == "deposit" else "paid"
         q.payment_intent_id = obj.get("payment_intent")
     db.add(PaymentEvent(provider_id=event["id"], quote_id=q.id))
+    # A push is the admin's release approval. Confirming its final payment must
+    # unlock it even when the earlier display stage was manually selected.
+    if q.payment_status == "paid":
+        from app.services import stages
+
+        order = db.get(Order, q.order_id)
+        if order.accepted_quote_id == q.id and stages.has_transcript(db, order) and stages.waiting_to_push(db, order) is None:
+            order.stage_override = "finalised"
+            order.stage_override_for = stages._situation(order, q)
     audit.record(
         db,
         actor_id=None,

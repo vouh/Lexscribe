@@ -106,6 +106,9 @@ def has_transcript(db, order: Order) -> bool:
 
 def client_can_open(db, order: Order) -> bool:
     """Clients preview and download only finalised work. A revision keeps the version they already had open."""
+    quote = quote_for(db, order)
+    if quote is not None and quote.payment_status != "paid":
+        return False
     return (
         current(db, order) == "finalised"
         or db.scalar(select(RevisionRequest.id).where(RevisionRequest.order_id == order.id).limit(1)) is not None
@@ -118,6 +121,8 @@ def set_stage(db, admin, order: Order, stage: str) -> None:
         return
     if stage == "finalised" and not has_transcript(db, order):
         raise Conflict("Release the transcript first. The client needs a file to download.", code="NO_TRANSCRIPT")
+    if stage == "finalised" and quote is not None and quote.payment_status != "paid":
+        raise Conflict("The outstanding balance must be paid before the transcript can be opened.", code="PAYMENT_REQUIRED")
     if stage == "finalised":
         _mark_pushed(db, order)
     order.stage_override, order.stage_override_for = stage, _situation(order, quote)

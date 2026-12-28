@@ -96,6 +96,15 @@ def claims(db: Session, task_id: uuid.UUID, status: str = "pending") -> list[Tas
     )
 
 
+def waiting_claims(db: Session) -> int:
+    """Claims an admin still has to answer, over all open tasks."""
+    return db.scalar(
+        select(func.count(TaskClaim.id))
+        .join(Assignment, Assignment.id == TaskClaim.assignment_id)
+        .where(TaskClaim.status == "pending", Assignment.status == AssignmentStatus.WAITING_APPROVAL)
+    ) or 0
+
+
 def claim_by(db: Session, task_id: uuid.UUID, worker_id: uuid.UUID) -> TaskClaim | None:
     return db.scalar(select(TaskClaim).where(TaskClaim.assignment_id == task_id, TaskClaim.worker_id == worker_id))
 

@@ -17,15 +17,13 @@ import { canPay } from "../../_components/client-overview";
 import { UploadedFiles } from "@/components/production/file-preview";
 import { OrderFiles } from "../../_components/order-files";
 import { TrackButton } from "../../_components/order-progress";
-import { usePay } from "../../_components/use-pay";
 import { lengthLabel } from "@/lib/recording-length";
 
 type Act = (work: () => Promise<unknown>) => Promise<void>;
 
 export default function OrderPage() {
   const { orderId } = useParams<{ orderId: string }>();
-  const { data: order, error, loading, reload } = useResource(() => productionApi.order(orderId), [orderId]);
-  const { pay, paying, failure: payFailure } = usePay();
+  const { data: order, error, loading, reload } = useResource(() => productionApi.order(orderId), [orderId], 10_000);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -71,11 +69,10 @@ export default function OrderPage() {
             <span>{order.stage === "awaiting_payment" ? `Your transcript is complete. Pay ${due} to open and download it.` : `Pay ${due} so we can start your order.${later}`}</span>
             <span className="flex flex-wrap items-center gap-4">
               <Link href={`/client/invoices?order=${order.id}`} className="font-semibold text-violet">View invoice</Link>
-              <Button disabled={paying !== null} onClick={() => void pay(order.id)}>{paying ? "Opening payment…" : `Pay ${due}`}</Button>
             </span>
           </div>
         )}
-        <InlineError message={payFailure} />
+        {!quote && <p className="text-sm text-muted">We’ll review your order and send an invoice. Pay 50% of the quoted amount before work starts and 50% when it is ready.</p>}
       </Card>
       <OrderFiles order={order} onChanged={reload} />
       <UploadedFiles order={order} />

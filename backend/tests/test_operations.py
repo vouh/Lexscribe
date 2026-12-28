@@ -27,15 +27,17 @@ def kinds(db, user):
 
 def test_order_events_notify_the_right_people_and_only_with_the_reference(client, db, outbox):
     customer, admin, oid = setup_order(client, db)
-    assert kinds(db, admin) == ["order_new"] and kinds(db, customer) == []
+    assert kinds(db, admin) == ["order_new"] and kinds(db, customer) == ["quote_ready"]
     paid(db, oid)
-    assert kinds(db, customer) == ["payment_received"]
+    assert kinds(db, customer) == ["quote_ready", "payment_received"]
     assert outbox and all("Test matter" not in str(m) for m in outbox)
     mine = get(client, customer, "/account/notifications").json()
-    assert mine["unread"] == 1 and mine["items"][0]["href"] == f"/client/orders/{oid}"
+    assert mine["unread"] == 2 and mine["items"][0]["href"] == f"/client/orders/{oid}"
     path = f"/api/v1/account/notifications/{mine['items'][0]['id']}/read"
     assert client.post(path, headers=token_for(admin)).status_code == 404
     assert client.post(path, headers=token_for(customer)).status_code == 200
+    for item in mine["items"][1:]:
+        assert client.post(f"/api/v1/account/notifications/{item['id']}/read", headers=token_for(customer)).status_code == 200
     assert get(client, customer, "/account/notifications").json()["unread"] == 0
 
 
@@ -69,6 +71,14 @@ def test_many_claims_one_accepted_and_the_rest_told(client, db):
     assert [c["id"] for c in people["claims"]] == [str(w.id) for w in (first, second, third)]
 
     base = f"/admin/tasks/{task.id}/claims"
+    listed = client.get("/api/v1/admin/tasks/claims", headers=token_for(admin)).json()
+    assert [(row["id"], [c["id"] for c in row["claims"]]) for row in listed] == [(str(task.id), [str(w.id) for w in (first, second, third)])]
+    assert all(c["blockers"] == [] and c["claimed_at"] for c in listed[0]["claims"])
+    assert client.get("/api/v1/admin/tasks/claims", headers=token_for(first)).status_code == 403
+    count = "/api/v1/admin/tasks/claims/count"
+    assert client.get(count, headers=token_for(admin)).json() == {"count": 3}
+    assert client.get(count, headers=token_for(first)).status_code == 403
+    assert {n.href for n in db.scalars(select(Notification).where(Notification.kind == "claim_requested"))} == {"/admin/tasks/claims"}
     assert post(client, admin, f"{base}/{first.id}/reject")["claim_count"] == 2
     given = post(client, admin, f"{base}/{third.id}/approve")
     assert given["worker_id"] == str(third.id) and given["status"] == "offered" and given["claim_count"] == 0
@@ -76,6 +86,7 @@ def test_many_claims_one_accepted_and_the_rest_told(client, db):
     assert kinds(db, first) == kinds(db, second) == ["claim_rejected"]
     assert get(client, second, "/worker/tasks").json() == []
     assert client.post(f"/api/v1/worker/assignments/{task.id}/accept", headers=token_for(second)).status_code == 404
+    assert client.get(count, headers=token_for(admin)).json() == {"count": 0}
     late = client.post(f"/api/v1/admin/tasks/{task.id}/claims/{second.id}/approve", headers=token_for(admin))
     assert late.status_code == 409
     post(client, third, f"/worker/assignments/{task.id}/accept")
@@ -101,6 +112,8 @@ def test_admin_moves_a_started_task(client, db):
     r = client.post(f"{url}/assign", json={"worker_id": str(new.id)}, headers=token_for(admin))
     assert r.json()["published"], "an assigned worker must be able to see the task"
     assert r.status_code == 200 and r.json()["worker_id"] == str(new.id) and r.json()["status"] == "offered"
+    assert str(task.id) in {row["id"] for row in get(client, new, "/worker/tasks").json()}
+    assert str(task.id) not in {row["id"] for row in get(client, old, "/worker/tasks").json()}
     assert kinds(db, old) == ["task_withdrawn"] and kinds(db, new) == ["task_offered"]
     assert has_transcribed(db, old.id, order.id), "the first transcriber must not proofread this order"
     post(client, new, f"/worker/assignments/{task.id}/accept")
@@ -199,7 +212,7 @@ def test_admin_overview_detail_margin_and_client_timeline(client, db):
     db.commit()
     assert get(client, admin, "/admin/margins").json()[0]["margin"] is None
     seen = get(client, customer, f"/client/orders/{oid}").json()
-    assert {e["label"] for e in seen["timeline"]} == {"Order placed", "Payment confirmed"}
+    assert {e["label"] for e in seen["timeline"]} == {"Order placed", "Quote issued", "Payment confirmed"}
     assert "margin" not in seen and "tasks" not in seen
     for path in ("/admin/overview", f"/admin/orders/{oid}", "/admin/margins", "/admin/audit", "/admin/payroll.csv"):
         get(client, customer, path, status=403)
@@ -285,7 +298,7 @@ def test_audit_search_and_csv_neutralises_formulas(client, db):
     _customer, admin, oid = setup_order(client, db)
     reference = db.get(Order, oid).reference
     found = get(client, admin, f"/admin/audit?q={reference}").json()
-    assert found["total"] == 1 and found["items"][0]["action"] == "order.intake_created"
+    assert found["total"] == 2 and {item["action"] for item in found["items"]} == {"order.intake_created", "quote.issued"}
     admin.full_name = "=HYPERLINK(1)"
     db.commit()
     post(client, admin, f"/admin/orders/{oid}/quote", {"amount": "10", "reason": "Reviewed price"})
@@ -484,6 +497,7 @@ def test_stages_follow_the_work_and_admin_can_change_them(client, db):
     assert kinds(db, owner)[-1] == "payment_due"
     assert client.post(push, headers=token_for(admin)).json()["code"] == "ALREADY_PUSHED"
     assert seen()["stage"] == "awaiting_payment" and seen()["deliveries"] == []
+    assert put("finalised").json()["code"] == "PAYMENT_REQUIRED"
     assert client.get(pdf, headers=token_for(owner)).status_code == 409
     assert get(client, owner, "/client/deliveries").json() == []
     # Finished work can still be paid for, even when the original quote date has passed.

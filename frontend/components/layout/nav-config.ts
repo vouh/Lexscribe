@@ -1,5 +1,4 @@
 import {
-  Calculator,
   ClipboardCheck,
   ClipboardList,
   CreditCard,
@@ -111,7 +110,6 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "My Orders", href: "/client/orders", icon: ClipboardList },
         { label: "Delivered Transcripts", href: "/client/transcripts", icon: FileText },
         { label: "Invoices", href: "/client/invoices", icon: Receipt },
-        { label: "Cost Estimator", href: "/client/estimator", icon: Calculator },
       ],
     },
     clientSystem,

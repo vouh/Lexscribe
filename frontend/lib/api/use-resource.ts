@@ -16,7 +16,7 @@ type State<T> = { key: string | null; data: T | null; error: unknown };
  * Load data on mount, and again when `deps` change or reload() is called, with loading / error states
  * (design system §5.1). Previous data stays visible while reloading.
  */
-export function useResource<T>(load: () => Promise<T>, deps: (string | number | null)[] = []): Resource<T> {
+export function useResource<T>(load: () => Promise<T>, deps: (string | number | null)[] = [], refreshInterval = 0): Resource<T> {
   const [nonce, setNonce] = useState(0);
   const key = JSON.stringify([...deps, nonce]);
   const [state, setState] = useState<State<T>>({ key: null, data: null, error: null });
@@ -25,6 +25,21 @@ export function useResource<T>(load: () => Promise<T>, deps: (string | number | 
   useEffect(() => {
     loadRef.current = load;
   });
+
+  useEffect(() => {
+    if (refreshInterval <= 0) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") setNonce((n) => n + 1);
+    };
+    const timer = window.setInterval(refresh, refreshInterval);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [refreshInterval]);
 
   useEffect(() => {
     let cancelled = false;

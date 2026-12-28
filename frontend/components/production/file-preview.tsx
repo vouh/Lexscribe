@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Eye, EyeOff, Play, X } from "lucide-react";
 import { LocalDocument } from "@/components/documents/document-viewer";
-import { Button, Card, CardTitle } from "@/components/ui/primitives";
+import { Badge, Button, Card, CardTitle } from "@/components/ui/primitives";
 import { InlineError } from "@/components/ui/states";
 import { resolveMediaUrl } from "@/lib/api/client";
 import { productionApi, uploadDocument, uploadMime, type Order } from "@/lib/api/production";
@@ -82,10 +82,11 @@ function UploadedFile({ orderId, file, name }: { orderId: string; file: Uploaded
   );
 }
 
-/** A client's uploads, once each has passed its security check. */
-export function UploadedFiles({ order, title = "Your files" }: { order: Pick<Order, "id" | "media">; title?: string }) {
+/** A client's uploads, once each has passed its security check. `showUnready` also lists the ones that have not. */
+export function UploadedFiles({ order, title = "Your files", showUnready = false }: { order: Pick<Order, "id" | "media">; title?: string; showUnready?: boolean }) {
   const ready = order.media.filter((file) => file.kind in LABEL && file.scan_status === "clean");
-  if (!ready.length) return null;
+  const unready = showUnready ? order.media.filter((file) => file.scan_status !== "clean") : [];
+  if (!ready.length && !showUnready) return null;
   return (
     <Card>
       <CardTitle>{title}</CardTitle>
@@ -94,7 +95,14 @@ export function UploadedFiles({ order, title = "Your files" }: { order: Pick<Ord
           const same = ready.filter((other) => other.kind === file.kind);
           return <UploadedFile key={file.id} orderId={order.id} file={file} name={same.length > 1 ? `${LABEL[file.kind]} ${same.indexOf(file) + 1}` : LABEL[file.kind]} />;
         })}
+        {unready.map((file) => (
+          <li key={file.id} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+            <span className="font-semibold">{LABEL[file.kind] ?? "File"}</span>
+            <Badge tone={file.scan_status === "pending" ? "warning" : "error"}>{file.scan_status === "pending" ? "Not checked yet" : "Rejected"}</Badge>
+          </li>
+        ))}
       </ul>
+      {!ready.length && !unready.length && <p className="text-sm text-muted">Nothing uploaded yet.</p>}
     </Card>
   );
 }

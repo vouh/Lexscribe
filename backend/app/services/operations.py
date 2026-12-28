@@ -35,7 +35,7 @@ def overview(db, start: date | None = None, end: date | None = None, tz: tzinfo 
     needs = [
         ("Orders awaiting intake review", _count(db, Order, Order.status.in_((OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW))), "/admin/orders"),
         ("Orders ready to assign", by_status.get(OrderStatus.ELIGIBILITY_CHECK, 0), "/admin/tasks"),
-        ("Task claims to approve", _count(db, Assignment, Assignment.status == AssignmentStatus.WAITING_APPROVAL), "/admin/tasks"),
+        ("Task claims to approve", _count(db, Assignment, Assignment.status == AssignmentStatus.WAITING_APPROVAL), "/admin/tasks/claims"),
         ("Transcripts ready for release", pending_release, "/admin/tasks"),
         ("Revision requests", _count(db, RevisionRequest, RevisionRequest.status == "requested"), "/admin/orders"),
         ("Accounts to approve", _count(db, User, User.status == UserStatus.PENDING), "/admin/settings?tab=users"),

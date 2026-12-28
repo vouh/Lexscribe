@@ -24,7 +24,7 @@ export default function InvoicesPage() {
 }
 
 function Invoices() {
-  const { data, error, loading, reload } = useResource(productionApi.orders);
+  const { data, error, loading, reload } = useResource(productionApi.orders, [], 10_000);
   const { pay, paying, failure } = usePay();
   if (loading && !data) return <LoadingCard rows={4} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
@@ -50,7 +50,7 @@ function Invoices() {
                   <Badge tone={next ? "warning" : "success"}>{PAYMENT_LABEL[quote.payment_status] ?? words(quote.payment_status)}</Badge>
                   <div className="flex gap-2 max-sm:w-full max-sm:*:flex-1 sm:min-w-44 sm:justify-end">
                     <Link href={`/client/invoices?order=${o.id}`} aria-label={`View invoice for ${name}`} className="inline-flex items-center justify-center rounded-btn border border-line px-4 py-2 text-sm font-semibold text-navy hover:bg-cream">{quote.payment_status === "paid" ? "Receipt" : "View"}</Link>
-                    {next?.payable && <Button className="px-5 py-2" disabled={paying !== null} aria-label={`Pay invoice for ${name}`} onClick={() => void pay(o.id)}>{paying === o.id ? "Opening…" : `Pay ${money(next.amount, quote.currency)}`}</Button>}
+                    {quote.payment_status !== "paid" && next?.payable && <Button className="px-5 py-2" disabled={paying !== null} aria-label={`Pay invoice for ${name}`} onClick={() => void pay(o.id)}>{paying === o.id ? "Opening…" : `Pay ${money(next.amount, quote.currency)}`}</Button>}
                   </div>
                 </li>
               );
@@ -63,14 +63,14 @@ function Invoices() {
 }
 
 function Invoice({ id }: { id: string }) {
-  const { data, error, loading, reload } = useResource(() => productionApi.invoice(id), [id]);
+  const { data, error, loading, reload } = useResource(() => productionApi.invoice(id), [id], 10_000);
   const { pay, paying, failure } = usePay();
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const { quote } = data;
   const items = Array.isArray(quote.breakdown.items) ? (quote.breakdown.items as { label: string; rate: string }[]) : [];
   return (
-    <div className="max-w-2xl space-y-4">
+    <div className="w-full min-w-0 space-y-4">
       <Link href="/client/invoices" className="text-sm font-semibold text-violet print:hidden">Back to invoices</Link>
       <Card>
         <p className="font-display text-lg font-bold text-navy">LexScribe Solutions</p>
@@ -90,7 +90,7 @@ function Invoice({ id }: { id: string }) {
       </Card>
       <InlineError message={failure} />
       <div className="flex flex-wrap gap-3 print:hidden">
-        {quote.next_payment?.payable && <Button disabled={paying !== null} onClick={() => void pay(id)}>{paying ? "Opening payment…" : `Pay ${money(quote.next_payment.amount, quote.currency)}`}</Button>}
+        {quote.payment_status !== "paid" && quote.next_payment?.payable && <Button disabled={paying !== null} onClick={() => void pay(id)}>{paying ? "Opening payment…" : `Pay ${money(quote.next_payment.amount, quote.currency)}`}</Button>}
         <Button variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>
       </div>
     </div>

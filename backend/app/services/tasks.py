@@ -131,6 +131,7 @@ def create_task(
         due_at=due_at,
         estimated_pay=estimated_pay,
         pay_currency=pay_currency.upper(),
+        published=True,
     )
     if existing_task is not None:
         task.worker_id = worker_id
@@ -282,7 +283,11 @@ def _pending_claim(db: Session, task_id: uuid.UUID, worker_id: uuid.UUID) -> tup
 
 
 def approve_claim(db: Session, admin: User, task_id: uuid.UUID, worker_id: uuid.UUID) -> Assignment:
-    task, _ = _pending_claim(db, task_id, worker_id)
+    task, claim = _pending_claim(db, task_id, worker_id)
+    if not _receives_work(claim.worker):
+        raise Conflict("This worker's account is no longer active")
+    if reasons := _blockers(db, claim.worker, task):
+        raise EligibilityError(reasons)  # something changed since they asked
     return _give(db, admin, task, worker_id, "task.claim_approved")
 
 
@@ -298,34 +303,45 @@ def reject_claim(db: Session, admin: User, task_id: uuid.UUID, worker_id: uuid.U
     return assignments_repo.get_task(db, task.id) or task
 
 
-def people_for_task(db: Session, task_id: uuid.UUID) -> dict:
-    """Who claimed the task, and every worker with what still stops them from taking it."""
+def _person(db: Session, user: User) -> dict:
     from app.services import reviews
 
+    quality = reviews.quality_for(db, user)
+    active = assignments_repo.for_worker(db, user.id, (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED))
+    return {"id": str(user.id), "name": user.full_name, "email": user.email, "role": user.role.value, "quality": quality.index,
+            "scored_jobs": quality.scored_jobs, "active_tasks": len(active)}  # fmt: skip
+
+
+def _blockers(db: Session, worker: User, task: Assignment) -> list[str]:
+    """What stops this worker from taking the task. Written for the worker; reworded for the admin reading it."""
+    reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=task.order, role=task.role, readiness=False)
+    return [r.replace("Your profile", "Profile").replace("You transcribed", "Transcribed") for r in reasons]
+
+
+def claimants(db: Session, task: Assignment) -> list[dict]:
+    """Workers waiting for an answer on this task, first to ask first."""
+    return [
+        _person(db, c.worker)
+        | {
+            "claimed_at": c.claimed_at,
+            "blockers": _blockers(db, c.worker, task) if _receives_work(c.worker) else ["Account is not active"],
+        }
+        for c in assignments_repo.claims(db, task.id)
+    ]
+
+
+def people_for_task(db: Session, task_id: uuid.UUID) -> dict:
+    """Who claimed the task, and every worker with what still stops them from taking it."""
     task = assignments_repo.get_task(db, task_id)
     if task is None:
         raise NotFound("Task not found")
-
-    def person(user: User) -> dict:
-        quality = reviews.quality_for(db, user)
-        active = assignments_repo.for_worker(db, user.id, (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED))
-        return {"id": str(user.id), "name": user.full_name, "email": user.email, "role": user.role.value, "quality": quality.index,
-                "scored_jobs": quality.scored_jobs, "active_tasks": len(active)}  # fmt: skip
-
     workers = db.scalars(
         select(User).where(User.role.in_(WORKER_ROLES | ADMIN_ROLES), User.status == UserStatus.ACTIVE).order_by(User.full_name)
     )
     return {
-        "claims": [person(c.worker) | {"claimed_at": c.claimed_at} for c in assignments_repo.claims(db, task.id)],
+        "claims": claimants(db, task),
         "workers": [
-            person(w)
-            | {
-                # Written for the worker; reworded for the admin reading it.
-                "blockers": [
-                    r.replace("Your profile", "Profile").replace("You transcribed", "Transcribed")
-                    for r in eligibility.check(db, worker=w, profile=w.worker_profile, order=task.order, role=task.role, readiness=False)
-                ]
-            }
+            _person(db, w) | {"blockers": _blockers(db, w, task)}
             for w in workers if _receives_work(w)
         ],
     }

@@ -1,13 +1,20 @@
 """Settings, environment loading and feature flags (Core 1)."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_BACKEND_DIR = Path(__file__).resolve().parents[2]
+
 
 class Settings(BaseSettings):
-    # Big shared local file first, then small machine overlay (.env.local wins on clashes).
-    model_config = SettingsConfigDict(env_file=(".env", ".env.local"), extra="ignore")
+    # Resolve independently of the API/worker's working directory. Machine-specific
+    # backend settings take precedence over the shared project-root overlay.
+    model_config = SettingsConfigDict(
+        env_file=(_BACKEND_DIR / ".env", _BACKEND_DIR.parent / ".env.local", _BACKEND_DIR / ".env.local"),
+        extra="ignore",
+    )
 
     app_name: str = "LexScribe Central Platform Core"
     environment: str = "development"

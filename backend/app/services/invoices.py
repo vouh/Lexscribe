@@ -121,7 +121,7 @@ def email_payload(db, quote_id):
     quote = db.get(Quote, quote_id)
     order = db.get(Order, quote.order_id) if quote else None
     canonical = current(db, order) if order else None
-    if order is None or canonical is None or canonical.id != quote.id or quote.payment_status == "superseded":
+    if order is None or canonical is None or canonical.id != quote.id or not intake.reviewed_quote(quote) or quote.payment_status == "superseded":
         return None
     client = db.get(User, order.client_id)
     if client is None or client.status != UserStatus.ACTIVE:

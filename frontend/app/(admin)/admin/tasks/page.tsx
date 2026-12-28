@@ -8,9 +8,11 @@ import { adminApi, type AdminTask } from "@/lib/api/admin";
 import type { AssignmentRole, OrderSummary } from "@/lib/api/worker-types";
 import { caseTypeLabel, statusMeta, transcriptTypeLabel, taskType } from "@/lib/worker-labels";
 import { formatCurrency } from "@/lib/utils";
+import { useClaimCount } from "@/lib/api/use-claim-count";
 import { useResource } from "@/lib/api/use-resource";
 import { stageInfo } from "@/lib/order-labels";
 import { TaskActionsDialog, TaskDetailsDialog, TaskStatus } from "./_components/task-dialogs";
+import { TaskTabs } from "./_components/task-tabs";
 import { NewTaskForm } from "./new-task-form";
 
 function defaultDueAt() {
@@ -32,6 +34,7 @@ export default function AdminTasksPage() {
     return { orders, tasks, users };
   };
   const { data, error, loading, reload, setData } = useResource(load);
+  const claimCount = useClaimCount();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [openTask, setOpenTask] = useState<{ id: string; view: "details" | "actions" } | null>(null);
@@ -274,18 +277,6 @@ export default function AdminTasksPage() {
     }
   }
 
-  async function togglePublished(task: AdminTask) {
-    setBusy(true);
-    setMessage(null);
-    try {
-      const updated = await adminApi.setTaskPublished(task.id, !task.published);
-      setData((prev) => prev && { ...prev, tasks: prev.tasks.map((t) => (t.id === updated.id ? updated : t)) });
-    } catch (cause) {
-      setMessage(cause instanceof Error ? cause.message : "Could not change this task.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <div className="space-y-6">
@@ -296,7 +287,8 @@ export default function AdminTasksPage() {
         <ErrorCard error={error} onRetry={reload} />
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 xl:flex-nowrap">
+            <TaskTabs claims={claimCount} />
             <label className="relative min-w-48 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
               <input type="search" aria-label="Search tasks" placeholder="Search tasks or workers..."
@@ -320,7 +312,6 @@ export default function AdminTasksPage() {
           <Card>
             <TaskList tasks={filteredTasks}
               empty={tasks.length ? "No tasks match your filters." : "No tasks yet. Add a task to get started."}
-              busy={busy} onToggle={togglePublished}
               onView={(task) => setOpenTask({ id: task.id, view: "details" })} onActions={(task) => setOpenTask({ id: task.id, view: "actions" })} />
           </Card>
           {activeTask && openTask?.view === "details" && (
@@ -712,15 +703,11 @@ export default function AdminTasksPage() {
 function TaskList({
   tasks,
   empty,
-  busy,
-  onToggle,
   onView,
   onActions,
 }: {
   tasks: AdminTask[];
   empty: string;
-  busy: boolean;
-  onToggle: (task: AdminTask) => void;
   onView: (task: AdminTask) => void;
   onActions: (task: AdminTask) => void;
 }) {
@@ -744,17 +731,6 @@ function TaskList({
               {task.worker_name || task.worker_email ? `Assigned to ${task.worker_name || task.worker_email}` : "Open to eligible workers"}
             </p>
           </div>
-          {["offered", "waiting_approval", "in_progress", "returned"].includes(task.status) && (
-            <button type="button" role="switch" aria-checked={task.published} disabled={busy} onClick={() => onToggle(task)}
-              aria-label={`Published to workers: ${task.order.reference} ${taskType(task.role)}`}
-              title={task.published ? "Workers can see this task" : "Hidden from workers"}
-              className="flex items-center gap-2 text-xs font-semibold text-navy disabled:opacity-50">
-              <span aria-hidden className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${task.published ? "bg-success-ink" : "bg-muted"}`}>
-                <span className={`size-4 rounded-full bg-white transition-transform ${task.published ? "translate-x-4" : ""}`} />
-              </span>
-              <span className="w-20 text-left">{task.published ? "Published" : "Unpublished"}</span>
-            </button>
-          )}
           <TaskStatus task={task} />
           <div className="flex items-center gap-2">
             <button type="button" aria-label={`View details: ${task.order.reference} ${taskType(task.role)}`} title="View details" onClick={() => onView(task)}

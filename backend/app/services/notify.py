@@ -201,7 +201,7 @@ def _order_event(*steps):
     return handle
 
 
-def _task_event(audience, kind):
+def _task_event(audience, kind, href=None):
     def handle(db, entity_id, actor, meta):
         task = db.get(Assignment, entity_id)
         if task is None:
@@ -209,7 +209,7 @@ def _task_event(audience, kind):
         if audience is _worker:
             _worker(db, task, kind, actor)
         else:
-            _admins(db, task.order, kind, actor, detail=str(meta.get("reason") or ""))
+            _admins(db, task.order, kind, actor, detail=str(meta.get("reason") or ""), href=href)
 
     return handle
 
@@ -323,7 +323,7 @@ _HANDLERS = {
     "task.published": _task_event(_worker, "task_offered"),
     "task.unpublished": _task_event(_worker, "task_paused"),
     "task.republished": _task_event(_worker, "task_resumed"),
-    "task.claim_requested": _task_event(_admins, "claim_requested"),
+    "task.claim_requested": _task_event(_admins, "claim_requested", href="/admin/tasks/claims"),
     "task.claim_approved": _task_event(_worker, "claim_approved"),
     "task.claim_rejected": _on_worker_removed("claim_rejected"),
     "task.withdrawn": _on_worker_removed("task_withdrawn"),
@@ -369,11 +369,11 @@ def run_reminders(db: Session, now: datetime | None = None) -> dict[str, int]:
             Order.status.in_((OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW)),
         )
     ).all()
-    from app.services.intake import latest_quote
+    from app.services.intake import latest_quote, reviewed_quote
 
     sent = 0
     for quote, order in quotes:
-        if latest_quote(db, order.id).id != quote.id:
+        if not reviewed_quote(quote) or latest_quote(db, order.id).id != quote.id:
             continue
         sent += 1
         send(db, [db.get(User, order.client_id)], "quote_expiring", reference=order.reference,

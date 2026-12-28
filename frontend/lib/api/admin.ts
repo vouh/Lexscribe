@@ -109,7 +109,10 @@ export type AdminTask = {
 export type TaskPerson = {
   id: string; name: string; email: string; role?: string; quality: number | null; scored_jobs: number; active_tasks: number; claimed_at?: string;
 };
-export type TaskPeople = { claims: TaskPerson[]; workers: (TaskPerson & { blockers: string[] })[] };
+/** `blockers`: why this worker can't take the task any more. */
+export type TaskClaimant = TaskPerson & { claimed_at: string; blockers: string[] };
+export type ClaimedTask = AdminTask & { claims: TaskClaimant[] };
+export type TaskPeople = { claims: TaskClaimant[]; workers: (TaskPerson & { blockers: string[] })[] };
 
 export type AssignableRole = "super_admin" | "admin" | "transcriber" | "proofreader" | "certifier" | "client";
 
@@ -191,6 +194,8 @@ export const adminApi = {
   taskPeople: (id: string) => api<TaskPeople>(`/admin/tasks/${id}/people`),
   assignTask: (id: string, workerId: string) => api<AdminTask>(`/admin/tasks/${id}/assign`, { method: "POST", ...json({ worker_id: workerId }) }),
   openTask: (id: string) => api<AdminTask>(`/admin/tasks/${id}/open`, { method: "POST" }),
+  taskClaims: () => api<ClaimedTask[]>("/admin/tasks/claims"),
+  claimCount: () => api<{ count: number }>("/admin/tasks/claims/count"),
   approveTaskClaim: (id: string, workerId: string) => api<AdminTask>(`/admin/tasks/${id}/claims/${workerId}/approve`, { method: "POST" }),
   rejectTaskClaim: (id: string, workerId: string) => api<AdminTask>(`/admin/tasks/${id}/claims/${workerId}/reject`, { method: "POST" }),
 

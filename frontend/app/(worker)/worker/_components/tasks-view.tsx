@@ -13,7 +13,7 @@ import type { Assignment } from "@/lib/api/worker-types";
 import { useResource } from "@/lib/api/use-resource";
 
 export function TasksView() {
-  const { data, error, loading, reload, setData } = useResource(() => workerApi.tasks());
+  const { data, error, loading, reload, setData } = useResource(() => workerApi.tasks(), [], 10_000);
   const [actionError, setActionError] = useState<string | null>(null);
 
   async function run(action: () => Promise<Assignment>) {
@@ -40,7 +40,7 @@ export function TasksView() {
           <EmptyState
             icon={Inbox}
             title="No tasks available yet"
-            description="New transcription and review tasks will appear here when an administrator publishes them."
+            description="Assigned tasks appear here automatically."
           />
         </Card>
       ) : (

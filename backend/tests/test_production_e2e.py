@@ -9,9 +9,9 @@ import pytest
 from sqlalchemy import select
 
 from app.models import MediaFile, OperationalSetting, Order, PayrollRecord, TranscriptSegment
-from app.models.enums import MediaKind, OrderStatus, PayrollStatus, ScanStatus, UserRole
 from app.models.assignments import QaReview
-from app.models.production import FormatReport, DeliveryVersion, PaymentEvent, Quote, RevisionRequest
+from app.models.enums import MediaKind, OrderStatus, PayrollStatus, ScanStatus, UserRole
+from app.models.production import DeliveryVersion, FormatReport, PaymentEvent, Quote, RevisionRequest
 from app.payments.checkout import apply_paid_session
 from tests.conftest import make_worker, token_for
 
@@ -297,6 +297,9 @@ def setup_order(client, db, **changes):
     db.commit()
     r = client.post("/api/v1/client/orders", json=body(**changes), headers=token_for(customer))
     assert r.status_code == 201, r.text
+    # Payment tests start from an administrator-reviewed quote, never an estimate.
+    quoted = client.post(f"/api/v1/admin/orders/{r.json()['id']}/quote", json={"amount": "15.00", "reason": "Reviewed test order"}, headers=token_for(admin))
+    assert quoted.status_code == 200, quoted.text
     return customer, admin, uuid.UUID(r.json()["id"])
 
 

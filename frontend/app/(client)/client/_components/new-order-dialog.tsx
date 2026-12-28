@@ -6,11 +6,11 @@ import { Check as CheckIcon, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { InlineError } from "@/components/ui/states";
 import { inputClass } from "@/components/ui/data-table";
-import { acceptedFiles, productionApi, putUpload, uploadMime, type Estimate, type Intake, type Order, type SignedOrderUpload, type UploadKind } from "@/lib/api/production";
+import { acceptedFiles, productionApi, putUpload, uploadMime, type Intake, type Order, type SignedOrderUpload, type UploadKind } from "@/lib/api/production";
 import { publicApi } from "@/lib/api/public";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
-import { money, words } from "@/lib/order-labels";
+import { words } from "@/lib/order-labels";
 import { lengthLabel, recordingLength } from "@/lib/recording-length";
 import { cn } from "@/lib/utils";
 import { LocalPreview, PreviewButton } from "@/components/production/file-preview";
@@ -88,7 +88,6 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const [estimate, setEstimate] = useState<Estimate | null>(null);
 
   useEffect(() => {
     const modal = dialog.current;
@@ -179,12 +178,9 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
     for (const field of form.current!.querySelectorAll<HTMLInputElement>("input, select, textarea")) if (!field.reportValidity()) return;
     const stop = problem();
     if (stop) return setFailure(stop);
-    setEstimate(null);
     setStep(1);
     dialog.current?.scrollTo(0, 0);
-    // A price check stores nothing; the terms are accepted by the checkbox on this step.
-    try { setEstimate(await productionApi.estimate(intake(true))); }
-    catch (cause) { setFailure(errorMessage(cause)); }
+
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -333,11 +329,8 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
               <div><dt className="text-xs text-muted">Date needed</dt><dd>{new Date(`${needed}T00:00`).toLocaleDateString("en-US", { dateStyle: "medium" })}<span className="block text-muted">{TURNAROUND[turnaround]}</span></dd></div>
             </dl>
             <div className="rounded-btn bg-cream p-4 text-sm" role="status">
-              {estimate?.amount && !estimate.bespoke ? <>
-                <p>Price for this order</p><p className="font-display text-3xl font-bold">{money(estimate.amount, estimate.currency)}</p>
-              </> : estimate ? <p className="font-semibold">We&apos;ll review your order and send you a quote.</p>
-                : <p>{failure ? "The price isn't available right now. You can still place the order." : "Calculating your price…"}</p>}
-              <p className="mt-1 text-muted">You pay 50% before we start and 50% when your work is ready.</p>
+              <p className="font-semibold">We&apos;ll review your files and send an invoice with your confirmed quote.</p>
+              <p className="mt-1 text-muted">Pay 50% of the quoted amount before we start and the remaining 50% when your work is ready.</p>
             </div>
             <label className="flex items-start gap-2 text-sm text-navy"><input type="checkbox" required checked={accepted} disabled={busy || !!created} onChange={(event) => setAccepted(event.target.checked)} className="mt-1" />I accept the confidentiality and data-handling terms</label>
           </>}

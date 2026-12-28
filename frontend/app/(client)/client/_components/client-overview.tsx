@@ -34,7 +34,7 @@ export function nextAction(order: Order): string | null {
 
 export const primaryButton = "inline-flex items-center justify-center rounded-btn bg-amber px-5 py-3 text-sm font-semibold text-on-accent shadow-sm hover:bg-amber-hover";
 
-const estimatorLink = <Link href="/client/estimator" className="inline-flex items-center justify-center rounded-btn border border-line px-5 py-3 text-sm font-semibold text-navy hover:bg-cream">Estimate cost</Link>;
+
 
 export function ClientOverview() {
   const { data, error, loading, reload } = useResource(productionApi.orders);
@@ -47,7 +47,7 @@ export function ClientOverview() {
     return (
       <Card>
         <EmptyState icon={FileText} title="Place your first order" description=""
-          action={<div className="flex flex-wrap justify-center gap-3"><Link href="/client/orders?new=1" className={primaryButton}>New order</Link>{estimatorLink}</div>} />
+          action={<div className="flex flex-wrap justify-center gap-3"><Link href="/client/orders?new=1" className={primaryButton}>New order</Link></div>} />
       </Card>
     );
   const cards = [
@@ -68,14 +68,6 @@ export function ClientOverview() {
           </Card>
         ))}
       </div>
-
-      <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-semibold text-navy">Cost estimator</h2>
-          <p className="text-sm text-muted">See the price and delivery time before you order.</p>
-        </div>
-        {estimatorLink}
-      </Card>
 
       {actions.length > 0 && (
         <Card id="waiting" className="scroll-mt-24">

@@ -48,6 +48,7 @@ export function DashboardShell({
       )}
       <Sidebar
         role={role}
+        signedIn={userName.trim() !== ""}
         collapsed={collapsed}
         mobileOpen={mobileOpen}
         onNavigate={() => setMobileOpen(false)}

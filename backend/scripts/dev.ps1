@@ -37,5 +37,7 @@ if ($Migrate) {
   & $VenvPython -m alembic upgrade head
 }
 
+& (Join-Path $PSScriptRoot 'start-local-email.ps1')
+
 Write-Host "Starting uvicorn on http://127.0.0.1:$Port (docs: /docs)"
 & $VenvPython -m uvicorn app.main:app --reload --host 127.0.0.1 --port $Port

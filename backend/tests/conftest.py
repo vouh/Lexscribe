@@ -5,8 +5,10 @@ from datetime import UTC, datetime, timedelta
 
 os.environ.setdefault("JWT_SECRET", "test-secret-at-least-32-bytes-long!!")
 os.environ.setdefault("ENVIRONMENT", "development")
-# Tests must never reach a real Stripe account, whatever keys this machine has.
-os.environ["STRIPE_SECRET_KEY"] = os.environ["STRIPE_WEBHOOK_SECRET"] = ""
+# Tests must never reach a real Stripe or email account, whatever keys this machine has.
+os.environ["STRIPE_SECRET_KEY"] = os.environ["STRIPE_WEBHOOK_SECRET"] = os.environ["RESEND_API_KEY"] = ""
+# Nor depend on how sign-in and payments are set up for local use.
+os.environ["LOGIN_MFA_REQUIRED"], os.environ["PAYMENTS_SIMULATED"] = "true", "false"
 
 import jwt  # noqa: E402
 import pytest  # noqa: E402

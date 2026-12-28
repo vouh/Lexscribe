@@ -424,7 +424,7 @@ def invoice(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
         if order.accepted_quote_id
         else intake.latest_quote(db, order.id)
     )
-    if q is None:
+    if not intake.reviewed_quote(q):
         raise NotFound("No quote has been issued")
     return {
         "reference": order.reference,

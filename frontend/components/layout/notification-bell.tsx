@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Bell } from "lucide-react";
 import { NotificationDialog, type NotificationItem } from "@/components/support/notification-dialog";
+import { CountBadge } from "@/components/ui/count-badge";
 import { accountApi, type NotificationFeed } from "@/lib/api/operations";
 import { dateTime } from "@/lib/order-labels";
 import { cn } from "@/lib/utils";
 
-const POLL_MS = 60_000;
+const POLL_MS = 15_000;
 
 export function NotificationBell() {
   const [selected, setSelected] = useState<NotificationItem | null>(null);
@@ -52,11 +53,7 @@ export function NotificationBell() {
         className="relative grid size-10 shrink-0 place-items-center rounded-pill border border-line/60 bg-surface text-navy shadow-sm transition-colors hover:bg-cream"
       >
         <Bell className="size-4" />
-        {unread > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 grid min-w-4 place-items-center rounded-pill bg-terracotta px-1 text-[10px] font-bold text-white">
-            {unread > 9 ? "9+" : unread}
-          </span>
-        )}
+        <CountBadge count={unread} className="absolute -top-1 -right-1" />
       </button>
       {open && (
         <div className="fixed inset-x-4 top-20 z-30 rounded-card border border-line bg-surface shadow-pop sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-96">

@@ -188,7 +188,15 @@ def admin_tasks(_: CurrentAdmin, db: DbSession) -> list[dict]:
 
 @router.get("/tasks/claims")
 def task_claims(_: CurrentAdmin, db: DbSession) -> list[dict]:
-    return [_task_out(task, db) for task in tasks.list_tasks(db, claims_only=True)]
+    """Open tasks workers have asked for, with who asked."""
+    rows = [_task_out(task, db) | {"claims": tasks.claimants(db, task)} for task in tasks.list_tasks(db, claims_only=True)]
+    # Whoever has waited longest comes first.
+    return sorted((row for row in rows if row["claims"]), key=lambda row: row["claims"][0]["claimed_at"])
+
+
+@router.get("/tasks/claims/count")
+def task_claim_count(_: CurrentAdmin, db: DbSession) -> dict:
+    return {"count": assignments_repo.waiting_claims(db)}
 
 
 @router.post("/tasks", status_code=201)
