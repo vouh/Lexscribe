@@ -8,11 +8,14 @@ import { Badge, Button, Card, CardTitle, EmptyState } from "@/components/ui/prim
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { resourcesApi, validateResourceFile, type ResourceNote } from "@/lib/api/resources";
 import { useResource } from "@/lib/api/use-resource";
+import { useCan } from "@/lib/auth/access";
 import { errorMessage } from "@/lib/api/worker";
 
 const field = "w-full rounded-btn border border-line bg-surface px-3 py-2 text-sm text-navy";
 export default function AdminResourcesPage() {
   const confirm = useConfirm();
+  const can = useCan();
+  const [canEdit, canDelete] = [can("resources.edit"), can("resources.delete")];
   const [checked, setChecked] = useState<string[]>([]);
   const { data, error, loading, reload } = useResource(() => resourcesApi.list("admin"));
   const [audience, setAudience] = useState<"client" | "worker">("client");
@@ -76,11 +79,11 @@ export default function AdminResourcesPage() {
     <InlineError message={failure} />
     <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
       <Card><CardTitle>{audience === "client" ? "Client library" : "Worker library"}</CardTitle>
-        <div className="mb-3"><DeleteSelection ids={notes.map(note => note.id)} selected={checked} onChange={setChecked} onDelete={ids => void removeMany(ids)} busy={busy} /></div>
+        {canDelete && <div className="mb-3"><DeleteSelection ids={notes.map(note => note.id)} selected={checked} onChange={setChecked} onDelete={ids => void removeMany(ids)} busy={busy} /></div>}
         {loading && !data ? <LoadingCard rows={3} /> : error || !data ? <ErrorCard error={error} onRetry={reload} /> : !notes.length
           ? <EmptyState icon={BookOpen} title="No resources yet" description="Add a guide, document or useful link." />
           : <ul className="divide-y divide-line-neutral">{notes.map(note => <li key={note.id} className="space-y-3 py-4">
-            <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" aria-label={`Select ${note.title}`} checked={checked.includes(note.id)} disabled={busy} onChange={() => setChecked(value => toggleSelected(value, note.id))} />Select</label>
+            {canDelete && <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" aria-label={`Select ${note.title}`} checked={checked.includes(note.id)} disabled={busy} onChange={() => setChecked(value => toggleSelected(value, note.id))} />Select</label>}
             <div className="flex items-start justify-between gap-3"><div><h2 className="font-semibold text-navy">{note.title}</h2>
               <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-sm text-muted">{note.body}</p>
               <p className="mt-2 text-xs text-muted">{note.category}{note.attachment_name ? ` · ${note.attachment_name} · ${note.attachment_status}` : ""}</p></div>
@@ -89,16 +92,16 @@ export default function AdminResourcesPage() {
               </Badge>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button variant="ghost" disabled={busy} onClick={() => edit(note)}><Pencil className="size-3.5" />Edit</Button>
+              {canEdit && <><Button variant="ghost" disabled={busy} onClick={() => edit(note)}><Pencil className="size-3.5" />Edit</Button>
               <Button variant="ghost" disabled={busy || (!!note.attachment_name && note.attachment_status !== "clean")}
-                onClick={() => void act(() => resourcesApi.update(note.id, { is_published: !note.is_published }))}>{note.is_published ? "Hide" : "Publish"}</Button>
-              {note.attachment_status === "pending" && <Button variant="ghost" disabled={busy} onClick={() => void act(() => resourcesApi.verify(note.id))}>Retry verification</Button>}
+                onClick={() => void act(() => resourcesApi.update(note.id, { is_published: !note.is_published }))}>{note.is_published ? "Hide" : "Publish"}</Button></>}
+              {canEdit && note.attachment_status === "pending" && <Button variant="ghost" disabled={busy} onClick={() => void act(() => resourcesApi.verify(note.id))}>Retry verification</Button>}
               {note.attachment_status === "clean" && <Button variant="ghost" disabled={busy} onClick={() => void act(() => resourcesApi.download("admin", note.id))}><Download className="size-3.5" />File</Button>}
-              <Button variant="ghost" disabled={busy} onClick={() => void remove(note)}>Delete</Button>
+              {canDelete && <Button variant="ghost" disabled={busy} onClick={() => void remove(note)}>Delete</Button>}
             </div>
           </li>)}</ul>}
       </Card>
-      <Card><CardTitle>{editing ? "Edit resource" : "Add resource"}</CardTitle>
+      {canEdit && <Card><CardTitle>{editing ? "Edit resource" : "Add resource"}</CardTitle>
         <form onSubmit={save} className="space-y-3 text-sm text-navy">
           <label className="block">Title<input value={title} onChange={e => setTitle(e.target.value)} required minLength={2} maxLength={200} className={field} /></label>
           <label className="block">Description<textarea value={body} onChange={e => setBody(e.target.value)} required={!file} rows={4} className={field} /></label>
@@ -114,7 +117,7 @@ export default function AdminResourcesPage() {
           <div className="flex flex-wrap gap-2"><Button disabled={busy || title.trim().length < 2 || (!body.trim() && !file)}>{busy ? "Saving…" : "Save resource"}</Button>
             {editing && <Button variant="secondary" type="button" disabled={busy} onClick={reset}>Cancel edit</Button>}</div>
         </form>
-      </Card>
+      </Card>}
     </div>
   </div>;
 }

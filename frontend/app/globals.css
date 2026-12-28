@@ -78,6 +78,61 @@
   color-scheme: light;
 }
 
+/* Brand scrollbars for pages, dialogs, sidebars and nested scroll areas. */
+*:not(.sidebar-scroll) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-amber) transparent;
+}
+
+@supports selector(::-webkit-scrollbar) {
+  *:not(.sidebar-scroll) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+
+  *:not(.sidebar-scroll)::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+
+  *:not(.sidebar-scroll)::-webkit-scrollbar-track,
+  *:not(.sidebar-scroll)::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  *:not(.sidebar-scroll)::-webkit-scrollbar-thumb {
+    background: var(--color-amber);
+    border-radius: 999px;
+  }
+
+  *:not(.sidebar-scroll)::-webkit-scrollbar-thumb:hover {
+    background: var(--color-amber-hover);
+  }
+
+  *:not(.sidebar-scroll)::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+/* Keep the curved sidebar uninterrupted while preserving menu scrolling. */
+.sidebar-scroll {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none;
+}
+
+.sidebar-scroll::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.sidebar-scroll::-webkit-scrollbar-thumb,
+.sidebar-scroll::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
 /* Overview KPIs share a warm gold surface and dark ink in both themes. */
 .dashboard-stat-card {
   --color-navy: #1d224c;

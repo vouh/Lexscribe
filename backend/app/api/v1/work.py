@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 from app.core.errors import DomainError
 from app.models import User
 from app.models.enums import ADMIN_ROLES
-from app.security.rbac import CurrentAdmin, CurrentUser, DbSession, current_admin, current_worker
+from app.security.rbac import CurrentAdmin, CurrentUser, DbSession, current_admin, current_worker, require_permission
 from app.services import document_work, intake, start_work
 
 router = APIRouter(tags=["work"])
@@ -99,12 +99,12 @@ class StartIn(BaseModel):
     pay_currency: str = Field(default="USD", pattern=r"^[A-Za-z]{3}$")
 
 
-@router.get("/admin/orders/{order_id}/start")
+@router.get("/admin/orders/{order_id}/start", dependencies=[require_permission("orders.edit", "tasks.edit")])
 def start_options(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
     return start_work.options(db, intake.owned_order(db, admin, order_id))
 
 
-@router.post("/admin/orders/{order_id}/start", status_code=201)
+@router.post("/admin/orders/{order_id}/start", status_code=201, dependencies=[require_permission("orders.edit", "tasks.edit")])
 def start(order_id: uuid.UUID, body: StartIn, admin: CurrentAdmin, db: DbSession):
     order = intake.owned_order(db, admin, order_id, lock=True)
     task = start_work.start(db, admin, order, **body.model_dump())

@@ -30,8 +30,8 @@ from app.schemas.production import (
     RevisionIn,
     UploadIn,
 )
-from app.security.rbac import CurrentAdmin, CurrentUser, CurrentWorker, DbSession
-from app.services import delivery, final_copy, intake, stages, uploads, worker_ratings
+from app.security.rbac import CurrentAdmin, CurrentUser, CurrentWorker, DbSession, require_permission
+from app.services import access, delivery, final_copy, intake, stages, uploads, worker_ratings
 
 router = APIRouter(tags=["production"])
 
@@ -45,14 +45,14 @@ async def _small_body(request: Request) -> bytes:
     return bytes(data)
 
 
-@router.post("/admin/assessments/from-rules", status_code=201)
+@router.post("/admin/assessments/from-rules", status_code=201, dependencies=[require_permission("assessments.edit")])
 def generate_rule_training(admin: CurrentAdmin, db: DbSession):
     from app.services.rule_training import create_bank
 
     return create_bank(db, admin)
 
 
-@router.get("/admin/production-readiness")
+@router.get("/admin/production-readiness", dependencies=[require_permission("dashboard.view")])
 def production_readiness(admin: CurrentAdmin, db: DbSession):
     import shutil
 
@@ -80,7 +80,7 @@ def production_readiness(admin: CurrentAdmin, db: DbSession):
     }
 
 
-@router.get("/admin/redactions")
+@router.get("/admin/redactions", dependencies=[require_permission("qa.view")])
 def redaction_queue(admin: CurrentAdmin, db: DbSession):
     from app.models import Assignment, RedactionRequest
     from app.models.enums import AssignmentStatus
@@ -126,7 +126,7 @@ def redaction_queue(admin: CurrentAdmin, db: DbSession):
     return result
 
 
-@router.post("/admin/redactions/{assignment_id}/decide")
+@router.post("/admin/redactions/{assignment_id}/decide", dependencies=[require_permission("qa.approve")])
 def admin_redaction_decide(
     assignment_id: uuid.UUID, body: RedactionDecision, admin: CurrentAdmin, db: DbSession
 ):
@@ -162,7 +162,7 @@ class WorkerQualification(BaseModel):
     csr_eligible: bool | None = None
 
 
-@router.get("/admin/workers")
+@router.get("/admin/workers", dependencies=[require_permission("workers.view")])
 def worker_qualifications(admin: CurrentAdmin, db: DbSession):
     from app.models import User, WorkerProfile
 
@@ -190,24 +190,24 @@ def worker_qualifications(admin: CurrentAdmin, db: DbSession):
     ]
 
 
-@router.get("/admin/worker-reviews")
+@router.get("/admin/worker-reviews", dependencies=[require_permission("workers.view")])
 def worker_reviews(admin: CurrentAdmin, db: DbSession):
     return worker_ratings.overview(db)
 
 
-@router.post("/admin/workers/{worker_id}/reviews", status_code=201)
+@router.post("/admin/workers/{worker_id}/reviews", status_code=201, dependencies=[require_permission("workers.edit")])
 def review_worker(worker_id: uuid.UUID, body: WorkerRatingIn, admin: CurrentAdmin, db: DbSession):
     worker_ratings.rate(db, admin, worker_id, body.stars, body.comment)
     return {"saved": True}
 
 
-@router.delete("/admin/worker-reviews/{rating_id}")
+@router.delete("/admin/worker-reviews/{rating_id}", dependencies=[require_permission("workers.edit")])
 def remove_worker_review(rating_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
     worker_ratings.remove(db, admin, rating_id)
     return {"removed": True}
 
 
-@router.put("/admin/workers/{worker_id}/qualification")
+@router.put("/admin/workers/{worker_id}/qualification", dependencies=[require_permission("workers.edit")])
 def qualify_worker(worker_id: uuid.UUID, body: WorkerQualification, admin: CurrentAdmin, db: DbSession):
     from app.models import WorkerProfile
 
@@ -286,6 +286,10 @@ def accept_agreement(body: AgreementAcceptance, worker: CurrentWorker, db: DbSes
     return {"accepted": True}
 
 
+def _for_staff(db, user, order: dict) -> dict:
+    return order if access.can(db, user, *access.PRICES) else access.hide_order_prices(order)
+
+
 def require_client(user):
     if user.role != UserRole.CLIENT:
         raise Forbidden("Client access only")
@@ -347,7 +351,7 @@ def order_detail(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
         {"id": str(r.id), "reason": r.reason, "status": r.status, "decision_notes": r.decision_notes}
         for r in db.scalars(select(RevisionRequest).where(RevisionRequest.order_id == order.id))
     ]
-    return result
+    return result if user.role == UserRole.CLIENT else _for_staff(db, user, result)
 
 
 @router.post("/client/orders/{order_id}/uploads", status_code=201)
@@ -419,7 +423,7 @@ def invoice(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
     from app.models import User
     from app.services.invoices import number
 
-    order = intake.owned_order(db, user, order_id)
+    order = intake.owned_order(db, user, order_id, needs=("finance.view", "orders.quote"))
     q = (
         db.get(Quote, order.accepted_quote_id)
         if order.accepted_quote_id
@@ -474,7 +478,7 @@ def download_attachment(
     )
 
 
-@router.post("/admin/orders/{order_id}/deliveries/{version_id}/attachments", status_code=201)
+@router.post("/admin/orders/{order_id}/deliveries/{version_id}/attachments", status_code=201, dependencies=[require_permission("orders.send")])
 def attach_file(
     order_id: uuid.UUID,
     version_id: uuid.UUID,
@@ -489,7 +493,7 @@ def attach_file(
     return intake.deliveries_out(db, order)[0]
 
 
-@router.delete("/admin/orders/{order_id}/deliveries/{version_id}/attachments/{attachment_id}")
+@router.delete("/admin/orders/{order_id}/deliveries/{version_id}/attachments/{attachment_id}", dependencies=[require_permission("orders.send")])
 def detach_file(
     order_id: uuid.UUID, version_id: uuid.UUID, attachment_id: uuid.UUID, admin: CurrentAdmin, db: DbSession
 ):
@@ -498,7 +502,7 @@ def detach_file(
     return intake.deliveries_out(db, order)[0]
 
 
-@router.post("/admin/orders/{order_id}/email-final")
+@router.post("/admin/orders/{order_id}/email-final", dependencies=[require_permission("orders.send")])
 def email_final_copy(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
     final_copy.email_again(db, admin, intake.owned_order(db, admin, order_id, lock=True))
     return {"queued": True}
@@ -560,15 +564,16 @@ def request_revision(order_id: uuid.UUID, body: RevisionIn, user: CurrentUser, d
     return {"id": str(revision.id), "status": revision.status}
 
 
-@router.get("/admin/orders")
+@router.get("/admin/orders", dependencies=[require_permission("orders.view")])
 def admin_orders(admin: CurrentAdmin, db: DbSession):
+    prices = access.can(db, admin, *access.PRICES)
     return [
-        intake.order_out(db, o, include_intake=True)
+        intake.order_out(db, o, include_intake=True) if prices else access.hide_order_prices(intake.order_out(db, o, include_intake=True))
         for o in db.scalars(select(Order).order_by(Order.created_at.desc()))
     ]
 
 
-@router.post("/admin/orders/{order_id}/quote")
+@router.post("/admin/orders/{order_id}/quote", dependencies=[require_permission("orders.quote")])
 def issue_quote(order_id: uuid.UUID, body: QuoteDecision, admin: CurrentAdmin, db: DbSession):
     return intake.quote_out(
         intake.issue_quote(db, admin, intake.owned_order(db, admin, order_id, lock=True), body)
@@ -579,28 +584,28 @@ class StageIn(BaseModel):
     stage: Literal["pending", "review", "accepted", "in_progress", "qa", "completed", "awaiting_payment", "finalised"]
 
 
-@router.put("/admin/orders/{order_id}/stage")
+@router.put("/admin/orders/{order_id}/stage", dependencies=[require_permission("orders.edit")])
 def set_order_stage(order_id: uuid.UUID, body: StageIn, admin: CurrentAdmin, db: DbSession):
     order = intake.owned_order(db, admin, order_id, lock=True)
     stages.set_stage(db, admin, order, body.stage)
-    return intake.order_out(db, order)
+    return _for_staff(db, admin, intake.order_out(db, order))
 
 
-@router.post("/admin/orders/{order_id}/push")
+@router.post("/admin/orders/{order_id}/push", dependencies=[require_permission("orders.send")])
 def push_to_client(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
     order = intake.owned_order(db, admin, order_id, lock=True)
     stages.push(db, admin, order)
-    return intake.order_out(db, order)
+    return _for_staff(db, admin, intake.order_out(db, order))
 
 
-@router.post("/admin/orders/{order_id}/approve-intake")
+@router.post("/admin/orders/{order_id}/approve-intake", dependencies=[require_permission("orders.edit")])
 def approve_intake(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
     order = intake.owned_order(db, admin, order_id, lock=True)
     intake.review_intake(db, admin, order)
-    return intake.order_out(db, order)
+    return _for_staff(db, admin, intake.order_out(db, order))
 
 
-@router.get("/admin/revisions")
+@router.get("/admin/revisions", dependencies=[require_permission("orders.view", "qa.view")])
 def revision_queue(admin: CurrentAdmin, db: DbSession):
     return [
         {"id": str(r.id), "order_id": str(r.order_id), "reason": r.reason, "status": r.status}
@@ -608,13 +613,13 @@ def revision_queue(admin: CurrentAdmin, db: DbSession):
     ]
 
 
-@router.post("/admin/revisions/{revision_id}/decide")
+@router.post("/admin/revisions/{revision_id}/decide", dependencies=[require_permission("orders.edit", "qa.approve")])
 def revision_decide(revision_id: uuid.UUID, body: RevisionDecision, admin: CurrentAdmin, db: DbSession):
     r = delivery.decide_revision(db, admin, revision_id, body)
     return {"id": str(r.id), "status": r.status}
 
 
-@router.post("/admin/payroll/release-retention")
+@router.post("/admin/payroll/release-retention", dependencies=[require_permission("finance.pay")])
 def release_retention(admin: CurrentAdmin, db: DbSession):
     from app.services.wallets import release_retention
 

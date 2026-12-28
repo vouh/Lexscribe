@@ -15,8 +15,8 @@ from app.core.errors import DomainError
 from app.models.enums import DeliveryTier, TranscriptType
 from app.payments.events import stripe_log
 from app.rules.loader import load_spec
-from app.security.rbac import CurrentAdmin, DbSession
-from app.services import commercial_settings, finance, intake, notify, operations
+from app.security.rbac import CurrentAdmin, DbSession, require_permission
+from app.services import access, commercial_settings, finance, intake, notify, operations
 
 router = APIRouter(prefix="/admin", tags=["operations"])
 _FIRST_DAY = date(2020, 1, 1)
@@ -56,17 +56,17 @@ def _period(
 Period = Annotated[dict, Depends(_period)]
 
 
-@router.get("/overview")
-def overview(_: CurrentAdmin, db: DbSession, period: Period) -> dict:
-    return operations.overview(db, **period)
+@router.get("/overview", dependencies=[require_permission("dashboard.view")])
+def overview(admin: CurrentAdmin, db: DbSession, period: Period) -> dict:
+    return operations.for_staff(operations.overview(db, **period), access.permissions_for(db, admin))
 
 
-@router.get("/finance")
+@router.get("/finance", dependencies=[require_permission("finance.view")])
 def finance_summary(_: CurrentAdmin, db: DbSession, period: Period) -> dict:
     return finance.summary(db, **period)
 
 
-@router.get("/stripe-events")
+@router.get("/stripe-events", dependencies=[require_permission("finance.view")])
 def stripe_events(
     _: CurrentAdmin,
     db: DbSession,
@@ -77,17 +77,18 @@ def stripe_events(
     return stripe_log(db, outcome=outcome, offset=offset, limit=limit)
 
 
-@router.get("/orders/{order_id}")
+@router.get("/orders/{order_id}", dependencies=[require_permission("orders.view")])
 def order_detail(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
-    return operations.order_detail(db, intake.owned_order(db, admin, order_id))
+    order = operations.order_detail(db, intake.owned_order(db, admin, order_id))
+    return order if access.can(db, admin, *access.PRICES) else access.hide_order_prices(order)
 
 
-@router.get("/margins")
+@router.get("/margins", dependencies=[require_permission("finance.view")])
 def margins(_: CurrentAdmin, db: DbSession) -> list[dict]:
     return operations.margins(db)
 
 
-@router.get("/audit")
+@router.get("/audit", dependencies=[require_permission("audit.view")])
 def audit_log(
     _: CurrentAdmin,
     db: DbSession,
@@ -100,7 +101,7 @@ def audit_log(
     return operations.audit_search(db, q=q, since=since, until=until, offset=offset, limit=limit)
 
 
-@router.get("/audit.csv")
+@router.get("/audit.csv", dependencies=[require_permission("audit.view")])
 def audit_csv(
     admin: CurrentAdmin,
     db: DbSession,
@@ -118,12 +119,12 @@ def audit_csv(
     )
 
 
-@router.get("/payroll")
+@router.get("/payroll", dependencies=[require_permission("finance.view")])
 def payroll(_: CurrentAdmin, db: DbSession) -> list[dict]:
     return operations.payroll(db)
 
 
-@router.get("/payroll.csv")
+@router.get("/payroll.csv", dependencies=[require_permission("finance.view")])
 def payroll_csv(admin: CurrentAdmin, db: DbSession) -> Response:
     rows = operations.payroll(db)
     audit.record(db, actor_id=admin.id, action="payroll.exported", entity_type="payroll_record", entity_id="export",
@@ -133,7 +134,7 @@ def payroll_csv(admin: CurrentAdmin, db: DbSession) -> Response:
     return _csv(operations.to_csv(rows, columns), "lexscribe-payroll.csv")
 
 
-@router.get("/rules")
+@router.get("/rules", dependencies=[require_permission("finance.view")])
 def rules(_: CurrentAdmin) -> list[dict]:
     """The format rule specs that drive the editor, validator, exports and onboarding test."""
     return [load_spec(kind) for kind in TranscriptType]
@@ -162,7 +163,7 @@ class QuoteRulesIn(BaseModel):
     surcharges: SurchargesIn
 
 
-@router.put("/commercial-settings/quote-rules")
+@router.put("/commercial-settings/quote-rules", dependencies=[require_permission("finance.edit")])
 def set_quote_rules(body: QuoteRulesIn, admin: CurrentAdmin, db: DbSession) -> dict:
     return commercial_settings.set_quote_rules(db, admin=admin, rules=body.model_dump(mode="json"))
 
@@ -173,16 +174,16 @@ class NotificationTemplateIn(BaseModel):
     email: bool
 
 
-@router.get("/notification-templates")
+@router.get("/notification-templates", dependencies=[require_permission("settings.view")])
 def notification_templates(_: CurrentAdmin, db: DbSession) -> list[dict]:
     return notify.templates(db)
 
 
-@router.put("/notification-templates/{kind}")
+@router.put("/notification-templates/{kind}", dependencies=[require_permission("settings.edit")])
 def save_notification_template(kind: str, body: NotificationTemplateIn, admin: CurrentAdmin, db: DbSession):
     return notify.save_template(db, admin, kind, body.model_dump())
 
 
-@router.delete("/notification-templates/{kind}")
+@router.delete("/notification-templates/{kind}", dependencies=[require_permission("settings.edit")])
 def restore_notification_template(kind: str, admin: CurrentAdmin, db: DbSession):
     return notify.save_template(db, admin, kind, None)

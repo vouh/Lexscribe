@@ -9,25 +9,15 @@ from app.models.enums import ADMIN_ROLES, WORKER_ROLES, UserRole
 CLAIMS_NAMESPACE = "https://lexscribe.solutions/claims"
 
 _WORKER_PERMISSIONS = ["worker:queue", "worker:editor", "worker:qa", "worker:earnings", "worker:profile"]
-_ADMIN_PERMISSIONS = [
-    "admin:orders",
-    "admin:workers",
-    "admin:assignments",
-    "admin:redaction",
-    "admin:qa",
-    "admin:assessments",
-    "admin:payroll",
-    "admin:audit",
-]
 
 PERMISSIONS: dict[UserRole, list[str]] = {
     UserRole.CLIENT: ["client:orders", "client:uploads", "client:payments", "client:downloads"],
     UserRole.TRANSCRIBER: _WORKER_PERMISSIONS,
     UserRole.PROOFREADER: [*_WORKER_PERMISSIONS, "worker:review"],
     UserRole.CERTIFIER: [*_WORKER_PERMISSIONS, "worker:certify"],
-    UserRole.ADMIN: _ADMIN_PERMISSIONS,
-    # Super admin: everything admins can do, plus managing admins, roles and platform settings.
-    UserRole.SUPER_ADMIN: [*_ADMIN_PERMISSIONS, "admin:users", "admin:roles", "admin:settings", "*"],
+    # What an admin may do comes from their role in the database (services/access.py), read on every request.
+    UserRole.ADMIN: [],
+    UserRole.SUPER_ADMIN: ["*"],
 }
 
 

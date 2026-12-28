@@ -4,11 +4,13 @@ import { FormEvent, useEffect, useState } from "react";
 import { Card, CardTitle, Button, Badge, EmptyState } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
+import { useCan } from "@/lib/auth/access";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { Tag } from "lucide-react";
 import { QuoteRulesCard } from "./quote-rules";
 
 export function PricingView() {
+  const canEdit = useCan()("finance.edit");
   const { data, error, loading, reload } = useResource(() => adminApi.paymentTiers());
   const pricing = useResource(() => adminApi.clientRate());
   const [name, setName] = useState("");
@@ -75,13 +77,14 @@ export function PricingView() {
               step="0.0001"
               value={clientRate}
               onChange={(e) => setClientRate(e.target.value)}
+              readOnly={!canEdit}
               required
               className="mt-1 block w-full rounded-btn border border-line bg-surface px-3 py-2"
             />
           </label>
-          <Button type="submit" disabled={priceBusy || !clientRate || !Number.isFinite(Number(clientRate))}>
+          {canEdit && <Button type="submit" disabled={priceBusy || !clientRate || !Number.isFinite(Number(clientRate))}>
             {priceBusy ? "Saving…" : "Save client rate"}
-          </Button>
+          </Button>}
         </form>
         {priceMessage && <p role="status" className="mt-2 text-sm text-navy">{priceMessage}</p>}
       </Card>
@@ -112,7 +115,7 @@ export function PricingView() {
           )}
         </Card>
 
-        <Card>
+        {canEdit && <Card>
           <CardTitle>New tier</CardTitle>
           <form onSubmit={create} className="space-y-3 text-sm">
             <input
@@ -156,7 +159,7 @@ export function PricingView() {
               {busy ? "Creating…" : "Create tier"}
             </Button>
           </form>
-        </Card>
+        </Card>}
       </div>
     </>
   );

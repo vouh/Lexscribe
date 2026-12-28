@@ -6,9 +6,11 @@ import { Button, Card } from "@/components/ui/primitives";
 import { InlineError } from "@/components/ui/states";
 import { adminApi } from "@/lib/api/admin";
 import { errorMessage } from "@/lib/api/worker";
+import { useCan } from "@/lib/auth/access";
 
 /** The admin's last step: send it to the client, approve it only, or send it back with a reason. */
 export function FinalApproval({ taskId, onDone }: { taskId: string; onDone: () => void }) {
+  const can = useCan();
   const [returning, setReturning] = useState(false);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -19,6 +21,7 @@ export function FinalApproval({ taskId, onDone }: { taskId: string; onDone: () =
     catch (cause) { setFailure(errorMessage(cause)); }
     finally { setBusy(false); }
   }
+  if (!can("qa.approve")) return null;
   return (
     <Card className="space-y-4 text-sm text-navy">
       <InlineError message={failure} />
@@ -34,7 +37,7 @@ export function FinalApproval({ taskId, onDone }: { taskId: string; onDone: () =
         <div className="flex flex-wrap items-center justify-end gap-3">
           <Button variant="secondary" disabled={busy} onClick={() => setReturning(true)}>Send back</Button>
           <Button variant="secondary" disabled={busy} title="Approve now and send it later" onClick={() => void finish(true)}>Approve only</Button>
-          <Button disabled={busy} onClick={() => void finish(true, { push: true })}>{busy ? "Saving…" : "Approve and send to client"}</Button>
+          {can("orders.send") && <Button disabled={busy} onClick={() => void finish(true, { push: true })}>{busy ? "Saving…" : "Approve and send to client"}</Button>}
         </div>
       )}
     </Card>

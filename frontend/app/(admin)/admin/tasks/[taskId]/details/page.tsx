@@ -4,27 +4,38 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import { Button, Card } from "@/components/ui/primitives";
+import { Badge, Button, Card } from "@/components/ui/primitives";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { DocumentViewer } from "@/components/documents/document-viewer";
 import { adminApi } from "@/lib/api/admin";
 import { resolveMediaUrl } from "@/lib/api/client";
 import { useResource } from "@/lib/api/use-resource";
+import { PRICES, useCan } from "@/lib/auth/access";
+import { useTaskFinancials } from "@/lib/api/use-task-financials";
 import { caseTypeLabel, taskType, transcriptTypeLabel } from "@/lib/worker-labels";
-import { dateTime } from "@/lib/order-labels";
+import { dateTime, money, PAYMENT_LABEL, words } from "@/lib/order-labels";
 import { formatCurrency } from "@/lib/utils";
+import { taskMargin } from "@/lib/task-margin";
 import { formatMs } from "@/features/editor/time";
 import { TaskActionsDialog } from "../../_components/task-dialogs";
 import { TaskStatusSelect } from "../../_components/task-status-select";
 
 export default function TaskDetailsPage() {
   const { taskId } = useParams<{ taskId: string }>();
-  const { data, error, loading, reload } = useResource(() => adminApi.taskDetails(taskId), [taskId]);
+  const can = useCan();
+  const { data, error, loading, reload, setData } = useResource(() => adminApi.taskDetails(taskId), [taskId]);
+  useTaskFinancials(taskId, data?.task.id === taskId ? data.task.order.id : undefined, (updated) => {
+    setData((current) => current?.task.id === updated.id ? { ...current, task: { ...current.task,
+      estimated_pay: updated.estimated_pay, pay_currency: updated.pay_currency, client_price: updated.client_price,
+      payment_status: updated.payment_status, margin: updated.margin,
+    } } : current);
+  });
   const [actionsOpen, setActionsOpen] = useState(false);
   const [documentOpen, setDocumentOpen] = useState(false);
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const { task, media, segments } = data;
+  const margin = taskMargin(task);
   const title = task.order.matter_name || caseTypeLabel[task.order.case_type];
   const latest = task.deliveries?.[0];
   const facts = [
@@ -34,7 +45,6 @@ export default function TaskDetailsPage() {
     ["Format", transcriptTypeLabel[task.order.transcript_type]],
     ["Case", caseTypeLabel[task.order.case_type]],
     ["Due", dateTime(task.due_at)],
-    ["Pay", formatCurrency(task.estimated_pay, task.pay_currency)],
   ];
   const recordings = media.recordings?.length ? media.recordings : [
     { id: "recording", url: media.url, mime_type: media.mime_type, available: media.available },
@@ -49,13 +59,23 @@ export default function TaskDetailsPage() {
           <h1 className="mt-1 break-words font-display text-xl font-semibold text-navy">{title}</h1>
         </div>
         <div className="flex items-center gap-3"><TaskStatusSelect taskId={task.id} status={data.status} onChanged={reload} />
-          <Button className="px-4 py-2" onClick={() => setActionsOpen(true)}>Actions</Button>
+          {can("tasks.assign", "orders.send") && <Button className="px-4 py-2" onClick={() => setActionsOpen(true)}>Actions</Button>}
         </div>
       </div>
       <dl className="grid grid-cols-2 gap-x-5 gap-y-3 border-t border-line-neutral pt-4 text-sm text-navy sm:grid-cols-3 xl:grid-cols-4">
         {facts.map(([label, value]) => <div key={label} className="min-w-0">
           <dt className="text-xs text-muted">{label}</dt><dd className="mt-0.5 break-words font-medium">{value}</dd>
         </div>)}
+      </dl>
+      <dl className="grid gap-3 border-t border-line-neutral pt-4 text-sm text-navy sm:grid-cols-3">
+        {can(...PRICES) && <div><dt className="text-xs text-muted">Client pays</dt>
+          <dd className="mt-1 flex flex-wrap items-center gap-2 font-semibold tabular-nums">
+            {task.client_price ? money(task.client_price.amount, task.client_price.currency) : task.company_owned ? "Not billed" : "No invoice"}
+            {task.client_price && task.payment_status && <Badge tone={task.payment_status === "paid" ? "success" : task.payment_status === "refunded" ? "error" : "warning"}>{PAYMENT_LABEL[task.payment_status] ?? words(task.payment_status)}</Badge>}
+          </dd>
+        </div>}
+        <div><dt className="text-xs text-muted">Worker gets</dt><dd className="mt-1 font-semibold tabular-nums">{formatCurrency(task.estimated_pay, task.pay_currency)}</dd></div>
+        {can(...PRICES) && <div><dt className="text-xs text-muted">Margin</dt><dd className="mt-1 font-semibold tabular-nums">{margin ? money(margin.amount, margin.currency) : "—"}</dd></div>}
       </dl>
     </Card>
     <Card className="space-y-3 p-4">

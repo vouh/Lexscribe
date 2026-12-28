@@ -8,6 +8,7 @@ import { ErrorState, InlineError, LoadingRows } from "@/components/ui/states";
 import { adminApi, type AdminTask } from "@/lib/api/admin";
 import { errorMessage } from "@/lib/api/worker";
 import { useResource } from "@/lib/api/use-resource";
+import { useCan } from "@/lib/auth/access";
 import { stageInfo } from "@/lib/order-labels";
 import { caseTypeLabel, statusMeta, transcriptTypeLabel, taskType } from "@/lib/worker-labels";
 import { formatCurrency } from "@/lib/utils";
@@ -86,7 +87,9 @@ export function TaskActionsDialog({ task, onClose, onUpdated, onStageChanged }: 
   onUpdated: (task: AdminTask) => void;
   onStageChanged: () => void;
 }) {
-  const people = useResource(() => adminApi.taskPeople(task.id));
+  const can = useCan();
+  const canAssign = can("tasks.assign");
+  const people = useResource(() => canAssign ? adminApi.taskPeople(task.id) : Promise.resolve(null));
   const [assigning, setAssigning] = useState(false);
   const [reviewReassignment, setReviewReassignment] = useState(false);
   const [workerId, setWorkerId] = useState("");
@@ -133,12 +136,12 @@ export function TaskActionsDialog({ task, onClose, onUpdated, onStageChanged }: 
       </>}
     </div>}
     {reviewReassignment && <p role="alert" className="text-xs text-warning-ink">Reassigning removes the current worker&apos;s access and task pay. Their saved transcript is kept. Confirm to continue.</p>}
-    <div className={task.company_owned ? "grid gap-3" : "grid grid-cols-2 gap-3"}>
-      <Button variant="secondary" disabled={busy || !movable || (assigning && (!workerId || people.loading))}
+    <div className={task.company_owned || !canAssign || !can("orders.send") ? "grid gap-3" : "grid grid-cols-2 gap-3"}>
+      {canAssign && <Button variant="secondary" disabled={busy || !movable || (assigning && (!workerId || people.loading))}
         aria-expanded={assigning} aria-controls="task-worker-picker" title={!movable ? "Submitted or closed work cannot be reassigned" : undefined} onClick={() => void assign()}>
         <UserPlus className="size-4" />{busy && !pushing ? "Assigning…" : reviewReassignment ? "Confirm assign" : "Assign"}
-      </Button>
-      {!task.company_owned && <Button disabled={busy || !canPush} title={!latest ? "A finished transcript is required" : latest.pushed_at ? "Already sent to client" : undefined} onClick={() => void push()}>
+      </Button>}
+      {!task.company_owned && can("orders.send") && <Button disabled={busy || !canPush} title={!latest ? "A finished transcript is required" : latest.pushed_at ? "Already sent to client" : undefined} onClick={() => void push()}>
         <Send className="size-4" />{pushing ? "Sending…" : "Push to client"}
       </Button>}
     </div>

@@ -15,10 +15,10 @@ export function EarningsView() {
 
   const { summaries, records } = data;
   const tiles = summaries.flatMap(summary => [
-    { label: "This month", value: summary.this_month, note: "Allocated this calendar month" },
-    { label: "Payable", value: summary.payable, note: "Paid at the monthly payroll cut-off" },
-    { label: "Held", value: summary.held, note: "5% retained for 7 days after delivery" },
-    { label: "Approved", value: summary.paid, note: "Added to your payout" },
+    { label: "This month", value: summary.this_month },
+    { label: "Payable", value: summary.payable },
+    { label: "Held", value: summary.held },
+    { label: "Approved", value: summary.paid },
   ].map(tile => ({...tile, currency: summary.currency})));
 
   return (
@@ -28,7 +28,6 @@ export function EarningsView() {
           <Card key={`${t.currency}-${t.label}`}>
             <p className="text-sm font-semibold text-navy">{t.label}</p>
             <p className="font-display text-2xl font-bold text-navy">{formatCurrency(t.value, t.currency)}</p>
-            <p className="mt-1 text-xs text-muted">{t.note}</p>
           </Card>
         ))}
       </div>
@@ -39,7 +38,7 @@ export function EarningsView() {
           <EmptyState
             icon={Wallet}
             title="No earnings recorded yet"
-            description="Earnings appear once a job you worked on passes QA. Amounts come from the backend payroll engine, never the browser."
+            description=""
           />
         ) : (
           <div className="-mx-5 overflow-x-auto">

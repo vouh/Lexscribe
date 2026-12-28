@@ -14,6 +14,7 @@ from app.models.enums import ADMIN_ROLES, WORKER_ROLES, UserRole, UserStatus
 from app.repositories import users as users_repo
 from app.repositories.session import get_db
 from app.security.auth import TokenClaims, authenticate
+from app.services import access
 
 DbSession = Annotated[Session, Depends(get_db)]
 
@@ -56,6 +57,24 @@ def current_super_admin(user: Annotated[User, Depends(current_admin)]) -> User:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Super admin access only")
     return user
 
+
+def require_permission(*permissions: str):
+    """For a route's `dependencies`: an admin whose role grants at least one of these. Super admins always pass."""
+
+    def check(user: Annotated[User, Depends(current_admin)], db: DbSession) -> None:
+        if not access.can(db, user, *permissions):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this. Ask a super admin for access.")
+
+    check.permissions = permissions
+    return Depends(check)
+
+
+def _super_admin_or_read_only(user: Annotated[User, Depends(current_admin)], db: DbSession) -> None:
+    if user.role != UserRole.SUPER_ADMIN and not access.is_read_only(db, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Super admin access only")
+
+
+super_admin_or_read_only = Depends(_super_admin_or_read_only)
 
 CurrentWorker = Annotated[User, Depends(current_worker)]
 CurrentAdmin = Annotated[User, Depends(current_admin)]

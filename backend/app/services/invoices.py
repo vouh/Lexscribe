@@ -91,7 +91,7 @@ def options(db):
 
 
 def create(db, admin, body):
-    order = intake.owned_order(db, admin, body.order_id, lock=True)
+    order = intake.owned_order(db, admin, body.order_id, lock=True, needs=("finance.edit",))
     client = db.get(User, body.client_id)
     if client is None or client.role not in {UserRole.CLIENT, UserRole.SUPER_ADMIN} or client.status != UserStatus.ACTIVE or order.client_id != client.id:
         raise DomainError("Choose the client who owns this order")

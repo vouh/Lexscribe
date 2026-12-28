@@ -11,6 +11,7 @@ from app.core.errors import Conflict, DomainError, Forbidden, NotFound
 from app.models import AuditLog, GlossaryTerm, MediaFile, Order
 from app.models.enums import ClearanceLevel, MediaKind, OrderStatus, ScanStatus, UserRole
 from app.models.production import DeliveryAttachment, DeliveryVersion, DeliveryVolume, OrderIntake, Quote
+from app.services import access
 from app.services.commercial_settings import client_audio_minute_rate, quote_rules
 
 
@@ -28,12 +29,15 @@ def hidden_admin_draft(db, order):
     return bool(record and record.details.get("created_by_admin") is True)
 
 
-def owned_order(db, user, order_id, *, lock=False):
+def owned_order(db, user, order_id, *, lock=False, needs=("orders.view", "tasks.view", "qa.view")):
+    """The client's own order, or any order for staff holding one of `needs`."""
     query = select(Order).where(Order.id == order_id)
     if user.role == UserRole.CLIENT:
         query = query.where(Order.client_id == user.id)
     elif user.role not in {UserRole.ADMIN, UserRole.SUPER_ADMIN}:
         raise Forbidden("Client or administrator access required")
+    elif not access.can(db, user, *needs):
+        raise Forbidden("Your role does not include orders")
     order = db.scalar(query.with_for_update() if lock else query)
     if order is None or (user.role == UserRole.CLIENT and hidden_admin_draft(db, order)):
         raise NotFound("Order not found")

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { adminApi, type ManagedUser } from "@/lib/api/admin";
 import { supportApi } from "@/lib/api/support";
 import { useResource } from "@/lib/api/use-resource";
+import { useCan } from "@/lib/auth/access";
 import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
 import { DataTable, inputClass } from "@/components/ui/data-table";
 import { DashboardModal } from "@/components/ui/dashboard-modal";
@@ -19,6 +20,7 @@ export default function ClientsPage() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [selected, setSelected] = useState<ManagedUser | null>(null);
+  const canChat = useCan()("support.edit");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   if (loading && !data) return <LoadingCard rows={5} />;
@@ -49,12 +51,12 @@ export default function ClientsPage() {
         <div><dt className="text-xs text-muted">Status</dt><dd>{words(selected.status)}</dd></div>
       </dl>
       <InlineError message={failure} />
-      <div className="mt-5"><Button disabled={busy || selected.status !== "active"} onClick={async () => {
+      {canChat && <div className="mt-5"><Button disabled={busy || selected.status !== "active"} onClick={async () => {
         setBusy(true); setFailure(null);
         try { const thread = await supportApi.open(selected.id); router.push(`/admin/support?conversation=${thread.id}`); }
         catch (cause) { setFailure(errorMessage(cause)); }
         finally { setBusy(false); }
-      }}>{busy ? "Opening..." : "Open support chat"}</Button></div>
+      }}>{busy ? "Opening..." : "Open support chat"}</Button></div>}
     </DashboardModal>}
   </div>;
 }

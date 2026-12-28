@@ -8,6 +8,7 @@ import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { ASSESSMENT_TYPES as CATEGORIES, ASSESSMENT_KINDS, adminApi, type AssessmentSet } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
+import { Can } from "@/lib/auth/access";
 import { errorMessage } from "@/lib/api/worker";
 import { SettingsDialog } from "./_components/settings-dialog";
 
@@ -61,8 +62,8 @@ export default function AdminAssessmentsPage() {
                 {s.is_compulsory && <Badge tone="warning">Compulsory</Badge>}
                 <Badge tone={s.is_active ? "success" : "neutral"}>{s.is_active ? "Active" : "Draft"}</Badge>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="secondary" className="px-3 py-2 text-xs" disabled={busy === s.id} aria-label={`Settings for ${s.title}`} onClick={() => setEditing(s)}><Settings className="size-3.5" aria-hidden />Settings</Button>
-                  <Button variant="secondary" className="px-3 py-2 text-xs" disabled={busy === s.id || (!s.is_active && s.marks_total !== 100)} title={!s.is_active && s.marks_total !== 100 ? "Add questions worth 100 marks first" : undefined} aria-label={`${s.is_active ? "Deactivate" : "Activate"} ${s.title}`} onClick={() => void update(s, { is_active: !s.is_active })}>{s.is_active ? "Deactivate" : "Activate"}</Button>
+                  <Can need="assessments.edit"><Button variant="secondary" className="px-3 py-2 text-xs" disabled={busy === s.id} aria-label={`Settings for ${s.title}`} onClick={() => setEditing(s)}><Settings className="size-3.5" aria-hidden />Settings</Button>
+                  <Button variant="secondary" className="px-3 py-2 text-xs" disabled={busy === s.id || (!s.is_active && s.marks_total !== 100)} title={!s.is_active && s.marks_total !== 100 ? "Add questions worth 100 marks first" : undefined} aria-label={`${s.is_active ? "Deactivate" : "Activate"} ${s.title}`} onClick={() => void update(s, { is_active: !s.is_active })}>{s.is_active ? "Deactivate" : "Activate"}</Button></Can>
                   <Link href={`/admin/assessments/${s.id}`} aria-label={`Open the builder for ${s.title}`} className="inline-flex items-center rounded-btn border border-line px-3 py-2 text-xs font-semibold text-navy hover:bg-cream">Questions</Link>
                 </div>
               </li>

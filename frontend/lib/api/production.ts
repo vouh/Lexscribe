@@ -1,7 +1,8 @@
 import { api, API_URL } from "./client";
 
 export type Quote = {
-  id: string; amount: string; currency: string; expires_at: string; accepted_at: string | null; payment_status: string;
+  /** `amount` is null for staff whose role does not show client prices. */
+  id: string; amount: string | null; currency: string; expires_at: string; accepted_at: string | null; payment_status: string;
   /** What the client pays next; null when nothing is owed. `later` is what remains after it. */
   next_payment: { stage: "deposit" | "balance" | "full"; amount: string; later: string | null; payable: boolean } | null;
   payment_plan: "full" | "split"; breakdown: Record<string, unknown>;

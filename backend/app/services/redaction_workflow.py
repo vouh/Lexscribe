@@ -15,7 +15,7 @@ from app.core.errors import Conflict, DomainError
 from app.models import RedactionRequest, SensitiveIndex, User
 from app.models.enums import AssignmentRole, AssignmentStatus, RedactionStatus
 from app.repositories import transcripts as transcripts_repo
-from app.services import assignments
+from app.services import access, assignments
 
 
 def source_hash(order, segments, speakers, glossary=()):
@@ -85,7 +85,7 @@ def get_status(db: Session, worker: User, assignment_id: uuid.UUID) -> dict:
 
 
 def request_review(db: Session, worker: User, assignment_id: uuid.UUID) -> dict:
-    a = assignments.get_scoped(db, worker, assignment_id)
+    a = assignments.get_scoped(db, worker, assignment_id, change=True)
     if not a.order.redacted_copy_required:
         raise Conflict("This order does not request a redacted copy")
     if a.role not in (AssignmentRole.PROOFREADER, AssignmentRole.TRANSCRIBER) and str(
@@ -137,10 +137,9 @@ def decide(
     notes: str | None,
     include_timestamps: bool = False,
 ) -> dict:
-    a = assignments.get_scoped(db, worker, assignment_id)
+    a = assignments.get_scoped(db, worker, assignment_id, change=True)
     # Approvers: proofreader on this order, or admin roles.
-    role_value = str(getattr(worker.role, "value", worker.role))
-    is_admin = role_value in {"admin", "super_admin"}
+    is_admin = access.can(db, worker, "qa.approve")
     is_proof = a.role == AssignmentRole.PROOFREADER and a.status in {
         AssignmentStatus.IN_PROGRESS,
         AssignmentStatus.RETURNED,

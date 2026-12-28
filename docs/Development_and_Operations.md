@@ -26,6 +26,12 @@ Email status is Not sent, Queued or Sent, based on the outbox and the provider r
 
 **Minimal task details.** The task-list Details link opens `/admin/tasks/{taskId}/details`: a compact task summary, native recording players and timestamped transcript text, plus Actions and finished-document access. The admin-only details API is read-only and does not start or approve a task. Recording links are issued only for scanned files; Refresh audio renews them. Client billing and full order management remain on their existing pages.
 
+Task details show Client pays, Worker gets and Margin inside the details page, rather than the task list. Task margin is the displayed client quote amount minus this task's worker pay, calculated in cents in the UI and with Decimal in the API; $75.00 minus $6.00 displays $69.00. It recalculates when those values change. No margin is inferred without a client invoice or between different currencies. The order/Finance margin continues to deduct all applicable task pay across the order.
+
+Successful task-pay edits, reviewed quotes and invoice creation broadcast an ID-only change event to open Details pages in the same browser and other tabs. Details refreshes its financial fields through the admin-only task summary endpoint, preserving audio and transcript state. Visible pages also check for external updates every five seconds and when focus returns. Failed saves do not broadcast; background read errors retain the last values and retry. Summary reads do not generate transcript-open audit entries or renew media URLs.
+
+The sidebar uses an invisible scrollbar to preserve its curved design while remaining scrollable. Other page and dialog scroll areas use the brand's thin gold scrollbars.
+
 **Compact admin order page.** Order details use a small summary, billing figures, transcript/files and a Taskers panel. History is removed from this page; audit records remain available through the existing management tools. Taskers lists current assigned workers by name and role, and previous workers who actually started that assignment, using withdrawn claims and acceptance records without duplicating people per task. Previous workers are labelled Previously worked and are not shown with the new assignee's pay. Stage editing, quoting and older document versions are collapsed. Correction decisions, protected names and production-start controls remain available when applicable.
 
 Order sections now stack at full width. Within the transcript card, the sent status, email date and actions spread horizontally on larger screens and wrap on mobile. Visible order reference codes are omitted from dashboard lists, detail headers, order selectors, editor headers and document preview headings; stored references, routing IDs, search compatibility and download identifiers remain intact. Invoice responses include the order name so billing screens can display it instead of the reference.
@@ -77,7 +83,7 @@ This uses isolated in-memory accounts/results and a synthetic silent WAV in the 
 
 ## Dashboard navigation and account management
 
-**Admin → Workers** shows workers as rows; **Details** opens the existing qualification review form. **Admin → Clients** lists client accounts with search and status filters. **Admin → Settings → Roles** opens account creation and role assignment in a modal; the full Users & Roles page remains available. Admins can assign operational and admin roles. Only an existing super admin can grant the super admin role, and existing super admin accounts remain protected against edits here.
+**Admin → Workers** shows workers as rows; **Details** opens the existing qualification review form. **Admin → Clients** lists client accounts with search and status filters. **Admin → Settings → Accounts** creates and manages accounts; **Roles & access** decides what staff can do (see below). Only super admins can change staff accounts. Only an existing super admin can grant the super admin role, and existing super admin accounts remain protected against edits here.
 
 Only the most specific matching sidebar link is highlighted. Assessment Scores must never highlight both itself and its parent Assessments link.
 
@@ -92,6 +98,18 @@ Only the most specific matching sidebar link is highlighted. Assessment Scores m
 **HTTP 431 on localhost.** Every project run on `localhost` shares one cookie jar, and Node refuses more than 16 KB of headers. `npm run dev` and `npm start` therefore allow 64 KB. If it still appears, clear the cookies for `localhost`.
 
 The home page keeps its full hero with the "Court-ready legal transcripts for your firm" headline. Other public-page banners must not show marketing headlines, explanatory descriptions or breadcrumbs. Keep their navigation compact; content belongs in the page body.
+
+### Staff roles and permissions
+
+`users.role` picks the dashboard. What an admin can do there comes from the database: `users.access_role_id` → `access_roles` → `access_role_permissions` → `permissions`. Super admins always have everything and are not a row in the roles table.
+
+- **Settings → Roles & access** (super admins) assigns access in three steps: Account, Role, Access. The role library below it creates, edits and deletes roles. A role can't be deleted while someone has it.
+- Changing the ticks for one person saves a personal role (`base_role_id` set) and leaves the shared role alone.
+- Read Only is built in: every page, no changes. Migration `0032_access_roles` also adds Admin, Operations Manager, QA Lead, Finance and Support Agent, and gives existing admins the Admin role.
+- A new admin account opens nothing until a super admin gives it a role.
+- Client prices and margins are left out (null) unless the role has `finance.view` or `orders.quote`.
+
+Permissions are listed in `CATALOG` in `backend/app/services/access.py` and copied to the table when the API starts. Every `/admin/` route must name one with `require_permission(...)`; a test fails if one doesn't. In the frontend, `useCan()` and `<Can>` from `lib/auth/access.tsx` hide controls, and `needs` in `nav-config.ts` covers menu items and their pages. Hiding is only for clarity; the server checks each request.
 
 ## Client order entry
 

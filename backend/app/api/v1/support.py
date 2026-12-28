@@ -17,8 +17,8 @@ from app.models import OperationalSetting, User
 from app.models.enums import ADMIN_ROLES, WORKER_ROLES, UserRole, UserStatus
 from app.models.support import EmailOutbox, SupportMessage, SupportThread
 from app.schemas.deletion import DeleteIds
-from app.security.rbac import CurrentAdmin, CurrentUser, DbSession
-from app.services import email_outbox, notify
+from app.security.rbac import CurrentAdmin, CurrentUser, DbSession, require_permission
+from app.services import access, email_outbox, notify
 from app.services.chat_visibility import hide, visible
 
 router = APIRouter(tags=["support"])
@@ -124,14 +124,14 @@ def thread_out(db, thread, *, admin=False, viewer=None):
     return result
 
 
-@router.get("/admin/notification-settings")
+@router.get("/admin/notification-settings", dependencies=[require_permission("settings.view")])
 def notification_settings(_: CurrentAdmin, db: DbSession):
     pending = db.scalar(select(func.count()).select_from(EmailOutbox).where(EmailOutbox.sent_at.is_(None)))
     return {"emails": forwarding_emails(db), "email_configured": bool(get_settings().resend_api_key),
             "pending_emails": pending or 0}
 
 
-@router.put("/admin/notification-settings")
+@router.put("/admin/notification-settings", dependencies=[require_permission("settings.edit")])
 def save_notification_settings(body: EmailsIn, admin: CurrentAdmin, db: DbSession):
     row = db.get(OperationalSetting, EMAIL_SETTING)
     if row is None:
@@ -144,7 +144,7 @@ def save_notification_settings(body: EmailsIn, admin: CurrentAdmin, db: DbSessio
     return notification_settings(admin, db)
 
 
-@router.get("/admin/support")
+@router.get("/admin/support", dependencies=[require_permission("support.view")])
 def inbox(admin: CurrentAdmin, db: DbSession, q: str = Query(default="", max_length=200),
           offset: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200)):
     query = select(SupportThread).join(User, User.id == SupportThread.user_id).where(SupportThread.audience != "legacy")
@@ -165,6 +165,8 @@ def open_thread(body: OpenIn, user: CurrentUser, db: DbSession):
     if staff:
         if not user.mfa_enabled:
             raise HTTPException(403, "Enable multi-factor authentication to continue")
+        if not access.can(db, user, "support.edit"):
+            raise HTTPException(403, "Your role does not include support chats")
         owner = db.get(User, body.user_id)
         if owner is None or owner.role not in MEMBER_ROLES or owner.status != UserStatus.ACTIVE:
             raise NotFound("Client or worker not found")
@@ -209,7 +211,7 @@ def conversation(thread_id: uuid.UUID, user: CurrentUser, db: DbSession,
     return get_conversation(thread_id, user, db, before, limit, audience=audience)
 
 
-@router.get("/admin/support/{thread_id}")
+@router.get("/admin/support/{thread_id}", dependencies=[require_permission("support.view")])
 def admin_conversation(thread_id: uuid.UUID, user: CurrentAdmin, db: DbSession,
                        before: uuid.UUID | None = None, limit: int = Query(default=100, ge=1, le=100)):
     return get_conversation(thread_id, user, db, before, limit, admin=True)
@@ -241,7 +243,7 @@ def post_message(thread_id, body, user, db, *, admin=False, audience=None):
         email_outbox.enqueue(db, to=owner.email, name=owner.full_name, title="Your support reply",
                              body=message.body, href=member_href, kind="support_reply")
     else:
-        notify.send(db, notify.admins(db), "support_message", href=admin_href, actor_id=user.id, forward=False)
+        notify.send(db, notify.admins(db, "support_message"), "support_message", href=admin_href, actor_id=user.id, forward=False)
     # A copy of either side's message goes to each configured support email, once per address.
     for email in forwarding_emails(db):
         if from_admin and email == owner.email.lower():
@@ -261,7 +263,7 @@ def send_message(thread_id: uuid.UUID, body: MessageIn, user: CurrentUser, db: D
     return post_message(thread_id, body, user, db, audience=audience)
 
 
-@router.post("/admin/support/{thread_id}/messages")
+@router.post("/admin/support/{thread_id}/messages", dependencies=[require_permission("support.edit")])
 def admin_send_message(thread_id: uuid.UUID, body: MessageIn, user: CurrentAdmin, db: DbSession):
     return post_message(thread_id, body, user, db, admin=True)
 
@@ -285,7 +287,7 @@ def read_messages(thread_id: uuid.UUID, body: ReadIn, user: CurrentUser, db: DbS
     return mark_read(thread_id, body, user, db, audience=audience)
 
 
-@router.post("/admin/support/{thread_id}/read")
+@router.post("/admin/support/{thread_id}/read", dependencies=[require_permission("support.view")])
 def admin_read_messages(thread_id: uuid.UUID, body: ReadIn, user: CurrentAdmin, db: DbSession):
     return mark_read(thread_id, body, user, db, admin=True)
 
@@ -309,7 +311,7 @@ def member_delete_messages(thread_id: uuid.UUID, body: DeleteIds, user: CurrentU
     return delete_messages(thread_id, body, user, db, audience=audience)
 
 
-@router.post("/admin/support/{thread_id}/messages/delete")
+@router.post("/admin/support/{thread_id}/messages/delete", dependencies=[require_permission("support.delete")])
 def admin_delete_messages(thread_id: uuid.UUID, body: DeleteIds, user: CurrentAdmin, db: DbSession):
     return delete_messages(thread_id, body, user, db, admin=True)
 
@@ -333,6 +335,6 @@ def member_clear(thread_id: uuid.UUID, user: CurrentUser, db: DbSession,
     return clear_threads([thread_id], user, db, audience=audience)
 
 
-@router.post("/admin/support/clear")
+@router.post("/admin/support/clear", dependencies=[require_permission("support.delete")])
 def admin_clear(body: DeleteIds, user: CurrentAdmin, db: DbSession):
     return clear_threads(body.ids, user, db, admin=True)

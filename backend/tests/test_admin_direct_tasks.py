@@ -8,7 +8,7 @@ from app.models import MediaFile, Notification, Order, User
 from app.models.enums import MediaKind, ScanStatus, UserRole, UserStatus
 from app.models.production import OrderIntake
 from app.services import uploads
-from tests.conftest import make_worker, token_for
+from tests.conftest import full_access, make_worker, token_for
 
 
 def make_user(db, role, name):
@@ -16,6 +16,7 @@ def make_user(db, role, name):
     user = User(
         role=role, email=f"{key}@example.com", full_name=name, username=key,
         auth_provider_id=key, mfa_enabled=True, status=UserStatus.ACTIVE,
+        access_role_id=full_access(db).id if role == UserRole.ADMIN else None,
     )
     db.add(user)
     db.commit()

@@ -1,22 +1,38 @@
 """Entry point of the Central Platform Core — mounts routers, middleware and lifespan."""
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import stripe
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.v1 import router as api_router
 from app.core.config import get_settings
 from app.core.errors import DomainError, EligibilityError
+from app.repositories.session import get_sessionmaker
+from app.services import roles
 
 settings = get_settings()
 log = logging.getLogger(__name__)
 _FIXTURES_AUDIO = Path(__file__).resolve().parents[1] / "fixtures" / "audio"
 
-app = FastAPI(title=settings.app_name, version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    try:
+        with get_sessionmaker()() as db:
+            roles.sync(db)
+    except SQLAlchemyError:  # The site still starts. Run the migrations, then restart.
+        log.exception("Could not update the permission list")
+    yield
+
+
+app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

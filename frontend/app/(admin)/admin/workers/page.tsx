@@ -9,6 +9,7 @@ import { DashboardModal } from "@/components/ui/dashboard-modal";
 import { DataTable, inputClass } from "@/components/ui/data-table";
 import { api } from "@/lib/api/client";
 import { useResource } from "@/lib/api/use-resource";
+import { useCan } from "@/lib/auth/access";
 import { errorMessage } from "@/lib/api/worker";
 import { FORMAT_LABEL, words } from "@/lib/order-labels";
 import { WorkerReviewDialog } from "./_components/worker-review-dialog";
@@ -21,6 +22,7 @@ type Worker = {
 
 export default function WorkersPage() {
   const { data, error, loading, reload } = useResource(() => api<Worker[]>("/admin/workers"));
+  const can = useCan();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Worker | null>(null);
   const [reviewing, setReviewing] = useState<Worker | null>(null);
@@ -48,7 +50,7 @@ export default function WorkersPage() {
               <td><Badge tone={worker.onboarding_passed ? "success" : "warning"}>{worker.onboarding_passed ? "Passed" : "Required"}</Badge></td>
               <td>{words(worker.clearance_level)}</td>
               <td><div className="flex justify-end gap-2">
-                <Button variant="secondary" className="px-3 py-1.5" onClick={() => setReviewing(worker)} aria-label={`Review ${worker.name}`}>Review</Button>
+                {can("workers.edit") && <Button variant="secondary" className="px-3 py-1.5" onClick={() => setReviewing(worker)} aria-label={`Review ${worker.name}`}>Review</Button>}
                 <Button variant="secondary" className="px-3 py-1.5" onClick={() => setSelected(worker)} aria-label={`Details for ${worker.name}`}>Details</Button>
               </div></td>
             </tr>)}
@@ -65,6 +67,7 @@ export default function WorkersPage() {
 
 function WorkerCard({ worker, onSaved }: { worker: Worker; onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
+  const readOnly = !useCan()("workers.edit");
   const [saved, setSaved] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -96,7 +99,7 @@ function WorkerCard({ worker, onSaved }: { worker: Worker; onSaved: () => void }
         <Badge tone={worker.onboarding_passed ? "success" : "warning"}>{worker.onboarding_passed ? "Onboarding passed" : "Onboarding required"}</Badge>
         {worker.csr_number && <Badge tone={worker.csr_eligible ? "success" : "neutral"}>CSR {worker.csr_number} {worker.csr_eligible ? "verified" : "not verified"}</Badge>}
       </div>
-      <form onSubmit={save} className="mt-4 grid gap-4 text-sm text-navy md:grid-cols-2 xl:grid-cols-4">
+      <form onSubmit={save} inert={readOnly} className={`mt-4 grid gap-4 text-sm text-navy md:grid-cols-2 xl:grid-cols-4 ${readOnly ? "opacity-70" : ""}`}>
         <label>Verification
           <select name="verification_status" defaultValue={worker.verification_status} className={inputClass}><option value="pending">Pending</option><option value="verified">Verified</option><option value="rejected">Rejected</option></select>
         </label>

@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import { Card, CardTitle, Button, EmptyState } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
+import { useCan } from "@/lib/auth/access";
 import { inputClass } from "@/components/ui/data-table";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { errorMessage } from "@/lib/api/worker";
@@ -11,6 +12,7 @@ import { formatCurrency } from "@/lib/utils";
 import { Wallet } from "lucide-react";
 
 export function WalletsView() {
+  const canPay = useCan()("finance.pay");
   const { data, error, loading, reload } = useResource(() => adminApi.wallets());
   const [workerId, setWorkerId] = useState("");
   const [amount, setAmount] = useState("");
@@ -56,11 +58,11 @@ export function WalletsView() {
 
   return (
     <>
-      <div className="mb-8 flex flex-wrap items-start justify-end gap-4">
+      {canPay && <div className="mb-8 flex flex-wrap items-start justify-end gap-4">
         <Button onClick={() => void pushAll()} disabled={busy}>
           Push all payable
         </Button>
-      </div>
+      </div>}
 
       <div className="grid gap-6 *:min-w-0 xl:grid-cols-[1.4fr_1fr]">
         <Card>
@@ -105,7 +107,7 @@ export function WalletsView() {
           )}
         </Card>
 
-        <Card>
+        {canPay && <Card>
           <CardTitle>Record a payout or adjustment</CardTitle>
           <form onSubmit={adjust} className="space-y-3 text-sm">
             <label className="block">
@@ -155,7 +157,7 @@ export function WalletsView() {
               {busy ? "Saving…" : kind === "payout" ? "Record payout" : "Apply adjustment"}
             </Button>
           </form>
-        </Card>
+        </Card>}
       </div>
     </>
   );

@@ -9,6 +9,7 @@ import { DataTable } from "@/components/ui/data-table";
 import { operationsApi } from "@/lib/api/operations";
 import { downloadFile } from "@/lib/api/production";
 import { useResource } from "@/lib/api/use-resource";
+import { useCan } from "@/lib/auth/access";
 import { errorMessage } from "@/lib/api/worker";
 import { dateOnly, money, words } from "@/lib/order-labels";
 import { taskType } from "@/lib/worker-labels";
@@ -16,6 +17,7 @@ import { taskType } from "@/lib/worker-labels";
 const TONES: Record<string, BadgeTone> = { paid: "success", payable: "info", disputed: "error" };
 
 export function PayrollView() {
+  const canPay = useCan()("finance.pay");
   const { data, error, loading, reload } = useResource(operationsApi.payroll);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
@@ -38,7 +40,7 @@ export function PayrollView() {
           <option value="">All statuses</option>
           {[...new Set(data.map((r) => r.status))].map((s) => <option key={s} value={s}>{words(s)}</option>)}
         </select>
-        <Button variant="secondary" disabled={busy} onClick={() => void act(operationsApi.releaseRetention)}>Release expired retention</Button>
+        {canPay && <Button variant="secondary" disabled={busy} onClick={() => void act(operationsApi.releaseRetention)}>Release expired retention</Button>}
         <Button variant="secondary" disabled={busy} onClick={() => void act(() => downloadFile("/admin/payroll.csv", "lexscribe-payroll.csv"))}>Export CSV</Button>
       </div>
       <InlineError message={failure} />

@@ -18,6 +18,8 @@ export type SessionInfo = {
   home: string;
   permissions: string[];
   super_admin: boolean;
+  /** Staff with the Read Only role: every page, no changes. */
+  read_only?: boolean;
   /** After admin invite — must visit /change-password before using the app. */
   must_change_password?: boolean;
 };

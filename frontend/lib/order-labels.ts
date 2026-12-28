@@ -49,7 +49,9 @@ export const FORMAT_LABEL: Record<string, string> = {
   plain_verbatim: "Plain verbatim",
 };
 
-export function money(amount: string | number, currency = "USD"): string {
+/** An amount left out by the server (a role that does not show prices) reads as a dash. */
+export function money(amount: string | number | null, currency = "USD"): string {
+  if (amount === null) return "—";
   return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(Number(amount));
 }
 

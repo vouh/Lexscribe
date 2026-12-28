@@ -3,15 +3,20 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ComponentType } from "react";
+import { useCan } from "@/lib/auth/access";
 import { cn } from "@/lib/utils";
 
-export type PageTab = { key: string; label: string; View: ComponentType; /** Shown on the right of the tabs row. */ Aside?: ComponentType };
+export type PageTab = { key: string; label: string; View: ComponentType; /** Shown on the right of the tabs row. */ Aside?: ComponentType; /** Staff see the tab with at least one of these permissions. */ needs?: string[] };
 
 /** One page with several sections. The open section is kept in the address as ?tab=, so it can be linked to. */
-export function PageTabs({ label, tabs }: { label: string; tabs: readonly PageTab[] }) {
+export function PageTabs({ label, tabs: every }: { label: string; tabs: readonly PageTab[] }) {
   const pathname = usePathname();
+  const can = useCan();
+  const tabs = every.filter((tab) => can(...(tab.needs ?? [])));
   const wanted = useSearchParams().get("tab");
-  const { key: current, View, Aside } = tabs.find((tab) => tab.key === wanted) ?? tabs[0];
+  const open = tabs.find((tab) => tab.key === wanted) ?? tabs[0];
+  if (!open) return null;
+  const { key: current, View, Aside } = open;
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">

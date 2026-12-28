@@ -13,12 +13,14 @@ os.environ["LOGIN_MFA_REQUIRED"], os.environ["PAYMENTS_SIMULATED"] = "true", "fa
 import jwt  # noqa: E402
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy import create_engine, select  # noqa: E402
 from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app.main import app  # noqa: E402
 from app.models import (  # noqa: E402
+    AccessRole,
+    AccessRolePermission,
     Assignment,
     Base,
     MediaFile,
@@ -43,6 +45,7 @@ from app.models.enums import (  # noqa: E402
     VerificationStatus,
 )
 from app.repositories.session import get_db  # noqa: E402
+from app.services import access, roles  # noqa: E402
 
 
 @pytest.fixture
@@ -73,6 +76,19 @@ def token_for(user: User) -> dict[str, str]:
 _seq = iter(range(1, 10_000))
 
 
+def full_access(db: Session) -> AccessRole:
+    """The Admin role as the migration creates it: every permission."""
+    role = db.scalar(select(AccessRole).where(AccessRole.name == "Admin"))
+    if role is None:
+        roles.sync(db)
+        role = AccessRole(name="Admin")
+        db.add(role)
+        db.flush()
+        db.add_all(AccessRolePermission(role_id=role.id, permission_id=p) for p in access.KNOWN)
+        db.flush()
+    return role
+
+
 def make_worker(db: Session, *, role: UserRole = UserRole.TRANSCRIBER, eligible: bool = True, **profile) -> User:
     n = next(_seq)
     user = User(
@@ -83,6 +99,7 @@ def make_worker(db: Session, *, role: UserRole = UserRole.TRANSCRIBER, eligible:
         auth_provider_id=f"sub-{n}",
         mfa_enabled=True,
         status=UserStatus.ACTIVE,
+        access_role_id=full_access(db).id if role == UserRole.ADMIN else None,
     )
     db.add(user)
     db.flush()

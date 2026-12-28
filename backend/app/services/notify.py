@@ -20,6 +20,7 @@ from app.core.errors import NotFound
 from app.models import Assignment, Notification, OperationalSetting, Order, User
 from app.models.enums import ADMIN_ROLES, AssignmentStatus, OrderStatus, UserStatus
 from app.models.production import Quote, RevisionRequest
+from app.services import access
 
 logger = logging.getLogger(__name__)
 SETTING_KEY = "notification_templates"
@@ -136,8 +137,30 @@ def _fill(text: str, values: dict[str, str]) -> str:
     return re.sub(r"\{(\w+)\}", lambda m: values.get(m[1], m[0]), text)
 
 
-def admins(db: Session) -> list[User]:
-    return list(db.scalars(select(User).where(User.role.in_(ADMIN_ROLES), User.status == UserStatus.ACTIVE)))
+# Staff hear about the parts of the dashboard their role lets them open.
+_ADMIN_NEEDS: dict[str, tuple[str, ...]] = {
+    "support_message": ("support.view",),
+    "order_new": ("orders.view",),
+    "payment_received_admin": access.PRICES,
+    "payment_failed": access.PRICES,
+    "payment_refunded": access.PRICES,
+    "payment_problem": access.PRICES,
+    "claim_requested": ("tasks.view",),
+    "task_declined": ("tasks.view",),
+    "transcript_submitted": ("tasks.view",),
+    "task_overdue_admin": ("tasks.view",),
+    "ready_for_release": ("tasks.view", "qa.view"),
+    "document_submitted": ("tasks.view", "qa.view"),
+    "redaction_requested": ("tasks.view", "qa.view"),
+    "revision_requested": ("orders.view", "qa.view"),
+    "contact_message": ("enquiries.view",),
+    "account_pending": ("users.view",),
+}
+
+
+def admins(db: Session, kind: str) -> list[User]:
+    staff = db.scalars(select(User).where(User.role.in_(ADMIN_ROLES), User.status == UserStatus.ACTIVE))
+    return [user for user in staff if access.can(db, user, *_ADMIN_NEEDS[kind])]
 
 
 def send(db: Session, users, kind: str, *, reference="", detail="", href=None, actor_id=None, dedupe=None, forward=True, mail=True) -> None:
@@ -201,7 +224,7 @@ def _final_copy(db, order, actor):
 
 
 def _admins(db, order, kind, actor, detail="", href=None):
-    send(db, admins(db), kind, reference=order.reference, detail=detail,
+    send(db, admins(db, kind), kind, reference=order.reference, detail=detail,
          href=href or f"/admin/orders/{order.id}", actor_id=actor)  # fmt: skip
 
 
@@ -399,7 +422,7 @@ def run_reminders(db: Session, now: datetime | None = None) -> dict[str, int]:
         send(db, [task.worker], "task_overdue" if overdue else "task_due_soon", reference=task.order.reference,
              detail=task.role.value, href=f"/worker/tasks/{task.id}", dedupe=key)  # fmt: skip
         if overdue:
-            send(db, admins(db), "task_overdue_admin", reference=task.order.reference, detail=task.role.value,
+            send(db, admins(db, "task_overdue_admin"), "task_overdue_admin", reference=task.order.reference, detail=task.role.value,
                  href=f"/admin/orders/{task.order_id}", dedupe=key)  # fmt: skip
     quotes = db.execute(
         select(Quote, Order)

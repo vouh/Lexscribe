@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ArrowLeft, Plus } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { cn } from "@/lib/utils";
+import { Can } from "@/lib/auth/access";
 import { NewAssessment } from "./new-assessment";
 
 const HOME = "/admin/assessments";
@@ -32,7 +33,7 @@ export function AssessmentsHeader() {
               className={cn("grow rounded-[7px] px-5 py-2.5 text-center text-sm font-semibold", href === current ? "bg-amber text-on-accent" : "text-navy hover:bg-cream")}>{label}</Link>
           ))}
         </nav>
-        <Button onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />New assessment</Button>
+        <Can need="assessments.edit"><Button onClick={() => setAdding(true)}><Plus className="size-4" aria-hidden />New assessment</Button></Can>
       </div>
       {pathname !== HOME && <Link href={HOME} className="inline-flex items-center gap-2 rounded-btn border border-line bg-surface px-4 py-2 text-sm font-semibold text-navy hover:bg-cream"><ArrowLeft className="size-4" aria-hidden />Back to assessments</Link>}
       {adding && <NewAssessment onClose={() => setAdding(false)} />}

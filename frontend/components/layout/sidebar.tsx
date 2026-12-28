@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { Globe, LogOut, UserRound } from "lucide-react";
 import { clearSession, SIGNED_OUT_URL } from "@/lib/auth";
+import { useCan } from "@/lib/auth/access";
 import { workerApi } from "@/lib/api/worker";
 import { useClaimCount } from "@/lib/api/use-claim-count";
 import { useResource } from "@/lib/api/use-resource";
@@ -26,8 +27,11 @@ type SidebarProps = {
 
 export function Sidebar({ role, signedIn, collapsed, mobileOpen, onNavigate }: SidebarProps) {
   const pathname = usePathname();
-  const sections = navByRole[role];
-  const claimCount = useClaimCount(role === "admin" && signedIn);
+  const can = useCan();
+  const sections = navByRole[role]
+    .map((section) => ({ ...section, items: section.items.filter((item) => can(...(item.needs ?? []))) }))
+    .filter((section) => section.items.length > 0);
+  const claimCount = useClaimCount(role === "admin" && signedIn && can("tasks.view"));
   const { data: assignments, reload } = useResource(
     () => (role === "worker" ? workerApi.assignments() : Promise.resolve([])),
     [role],
@@ -57,7 +61,7 @@ export function Sidebar({ role, signedIn, collapsed, mobileOpen, onNavigate }: S
         <Logo compact={collapsed} />
       </div>
 
-      <nav className="no-scrollbar flex-1 overflow-y-auto overflow-x-hidden pb-6 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <nav className="sidebar-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6" style={{ scrollbarWidth: "none" }}>
         {sections.map((section) => (
           <div key={section.title} className="mt-5">
             <p

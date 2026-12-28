@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { DataTable, inputClass } from "@/components/ui/data-table";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { useResource } from "@/lib/api/use-resource";
+import { useCan } from "@/lib/auth/access";
 import { invoicesApi, type AdminInvoice } from "@/lib/api/invoices";
 import { errorMessage } from "@/lib/api/worker";
 import { dateOnly, dateTime, money, PAYMENT_LABEL, words } from "@/lib/order-labels";
@@ -24,6 +25,7 @@ export function InvoicesView() {
   const [failure, setFailure] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const requests = useRef(new Map<string, string>());
+  const canEdit = useCan()("finance.edit");
   const { data, error, loading, reload } = useResource(() => invoicesApi.list(search, status, page), [search, status, page]);
 
   async function open(invoice: AdminInvoice) {
@@ -50,7 +52,7 @@ export function InvoicesView() {
       <select aria-label="Invoice payment status" value={status} onChange={event => { setStatus(event.target.value); setPage(0); }} className={`${inputClass} w-auto`}>
         <option value="all">All statuses</option><option value="unpaid">Unpaid</option><option value="deposit_paid">Deposit paid</option><option value="secured">Secured</option><option value="paid">Paid</option><option value="refunded">Refunded</option>
       </select>
-      <Button onClick={() => { setCreating(true); setFailure(null); setMessage(null); }}><Plus className="size-4" />Create invoice</Button>
+      {canEdit && <Button onClick={() => { setCreating(true); setFailure(null); setMessage(null); }}><Plus className="size-4" />Create invoice</Button>}
     </div>
     {!preview && <><InlineError message={failure} />{message && <p role="status" className="text-sm text-success-ink">{message}</p>}</>}
     {loading && !data ? <LoadingCard rows={5} /> : error || !data ? <ErrorCard error={error} onRetry={reload} /> : <Card>
@@ -63,7 +65,7 @@ export function InvoicesView() {
           <td className="text-xs text-muted">{invoice.delivery.status === "sent" ? "Sent" : invoice.delivery.status === "queued" ? "Queued" : "Not sent"}</td>
           <td className="whitespace-nowrap text-xs">{dateOnly(invoice.created_at)}</td>
           <td><div className="flex justify-end gap-2"><Button variant="secondary" className="px-3 py-2" disabled={busy !== null} aria-label={`View ${invoice.number}`} onClick={() => void open(invoice)}><Eye className="size-4" /></Button>
-            <Button className="px-3 py-2" disabled={busy !== null || invoice.expired} onClick={() => void open(invoice)}><Send className="size-3.5" />{invoice.delivery.status === "sent" ? "Resend" : "Send"}</Button></div></td>
+            {canEdit && <Button className="px-3 py-2" disabled={busy !== null || invoice.expired} onClick={() => void open(invoice)}><Send className="size-3.5" />{invoice.delivery.status === "sent" ? "Resend" : "Send"}</Button>}</div></td>
         </tr>)}
       </DataTable>}
     </Card>}
@@ -82,7 +84,7 @@ export function InvoicesView() {
         {preview.delivery.status === "queued" && <p className="text-xs text-muted">Email queued{!preview.email_configured && " · delivery is not configured"}</p>}
         <InlineError message={failure} />{message && <p role="status" className="text-xs text-success-ink">{message}</p>}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3"><Link href={`/admin/orders/${preview.order_id}`} className="text-xs font-semibold text-violet hover:underline">Order details</Link>
-          <Button disabled={busy !== null || preview.expired} onClick={() => void send(preview)}><Send className="size-4" />{busy ? "Queuing…" : preview.delivery.status === "sent" ? "Send again" : "Send to client"}</Button></div>
+          {canEdit && <Button disabled={busy !== null || preview.expired} onClick={() => void send(preview)}><Send className="size-4" />{busy ? "Queuing…" : preview.delivery.status === "sent" ? "Send again" : "Send to client"}</Button>}</div>
       </div>
     </Modal>}
   </div>;

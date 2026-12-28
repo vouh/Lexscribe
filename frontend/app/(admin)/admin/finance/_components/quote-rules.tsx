@@ -6,6 +6,7 @@ import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { inputClass } from "@/components/ui/data-table";
 import { operationsApi, type QuoteRules } from "@/lib/api/operations";
 import { useResource } from "@/lib/api/use-resource";
+import { Can } from "@/lib/auth/access";
 import { errorMessage } from "@/lib/api/worker";
 import { words } from "@/lib/order-labels";
 
@@ -50,7 +51,7 @@ export function QuoteRulesCard() {
           </fieldset>
         ))}
         <InlineError message={failure} />
-        <div className="flex items-center gap-3"><Button disabled={busy}>{busy ? "Saving…" : "Save quote rules"}</Button>{saved && <span role="status" className="text-success-ink">Saved</span>}</div>
+        <div className="flex items-center gap-3"><Can need="finance.edit"><Button disabled={busy}>{busy ? "Saving…" : "Save quote rules"}</Button></Can>{saved && <span role="status" className="text-success-ink">Saved</span>}</div>
       </form>
     </Card>
   );

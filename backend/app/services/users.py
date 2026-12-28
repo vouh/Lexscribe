@@ -24,6 +24,7 @@ from app.schemas.admin_users import (
 )
 from app.security.auth.invite import deliver_account_invite, generate_placeholder_password, mint_invite_url
 from app.security.auth.passwords import hash_password
+from app.services import roles
 
 # Who may assign which roles. Admins can create other admins and any operational role.
 # Only an existing super admin can grant super_admin. Certifier is retired: old accounts keep it, nobody new gets it.
@@ -90,6 +91,7 @@ def _out(u: User) -> dict:
         "ai_enabled": bool(u.worker_profile.ai_enabled) if u.worker_profile else False,
         "must_change_password": bool(u.must_change_password),
         "created_at": u.created_at,
+        "has_access": u.role != UserRole.ADMIN or u.access_role_id is not None,
     }
 
 
@@ -200,6 +202,8 @@ def update_user(db: Session, actor: User, user_id: uuid.UUID, body: ManagedUserP
         _assert_can_assign(actor, role)
         if role != user.role:
             changes["role"] = f"{user.role.value} -> {role.value}"
+            # Staff start with no access: a super admin picks their role on the Roles page.
+            roles.clear(db, user)
             user.role = role
             user.mfa_enabled = role != UserRole.CLIENT
             if role in WORKER_ROLES:
@@ -300,4 +304,7 @@ def _load_mutable(db: Session, actor: User, user_id: uuid.UUID) -> User:
         raise Forbidden("You cannot change your own role or status", code="SELF_CHANGE")
     if user.role == UserRole.SUPER_ADMIN:
         raise Forbidden("Super admin accounts cannot be changed here", code="SUPER_ADMIN_LOCKED")
+    # Otherwise someone could take over a colleague's account to gain what their own role does not allow.
+    if user.role == UserRole.ADMIN and actor.role != UserRole.SUPER_ADMIN:
+        raise Forbidden("Only a super admin can change staff accounts", code="STAFF_LOCKED")
     return user

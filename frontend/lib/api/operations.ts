@@ -1,6 +1,7 @@
 /** Admin operations and account endpoints. Mirrors backend/app/api/v1/operations.py and account.py. */
 
 import { api } from "./client";
+import { notifyFinancialChange } from "./financial-changes";
 import type { Order, Quote } from "./production";
 
 const json = (method: string, body?: unknown): RequestInit => ({ method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -73,8 +74,11 @@ export const operationsApi = {
   overview: (query: string) => api<AdminOverview>(`/admin/overview?${query}`),
   orders: () => api<Order[]>("/admin/orders"),
   order: (id: string) => api<AdminOrder>(`/admin/orders/${id}`),
-  issueQuote: (id: string, body: { amount: string; reason: string }) =>
-    api(`/admin/orders/${id}/quote`, json("POST", body)),
+  issueQuote: async (id: string, body: { amount: string; reason: string }) => {
+    const quote = await api(`/admin/orders/${id}/quote`, json("POST", body));
+    notifyFinancialChange({ orderId: id });
+    return quote;
+  },
   setStage: (id: string, stage: string) => api<Order>(`/admin/orders/${id}/stage`, json("PUT", { stage })),
   attachFile: (id: string, deliveryId: string, file: File) =>
     api(`/admin/orders/${id}/deliveries/${deliveryId}/attachments`, {

@@ -10,6 +10,7 @@ import { TrendChart } from "@/components/ui/trend-chart";
 import { DataTable } from "@/components/ui/data-table";
 import { operationsApi } from "@/lib/api/operations";
 import { useResource } from "@/lib/api/use-resource";
+import { useCan } from "@/lib/auth/access";
 import { dateOnly, dateTime, money, stageInfo } from "@/lib/order-labels";
 import { taskType } from "@/lib/worker-labels";
 
@@ -54,6 +55,7 @@ function LatestOrders() {
 
 export default function AdminOverviewPage() {
   const [period, setPeriod] = useState(ALL_TIME);
+  const can = useCan();
   const query = periodQuery(period);
   const { data, error, loading, reload } = useResource(() => operationsApi.overview(query), [query]);
   const filter = <PeriodFilter value={period} onChange={setPeriod} />;
@@ -77,8 +79,7 @@ export default function AdminOverviewPage() {
           ["Open orders", data.kpis.orders - statuses.delivered - statuses.settlement_eligible],
           ["Tasks in progress", kpis.transcriptions_active],
           ["Tasks completed", kpis.transcriptions_completed],
-          ["Paid so far", money(kpis.received)],
-          ["Still to be paid", money(kpis.still_to_pay)],
+          ...(can("finance.view") ? [["Paid so far", money(kpis.received)], ["Still to be paid", money(kpis.still_to_pay)]] : []),
         ].map(([label, value]) => (
           <div key={label} className="dashboard-stat-card rounded-btn border px-4 py-2.5">
             <dt className="truncate text-xs text-muted" title={String(label)}>{label}</dt>
@@ -88,7 +89,7 @@ export default function AdminOverviewPage() {
       </dl>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="min-w-0 lg:col-span-2">
+        {can("finance.view") && <Card className="min-w-0 lg:col-span-2">
           <h2 className={title}>Payments so far</h2>
           <TrendChart
             label="Client payments"
@@ -100,7 +101,7 @@ export default function AdminOverviewPage() {
             format={(value) => money(value)}
             axis={axisMoney}
           />
-        </Card>
+        </Card>}
         <OrdersByStage statuses={statuses} />
       </div>
 
@@ -122,7 +123,7 @@ export default function AdminOverviewPage() {
         </Card>
       </div>
 
-      <LatestOrders />
+      {can("orders.view") && <LatestOrders />}
 
       {waiting.length > 0 && (
         <ul aria-label="Needs attention" className="flex flex-wrap gap-2">
@@ -138,7 +139,7 @@ export default function AdminOverviewPage() {
           <DataTable headers={["Order", "Task", "Worker", "Due", "State"]}>
             {data.deadlines.map((d) => (
               <tr key={`${d.order_id}-${d.role}-${d.due_at}`}>
-                <td><Link href={`/admin/orders/${d.order_id}`} className="font-semibold text-violet">View order</Link></td>
+                <td>{can("orders.view") ? <Link href={`/admin/orders/${d.order_id}`} className="font-semibold text-violet">View order</Link> : "—"}</td>
                 <td>{taskType(d.role)}</td>
                 <td>{d.worker ?? "Unassigned"}</td>
                 <td>{dateTime(d.due_at)}</td>

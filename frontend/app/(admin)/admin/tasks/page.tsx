@@ -5,13 +5,13 @@ import Link from "next/link";
 import { Pencil, Plus, Send, Search, Trash2, X } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-modal-provider";
 import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
-import { Badge, Button, Card } from "@/components/ui/primitives";
+import { Button, Card } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { adminApi, type AdminTask } from "@/lib/api/admin";
 import { caseTypeLabel, statusMeta, transcriptTypeLabel, taskType } from "@/lib/worker-labels";
-import { formatCurrency } from "@/lib/utils";
 import { useResource } from "@/lib/api/use-resource";
-import { money, PAYMENT_LABEL, stageInfo, words } from "@/lib/order-labels";
+import { useCan } from "@/lib/auth/access";
+import { stageInfo } from "@/lib/order-labels";
 import { errorMessage } from "@/lib/api/worker";
 import { notifyClaimsChanged } from "@/lib/api/use-claim-count";
 import { EditTaskDialog } from "./_components/edit-task-dialog";
@@ -36,6 +36,7 @@ export default function AdminTasksPage() {
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const confirm = useConfirm();
+  const can = useCan();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [roleFilter, setRoleFilter] = useState("all");
@@ -98,13 +99,13 @@ export default function AdminTasksPage() {
         <option value="all">All task types</option><option value="transcriber">Transcription</option>
         <option value="proofreader">Proofreading</option>
       </select>
-      <Button onClick={() => { setFormMounted(true); setAddOpen(true); }}><Plus className="size-4" aria-hidden />Add task</Button>
+      {can("tasks.edit") && <Button onClick={() => { setFormMounted(true); setAddOpen(true); }}><Plus className="size-4" aria-hidden />Add task</Button>}
     </div>
     <InlineError message={failure} />
     {notice && <p role="status" className="rounded-btn bg-success-tint px-4 py-3 text-sm text-success-ink">{notice}</p>}
     {loading && !data ? <LoadingCard rows={5} /> : error ? <ErrorCard error={error} onRetry={reload} /> :
       <Card>
-        {filtered.length > 0 && <div className="mb-4 border-b border-line-neutral pb-4"><DeleteSelection ids={filtered.filter((task) => !task.delete_blocker).map((task) => task.id)} selected={selected} onChange={setSelected} onDelete={(ids) => void remove(ids)} busy={deleting} /></div>}
+        {can("tasks.delete") && filtered.length > 0 && <div className="mb-4 border-b border-line-neutral pb-4"><DeleteSelection ids={filtered.filter((task) => !task.delete_blocker).map((task) => task.id)} selected={selected} onChange={setSelected} onDelete={(ids) => void remove(ids)} busy={deleting} /></div>}
         <TaskList tasks={filtered} empty={tasks.length ? "No tasks match your filters." : "No tasks yet. Add a task to get started."}
         selected={selected} busy={deleting} onSelect={(id) => setSelected((now) => toggleSelected(now, id))}
         onEdit={(task) => setEditing(task.id)} onDelete={(task) => void remove([task.id])}
@@ -145,13 +146,15 @@ function TaskList({
   onDelete: (task: AdminTask) => void;
   onActions: (task: AdminTask) => void;
 }) {
+  const can = useCan();
+  const [send, act] = [can("orders.send"), can("orders.send", "tasks.assign")];
   if (!tasks.length) return <p className="py-6 text-sm text-muted">{empty}</p>;
   return (
     <div className="divide-y divide-line-neutral">
       {tasks.map((task) => (
         <div key={task.id} className="flex flex-wrap items-center gap-4 py-4 first:pt-0 last:pb-0">
-          <input type="checkbox" aria-label={`Select ${task.order.matter_name || "Task"} ${taskType(task.role)}`} checked={!task.delete_blocker && selected.includes(task.id)}
-            disabled={busy || !!task.delete_blocker} title={task.delete_blocker ? `Can't be deleted: ${task.delete_blocker}` : undefined} onChange={() => onSelect(task.id)} />
+          {can("tasks.delete") && <input type="checkbox" aria-label={`Select ${task.order.matter_name || "Task"} ${taskType(task.role)}`} checked={!task.delete_blocker && selected.includes(task.id)}
+            disabled={busy || !!task.delete_blocker} title={task.delete_blocker ? `Can't be deleted: ${task.delete_blocker}` : undefined} onChange={() => onSelect(task.id)} />}
           <div className="min-w-0 flex-1 basis-4/5 sm:basis-0">
             <p className="font-semibold text-navy">
               {task.order.matter_name || caseTypeLabel[task.order.case_type]}
@@ -166,20 +169,14 @@ function TaskList({
               {task.worker_name || task.worker_email ? `Assigned to ${task.worker_name || task.worker_email}` : "Open to eligible workers"}
             </p>
           </div>
-          <dl className="grid shrink-0 grid-cols-3 gap-x-6 text-sm text-navy">
-            <div><dt className="text-xs text-muted">Client pays</dt><dd className="font-semibold tabular-nums">{task.client_price ? money(task.client_price.amount, task.client_price.currency) : <span className="font-normal text-muted">{task.company_owned ? "Not billed" : "No invoice"}</span>}</dd>
-              {task.client_price && task.payment_status && <dd className="mt-1"><Badge tone={task.payment_status === "paid" ? "success" : task.payment_status === "refunded" ? "error" : "warning"}>{PAYMENT_LABEL[task.payment_status] ?? words(task.payment_status)}</Badge></dd>}</div>
-            <div><dt className="text-xs text-muted">Worker gets</dt><dd className="font-semibold tabular-nums">{formatCurrency(task.estimated_pay, task.pay_currency)}</dd></div>
-            <div><dt className="text-xs text-muted">Margin</dt><dd className="font-semibold tabular-nums">{task.margin ? money(task.margin.amount, task.margin.currency) : <span className="font-normal text-muted">—</span>}</dd></div>
-          </dl>
           <TaskStatus task={task} />
           <div className="flex flex-wrap items-center gap-2">
             <Link href={`/admin/tasks/${task.id}/details`} aria-label={`Details: ${task.order.matter_name || "Task"} ${taskType(task.role)}`}
               className="inline-flex items-center justify-center rounded-btn border border-line px-4 py-2.5 text-sm font-semibold text-navy hover:bg-cream">Details</Link>
-            {!task.company_owned && task.deliveries?.[0] && !task.deliveries[0].pushed_at && <Button className="px-4 py-2.5" aria-label={`Push to client: ${task.order.matter_name || "Task"}`} onClick={() => onActions(task)}><Send className="size-4" aria-hidden />Push to client</Button>}
-            <Button className="px-4 py-2.5" variant={task.deliveries?.[0] && !task.deliveries[0].pushed_at ? "secondary" : "primary"} aria-label={`Actions: ${task.order.matter_name || "Task"} ${taskType(task.role)}`} onClick={() => onActions(task)}>Actions</Button>
-            <Button className="px-3 py-2.5" variant="secondary" disabled={busy} aria-label={`Edit: ${task.order.matter_name || "Task"} ${taskType(task.role)}`} onClick={() => onEdit(task)}><Pencil className="size-4" aria-hidden />Edit</Button>
-            <Button className="px-3 py-2.5" variant="secondary" disabled={busy || !!task.delete_blocker} title={task.delete_blocker ? `Can't be deleted: ${task.delete_blocker}` : "Delete"} aria-label={`Delete: ${task.order.matter_name || "Task"} ${taskType(task.role)}`} onClick={() => onDelete(task)}><Trash2 className="size-4" aria-hidden /></Button>
+            {send && !task.company_owned && task.deliveries?.[0] && !task.deliveries[0].pushed_at && <Button className="px-4 py-2.5" aria-label={`Push to client: ${task.order.matter_name || "Task"}`} onClick={() => onActions(task)}><Send className="size-4" aria-hidden />Push to client</Button>}
+            {act && <Button className="px-4 py-2.5" variant={task.deliveries?.[0] && !task.deliveries[0].pushed_at ? "secondary" : "primary"} aria-label={`Actions: ${task.order.matter_name || "Task"} ${taskType(task.role)}`} onClick={() => onActions(task)}>Actions</Button>}
+            {can("tasks.edit") && <Button className="px-3 py-2.5" variant="secondary" disabled={busy} aria-label={`Edit: ${task.order.matter_name || "Task"} ${taskType(task.role)}`} onClick={() => onEdit(task)}><Pencil className="size-4" aria-hidden />Edit</Button>}
+            {can("tasks.delete") && <Button className="px-3 py-2.5" variant="secondary" disabled={busy || !!task.delete_blocker} title={task.delete_blocker ? `Can't be deleted: ${task.delete_blocker}` : "Delete"} aria-label={`Delete: ${task.order.matter_name || "Task"} ${taskType(task.role)}`} onClick={() => onDelete(task)}><Trash2 className="size-4" aria-hidden /></Button>}
           </div>
         </div>
       ))}

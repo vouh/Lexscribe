@@ -29,7 +29,7 @@ from app.repositories import assignments as assignments_repo
 from app.repositories import orders as orders_repo
 from app.repositories import transcripts as transcripts_repo
 from app.schemas.worker import AssignmentOut, OrderSummary
-from app.services import eligibility
+from app.services import access, eligibility
 
 # What a worker sees in their queue. Declined offers drop out.
 VISIBLE_STATUSES = (
@@ -108,14 +108,16 @@ def task_board(db: Session, worker: User) -> list[Assignment]:
     return assignments_repo.tasks_for_worker(db, worker.id)
 
 
-def get_scoped(db: Session, worker: User, assignment_id: uuid.UUID) -> Assignment:
+def get_scoped(db: Session, worker: User, assignment_id: uuid.UUID, *, change: bool = False) -> Assignment:
     """Load an assignment only if it belongs to this worker. Others get 404, never 403 (no existence leak).
 
-    Super admins may open any assignment (worker dashboard oversight / local testing).
+    Super admins may open any assignment (worker dashboard oversight / local testing). Other staff need a role that
+    covers tasks or QA for work that is not their own, and more than viewing to `change` it.
     """
     if worker.role in ADMIN_ROLES or str(getattr(worker.role, "value", worker.role)) == "super_admin":
         a = assignments_repo.get_task(db, assignment_id)
-        if a is None or a.status == AssignmentStatus.DECLINED:
+        needs = ("tasks.edit", "qa.approve") if change else ("tasks.view", "qa.view")
+        if a is None or a.status == AssignmentStatus.DECLINED or (a.worker_id != worker.id and not access.can(db, worker, *needs)):
             raise NotFound("Assignment not found")
         return a
     a = assignments_repo.get_for_worker(db, worker.id, assignment_id)
@@ -136,7 +138,7 @@ def require_editable(a: Assignment) -> None:
 
 
 def accept(db: Session, worker: User, assignment_id: uuid.UUID) -> Assignment:
-    a = get_scoped(db, worker, assignment_id)
+    a = get_scoped(db, worker, assignment_id, change=True)
     if a.status != AssignmentStatus.OFFERED:
         raise Conflict(f"Assignment is already {a.status}")
     from app.services.intake import require_payment, require_recordings
@@ -161,7 +163,7 @@ def accept(db: Session, worker: User, assignment_id: uuid.UUID) -> Assignment:
 
 
 def decline(db: Session, worker: User, assignment_id: uuid.UUID, reason: str) -> Assignment:
-    a = get_scoped(db, worker, assignment_id)
+    a = get_scoped(db, worker, assignment_id, change=True)
     if a.status != AssignmentStatus.OFFERED:
         raise Conflict("Only offers can be declined")
     a.status = AssignmentStatus.DECLINED
@@ -194,7 +196,7 @@ def submit(
     from app.validation.coverage import require_confirmed
     from app.validation.format_lint import BLOCKING
 
-    a = get_scoped(db, worker, assignment_id)
+    a = get_scoped(db, worker, assignment_id, change=True)
     require_editable(a)
     if a.role != AssignmentRole.TRANSCRIBER:
         raise DomainError("Proofreaders submit a QA review instead", code="WRONG_ROLE")

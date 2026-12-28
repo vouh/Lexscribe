@@ -88,6 +88,8 @@ class SessionOut(BaseModel):
     home: str
     permissions: list[str]
     super_admin: bool
+    # Staff with the Read Only role: every page, no changes.
+    read_only: bool = False
     must_change_password: bool = False
 
 

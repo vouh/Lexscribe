@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 
 from app.models.contact import ContactMessage
 from app.schemas.deletion import DeleteIds
-from app.security.rbac import CurrentAdmin, DbSession
+from app.security.rbac import CurrentAdmin, DbSession, require_permission
 
 router = APIRouter(tags=["contact"])
 
@@ -75,12 +75,12 @@ def create_contact(body: ContactIn, request: Request, db: DbSession) -> dict:
     db.add(message)
     from app.services import notify
 
-    notify.send(db, notify.admins(db), "contact_message", detail=body.topic, href="/admin/contact-messages")
+    notify.send(db, notify.admins(db, "contact_message"), "contact_message", detail=body.topic, href="/admin/contact-messages")
     db.commit()
     return {"ok": True}
 
 
-@router.get("/admin/contact-messages")
+@router.get("/admin/contact-messages", dependencies=[require_permission("enquiries.view")])
 def list_contacts(
     _: CurrentAdmin,
     db: DbSession,
@@ -112,7 +112,7 @@ def list_contacts(
     }
 
 
-@router.patch("/admin/contact-messages/{message_id}")
+@router.patch("/admin/contact-messages/{message_id}", dependencies=[require_permission("enquiries.edit")])
 def update_contact(message_id: uuid.UUID, body: ContactStatusIn, _: CurrentAdmin, db: DbSession) -> dict:
     message = db.get(ContactMessage, message_id)
     if message is None:
@@ -122,7 +122,7 @@ def update_contact(message_id: uuid.UUID, body: ContactStatusIn, _: CurrentAdmin
     return {"ok": True}
 
 
-@router.post("/admin/contact-messages/delete")
+@router.post("/admin/contact-messages/delete", dependencies=[require_permission("enquiries.delete")])
 def delete_contacts(body: DeleteIds, admin: CurrentAdmin, db: DbSession):
     from app import audit
 
@@ -137,6 +137,6 @@ def delete_contacts(body: DeleteIds, admin: CurrentAdmin, db: DbSession):
     return {"deleted": len(rows)}
 
 
-@router.delete("/admin/contact-messages/{message_id}")
+@router.delete("/admin/contact-messages/{message_id}", dependencies=[require_permission("enquiries.delete")])
 def delete_contact(message_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
     return delete_contacts(DeleteIds(ids=[message_id]), admin, db)

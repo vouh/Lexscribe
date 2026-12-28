@@ -22,6 +22,8 @@ class ManagedUserOut(BaseModel):
     ai_enabled: bool = True
     must_change_password: bool = False
     created_at: datetime
+    # False for staff who have no access role yet, so they can sign in but open nothing.
+    has_access: bool = True
 
 
 class ManagedUserCreateOut(ManagedUserOut):

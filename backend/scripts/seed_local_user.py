@@ -16,7 +16,9 @@ from pathlib import Path
 # Allow `python scripts/seed_local_user.py` from backend/
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.models import User, WorkerProfile  # noqa: E402
+from sqlalchemy import select  # noqa: E402
+
+from app.models import AccessRole, User, WorkerProfile  # noqa: E402
 from app.models.enums import ClearanceLevel, UserRole, UserStatus, VerificationStatus  # noqa: E402
 from app.repositories import users as users_repo  # noqa: E402
 from app.repositories.session import get_sessionmaker  # noqa: E402
@@ -52,6 +54,12 @@ def _ensure_worker_profile(db, user: User) -> None:
     profile.nda_signed_at = profile.nda_signed_at or now
     profile.onboarding_test_passed_at = profile.onboarding_test_passed_at or now
     profile.last_assessment_passed_at = profile.last_assessment_passed_at or now
+
+
+def _give_full_access(db, user) -> None:
+    """A local admin gets the Admin role the migrations create, so every page opens."""
+    if user.role == UserRole.ADMIN and user.access_role_id is None:
+        user.access_role_id = db.scalar(select(AccessRole.id).where(AccessRole.name == "Admin"))
 
 
 def main() -> None:
@@ -90,6 +98,7 @@ def main() -> None:
             db.add(user)
             db.flush()
             _ensure_worker_profile(db, user)
+            _give_full_access(db, user)
             db.commit()
             print(f"Created {role.value} user {email} (@{username})")
         else:
@@ -100,6 +109,7 @@ def main() -> None:
             user.full_name = args.name or user.full_name
             user.username = username
             _ensure_worker_profile(db, user)
+            _give_full_access(db, user)
             db.commit()
             print(f"Updated {role.value} user {email} (@{username})")
         print("Sign in at /login with that email and the password you passed (default LexScribe1!).")

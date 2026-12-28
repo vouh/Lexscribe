@@ -14,7 +14,7 @@ import {
 } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
 import { ApiError } from "@/lib/api/client";
-import { publicApi } from "@/lib/api/public";
+import { useCan, useSession } from "@/lib/auth/access";
 import { cn } from "@/lib/utils";
 
 function actionError(e: unknown): string {
@@ -110,11 +110,12 @@ function TaskRoleChecks({ skills, onChange }: { skills: string[]; onChange: (ski
 
 export function UserManagement() {
   const { data, error, loading, reload } = useResource(() => adminApi.users());
-  const session = useResource(() => publicApi.session());
-  const superAdmin = session.data?.super_admin ?? false;
+  const superAdmin = useSession()?.super_admin ?? false;
+  const canEdit = useCan()("users.edit");
   const roles = assignableFor(superAdmin);
 
   const status = useStatus();
+  const pathname = usePathname();
   const [selected, setSelected] = useState<ManagedUser | null>(null);
   const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -201,6 +202,9 @@ export function UserManagement() {
                         <ShieldCheck className="size-3" />
                         {roleLabel(u)}
                       </span>
+                      {!u.has_access && u.status === "active" && (superAdmin
+                        ? <Link href={`${pathname}?tab=roles&account=${u.id}`} className="ml-2 text-xs font-semibold text-error hover:underline">No access yet. Give a role</Link>
+                        : <span className="ml-2 text-xs text-error">No access yet</span>)}
                     </td>
                     <td className="px-5 py-3">
                       <span
@@ -213,7 +217,7 @@ export function UserManagement() {
                       </span>
                     </td>
                     <td className="px-5 py-3 text-right">
-                      <Button
+                      {canEdit && (superAdmin || u.role !== "admin") && <Button
                         variant="ghost"
                         onClick={() => {
                           setSelected(u);
@@ -221,7 +225,7 @@ export function UserManagement() {
                         }}
                       >
                         Manage
-                      </Button>
+                      </Button>}
                     </td>
                   </tr>
                 ))}
@@ -373,6 +377,10 @@ function AccountModal({
                 ))}
               </select>
             </div>
+          )}
+
+          {role === "admin" && user.role !== "admin" && (
+            <p className="text-xs text-muted">They can open the admin dashboard once a super admin gives them a role in Roles & access.</p>
           )}
 
           {!pending && !locked && isWorkerRole(role) && (

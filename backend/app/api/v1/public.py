@@ -1,6 +1,7 @@
 """Public surface: password recovery and OTP (no auth required)."""
 
 from fastapi import APIRouter, Response
+from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.errors import Conflict, DomainError
@@ -28,7 +29,7 @@ from app.security.auth import recovery as password_recovery
 from app.security.auth.passwords import hash_password, verify_password
 from app.security.rbac import CurrentUser, DbSession
 from app.security.rbac.roles import PERMISSIONS, home_for
-from app.services import notify
+from app.services import access, notify
 from app.services.commercial_settings import public_pricing
 
 router = APIRouter(prefix="/public", tags=["public"])
@@ -40,8 +41,8 @@ def pricing(db: DbSession) -> dict:
     return public_pricing(db)
 
 
-def _session(user: User) -> SessionOut:
-    permissions = list(PERMISSIONS[user.role])
+def _session(db: Session, user: User) -> SessionOut:
+    permissions = [*PERMISSIONS[user.role], *sorted(access.permissions_for(db, user))]
     if user.role == UserRole.ADMIN and user.worker_profile is not None and user.mfa_enabled:
         permissions.append("worker:self")
     return SessionOut(
@@ -52,6 +53,7 @@ def _session(user: User) -> SessionOut:
         home=home_for(user.role),
         permissions=permissions,
         super_admin=user.role == UserRole.SUPER_ADMIN,
+        read_only=access.is_read_only(db, user),
         must_change_password=bool(user.must_change_password),
     )
 
@@ -74,7 +76,7 @@ def login(body: LoginIn, response: Response, db: DbSession) -> SessionOut:
     """Development sign-in: sets the httpOnly session cookie the API reads on every request."""
     user, token, max_age = local.sign_in(db, body.email, body.password, body.code)
     _set_session_cookie(response, token, max_age)
-    return _session(user)
+    return _session(db, user)
 
 
 @router.post("/register/start", response_model=RegisterStartOut)
@@ -119,7 +121,7 @@ def register(body: RegisterIn, db: DbSession) -> RegisterOut:
         role=body.role,
         email_proof=body.email_proof,
     )
-    notify.send(db, notify.admins(db), "account_pending", detail=body.role, href="/admin/settings?tab=users")
+    notify.send(db, notify.admins(db, "account_pending"), "account_pending", detail=body.role, href="/admin/settings?tab=users")
     db.commit()
     return RegisterOut(
         ok=True,
@@ -130,9 +132,9 @@ def register(body: RegisterIn, db: DbSession) -> RegisterOut:
 
 
 @router.get("/session", response_model=SessionOut)
-def session(user: CurrentUser) -> SessionOut:
+def session(user: CurrentUser, db: DbSession) -> SessionOut:
     """The signed-in account (401 when there is no valid session cookie or token)."""
-    return _session(user)
+    return _session(db, user)
 
 
 @router.post("/logout")

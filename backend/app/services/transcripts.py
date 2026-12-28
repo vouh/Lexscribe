@@ -362,7 +362,7 @@ def split_segment(db: Session, worker: User, segment_id: uuid.UUID, body: Segmen
 def create_segment(db: Session, worker: User, assignment_id: uuid.UUID, body: SegmentCreate) -> SegmentCreated:
     """Insert at the captured audio time and close the preceding manual window."""
     from app.documents.actions import ACTION_PHRASES, action_text
-    a = assignments.get_scoped(db, worker, assignment_id)
+    a = assignments.get_scoped(db, worker, assignment_id, change=True)
     assignments.require_editable(a)
     if body.end_ms < body.start_ms:
         raise DomainError("end_ms must be after start_ms", code="INVALID_RANGE")
@@ -420,7 +420,7 @@ def create_segment(db: Session, worker: User, assignment_id: uuid.UUID, body: Se
 
 
 def add_speaker(db: Session, worker: User, assignment_id: uuid.UUID, body: SpeakerIn) -> SpeakerOut:
-    a = assignments.get_scoped(db, worker, assignment_id)
+    a = assignments.get_scoped(db, worker, assignment_id, change=True)
     assignments.require_editable(a)
     if transcripts_repo.speaker_label_taken(db, a.order_id, body.label):
         raise Conflict(f"Speaker {body.label} already exists")

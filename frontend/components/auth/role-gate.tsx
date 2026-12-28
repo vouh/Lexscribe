@@ -2,11 +2,14 @@
 
 import { Suspense, useEffect, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { navByRole, pageNeeds, roleMeta } from "@/components/layout/nav-config";
 import { Skeleton } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api/client";
 import { publicApi } from "@/lib/api/public";
 import { useResource } from "@/lib/api/use-resource";
+import { allows, SessionProvider } from "@/lib/auth/access";
 import { canAccessArea, type AppRole } from "@/lib/auth/session";
 
 /**
@@ -29,7 +32,8 @@ export function RoleGate({ area, children }: { area: AppRole; children: ReactNod
 function RoleGateContent({ area, children }: { area: AppRole; children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { data, error } = useResource(() => publicApi.session());
+  // Checked again now and then, so a changed role shows without signing out.
+  const { data, error } = useResource(() => publicApi.session(), [], 60_000);
 
   const signedOut = error instanceof ApiError && error.status === 401;
   const allowed = data !== null && canAccessArea(data, area);
@@ -42,8 +46,15 @@ function RoleGateContent({ area, children }: { area: AppRole; children: ReactNod
   }, [signedOut, allowed, data, pathname, router]);
 
   const failed = error !== null && !signedOut;
+  // Staff see the pages their role covers. The menu's first page stands in for one it doesn't, such as the overview.
+  const open = allowed && allows(data, pageNeeds(pathname, area));
+  const firstPage = allowed && !open
+    ? navByRole[area].flatMap((section) => section.items).find((item) => item.needs && allows(data, item.needs))?.href : undefined;
+  const landing = pathname === roleMeta[area].home;
+  useEffect(() => { if (landing && firstPage) router.replace(firstPage); }, [landing, firstPage, router]);
 
   return (
+    <SessionProvider value={data}>
     <DashboardShell
       role={area}
       userName={allowed ? data.username : ""}
@@ -51,7 +62,14 @@ function RoleGateContent({ area, children }: { area: AppRole; children: ReactNod
       dashboardAreas={dashboardAreas}
     >
       {/* A CSS class, not the `hidden` attribute: React defers rendering of subtrees under `hidden`. */}
-      <div className={allowed ? undefined : "hidden"}>{children}</div>
+      {/* Staff pages wait for the session, so a page outside someone's role never asks for its data. */}
+      {(area === "admin" ? open : true) && <div className={allowed ? undefined : "hidden"}>{children}</div>}
+      {allowed && !open && !(landing && firstPage) && (
+        <div className="py-16 text-center text-sm text-navy">
+          <p className="font-semibold">{firstPage ? "Your role doesn't include this page." : "You don't have a role yet."}</p>
+          <p className="mt-1 text-muted">{firstPage ? <>Ask a super admin if you need it, or <Link href={firstPage} className="font-semibold text-violet hover:underline">go to your first page</Link>.</> : "Ask a super admin to give you one."}</p>
+        </div>
+      )}
       {!allowed &&
         (failed ? (
           <p role="alert" className="py-16 text-center text-sm text-navy-soft">
@@ -64,6 +82,7 @@ function RoleGateContent({ area, children }: { area: AppRole; children: ReactNod
           </div>
         ))}
     </DashboardShell>
+    </SessionProvider>
   );
 }
 

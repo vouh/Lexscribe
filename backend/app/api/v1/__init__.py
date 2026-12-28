@@ -8,6 +8,7 @@ from . import qa_analysis
 from . import assessment_practical
 from . import invoices
 from . import work
+from . import access
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(public.router)
@@ -24,3 +25,4 @@ router.include_router(qa_analysis.router)
 router.include_router(assessment_practical.router)
 router.include_router(invoices.router)
 router.include_router(work.router)
+router.include_router(access.router)

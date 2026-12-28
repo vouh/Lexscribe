@@ -49,7 +49,7 @@ def quality_for(db: Session, worker: User) -> QualityOut:
 
 def submit_review(db: Session, reviewer: User, assignment_id: uuid.UUID, body: QaReviewIn) -> QaReviewOut:
     """A proofreader scores the transcriber's submission and either approves it or returns it for rework."""
-    mine = assignments.get_scoped(db, reviewer, assignment_id)
+    mine = assignments.get_scoped(db, reviewer, assignment_id, change=True)
     assignments.require_editable(mine)
     if mine.role != AssignmentRole.PROOFREADER:
         raise DomainError("Only proofreader assignments record QA reviews", code="WRONG_ROLE")

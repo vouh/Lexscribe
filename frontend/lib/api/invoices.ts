@@ -1,4 +1,5 @@
 import { api } from "./client";
+import { notifyFinancialChange } from "./financial-changes";
 import type { Quote } from "./production";
 
 export type AdminInvoice = {
@@ -20,6 +21,10 @@ export const invoicesApi = {
   list: (search: string, status: string, page: number) => api<{ items: AdminInvoice[]; has_more: boolean }>(`/admin/invoices?${new URLSearchParams({ q: search, status, offset: String(page * 50) })}`),
   options: () => api<InvoiceOptions>("/admin/invoices/options"),
   get: (id: string) => api<AdminInvoice>(`/admin/invoices/${id}`),
-  create: (body: InvoiceInput) => api<AdminInvoice>("/admin/invoices", { method: "POST", body: JSON.stringify(body) }),
+  create: async (body: InvoiceInput) => {
+    const invoice = await api<AdminInvoice>("/admin/invoices", { method: "POST", body: JSON.stringify(body) });
+    notifyFinancialChange({ orderId: body.order_id });
+    return invoice;
+  },
   send: (id: string, requestId: string) => api<AdminInvoice>(`/admin/invoices/${id}/send`, { method: "POST", body: JSON.stringify({ request_id: requestId }) }),
 };

@@ -29,7 +29,7 @@ from app.models.production import OrderIntake
 from app.rules import format_profile
 from app.rules.templates import resolve_template, validate_options
 from app.schemas.production import UploadIn
-from app.security.rbac import CurrentAdmin, DbSession
+from app.security.rbac import CurrentAdmin, DbSession, require_permission
 from app.services import eligibility, intake, tasks, uploads
 
 router = APIRouter(prefix="/admin/task-drafts", tags=["admin"])
@@ -158,7 +158,7 @@ def _apply(db, order, record, body: DraftIn, admin):
         db.add(GlossaryTerm(order_id=order.id, term=g.term, expansion=g.expansion or None, category=g.category))
 
 
-@router.get("/options")
+@router.get("/options", dependencies=[require_permission("tasks.edit")])
 def options(_: CurrentAdmin, db: DbSession):
     clients = db.scalars(
         select(User).where(User.role == UserRole.CLIENT, User.status == UserStatus.ACTIVE).order_by(User.full_name)
@@ -178,7 +178,7 @@ def options(_: CurrentAdmin, db: DbSession):
     }
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, dependencies=[require_permission("tasks.edit")])
 def create_draft(body: DraftIn, admin: CurrentAdmin, db: DbSession):
     order = Order(
         id=uuid.uuid4(),
@@ -195,7 +195,7 @@ def create_draft(body: DraftIn, admin: CurrentAdmin, db: DbSession):
     return {"id": str(order.id)}
 
 
-@router.put("/{order_id}")
+@router.put("/{order_id}", dependencies=[require_permission("tasks.edit")])
 def update_draft(order_id: uuid.UUID, body: DraftIn, admin: CurrentAdmin, db: DbSession):
     order, record = _draft(db, order_id)
     _apply(db, order, record, body, admin)
@@ -203,25 +203,25 @@ def update_draft(order_id: uuid.UUID, body: DraftIn, admin: CurrentAdmin, db: Db
     return {"id": str(order.id)}
 
 
-@router.post("/{order_id}/uploads", status_code=201)
+@router.post("/{order_id}/uploads", status_code=201, dependencies=[require_permission("tasks.edit")])
 def start_upload(order_id: uuid.UUID, body: UploadIn, admin: CurrentAdmin, db: DbSession):
     order, _ = _draft(db, order_id)
     return uploads.initiate(db, admin, order, body)
 
 
-@router.post("/{order_id}/uploads/{media_id}/complete")
+@router.post("/{order_id}/uploads/{media_id}/complete", dependencies=[require_permission("tasks.edit")])
 def complete_upload(order_id: uuid.UUID, media_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
     order, _ = _draft(db, order_id)
     return uploads.complete(db, admin, order, media_id)
 
 
-@router.delete("/{order_id}/uploads/{media_id}")
+@router.delete("/{order_id}/uploads/{media_id}", dependencies=[require_permission("tasks.edit")])
 def remove_upload(order_id: uuid.UUID, media_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
     order, _ = _draft(db, order_id)
     return uploads.discard(db, admin, order, media_id)
 
 
-@router.delete("/{order_id}")
+@router.delete("/{order_id}", dependencies=[require_permission("tasks.edit")])
 def discard_draft(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
     order, _ = _draft(db, order_id)
     if db.scalar(select(Assignment.id).where(Assignment.order_id == order.id).limit(1)):
@@ -234,7 +234,7 @@ def discard_draft(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession):
     return {"discarded": True}
 
 
-@router.post("/{order_id}/publish", status_code=201)
+@router.post("/{order_id}/publish", status_code=201, dependencies=[require_permission("tasks.edit")])
 def publish(order_id: uuid.UUID, body: PublishIn, admin: CurrentAdmin, db: DbSession):
     from app.api.v1.admin import _task_out
 

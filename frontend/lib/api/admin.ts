@@ -4,6 +4,7 @@
 
 import type { Delivery } from "./production";
 import { api } from "@/lib/api/client";
+import { notifyFinancialChange } from "./financial-changes";
 import type { AssignmentRole, AssignmentStatus, LeaderboardRow, Media, OrderSummary, WorkHistoryRow, Workspace } from "@/lib/api/worker-types";
 
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
@@ -66,6 +67,8 @@ export type ManagedUser = {
   status: "active" | "pending" | "suspended";
   mfa_enabled: boolean;
   ai_enabled: boolean;
+  /** False for staff without an access role: they can sign in but open nothing. */
+  has_access?: boolean;
   must_change_password?: boolean;
   created_at: string;
 };
@@ -103,7 +106,7 @@ export type AdminTask = {
   payment_status?: string | null;
   /** What the client pays for the whole order. Never sent to workers. */
   client_price?: { amount: string; currency: string } | null;
-  /** Order price less all agreed worker pay, when currencies match. */
+  /** Client price less this task's worker pay, when currencies match. */
   margin?: { amount: string; currency: string; percent: number | null } | null;
   /** Why the task can't be deleted, if it can't. */
   delete_blocker?: string | null;
@@ -184,6 +187,7 @@ export const adminApi = {
   tasks: () => api<AdminTask[]>("/admin/tasks"),
   taskWorkspace: (id: string) => api<Workspace>(`/admin/tasks/${id}/workspace`),
   taskDetails: (id: string) => api<AdminTaskDetails>(`/admin/tasks/${id}/details`),
+  taskSummary: (id: string) => api<AdminTask>(`/admin/tasks/${id}/summary`),
   finalizeProofreading: (id: string, approve: boolean, options: { push?: boolean; note?: string } = {}) =>
     api<AdminTask>(`/admin/tasks/${id}/finalize`, { method: "POST", ...json({ approve, ...options }) }),
   createTask: (body: {
@@ -211,8 +215,11 @@ export const adminApi = {
     ),
   deleteOrderGlossary: (orderId: string, termId: string) =>
     api<{ ok: boolean }>(`/admin/tasks/orders/${orderId}/glossary/${termId}`, { method: "DELETE" }),
-  editTask: (id: string, body: { due_at?: string; estimated_pay: string; pay_currency: string; order: Partial<OrderSummary> }) =>
-    api<AdminTask>(`/admin/tasks/${id}`, { method: "PATCH", ...json(body) }),
+  editTask: async (id: string, body: { due_at?: string; estimated_pay: string; pay_currency: string; order: Partial<OrderSummary> }) => {
+    const task = await api<AdminTask>(`/admin/tasks/${id}`, { method: "PATCH", ...json(body) });
+    notifyFinancialChange({ taskId: id, orderId: task.order.id });
+    return task;
+  },
   deleteTasks: (ids: string[]) => api<{ deleted: number }>("/admin/tasks/delete", { method: "POST", ...json({ ids }) }),
   setTaskPublished: (id: string, published: boolean) =>
     api<AdminTask>(`/admin/tasks/${id}/published`, { method: "PUT", ...json({ published }) }),

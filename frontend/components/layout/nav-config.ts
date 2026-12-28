@@ -17,10 +17,12 @@ import {
   MessageSquareText,
   Receipt,
 } from "lucide-react";
+import { ROLES_PAGE } from "@/lib/auth/access";
 
 export type Role = "admin" | "client" | "worker";
 
-export type NavItem = { label: string; href: string; icon: LucideIcon };
+/** `needs`: staff see the item, and may open its pages, with at least one of these permissions. */
+export type NavItem = { label: string; href: string; icon: LucideIcon; needs?: string[] };
 export type NavSection = { title: string; items: NavItem[] };
 
 export const roleMeta: Record<Role, { label: string; home: string; eyebrow: string }> = {
@@ -72,34 +74,34 @@ export const navByRole: Record<Role, NavSection[]> = {
     {
       title: "Workspace",
       items: [
-        { label: "Overview", href: "/admin", icon: Home },
-        { label: "Tasks", href: "/admin/tasks", icon: ClipboardList },
-        { label: "Orders", href: "/admin/orders", icon: ClipboardList },
-        { label: "Workers", href: "/admin/workers", icon: Users },
-        { label: "Clients", href: "/admin/clients", icon: Users },
-        { label: "History", href: "/admin/history", icon: History },
-        { label: "QA Review", href: "/admin/qa", icon: CircleCheck },
+        { label: "Overview", href: "/admin", icon: Home, needs: ["dashboard.view"] },
+        { label: "Tasks", href: "/admin/tasks", icon: ClipboardList, needs: ["tasks.view"] },
+        { label: "Orders", href: "/admin/orders", icon: ClipboardList, needs: ["orders.view"] },
+        { label: "Workers", href: "/admin/workers", icon: Users, needs: ["workers.view"] },
+        { label: "Clients", href: "/admin/clients", icon: Users, needs: ["clients.view"] },
+        { label: "History", href: "/admin/history", icon: History, needs: ["history.view"] },
+        { label: "QA Review", href: "/admin/qa", icon: CircleCheck, needs: ["qa.view"] },
       ],
     },
     {
       title: "Quality & Training",
       items: [
-        { label: "Assessments", href: "/admin/assessments", icon: ClipboardCheck },
+        { label: "Assessments", href: "/admin/assessments", icon: ClipboardCheck, needs: ["assessments.view"] },
       ],
     },
     {
       title: "Management",
       items: [
-        { label: "Finance", href: "/admin/finance", icon: CreditCard },
-        { label: "Enquiries", href: "/admin/contact-messages", icon: Inbox },
-        { label: "Support", href: "/admin/support", icon: MessageSquareText },
+        { label: "Finance", href: "/admin/finance", icon: CreditCard, needs: ["finance.view"] },
+        { label: "Enquiries", href: "/admin/contact-messages", icon: Inbox, needs: ["enquiries.view"] },
+        { label: "Support", href: "/admin/support", icon: MessageSquareText, needs: ["support.view"] },
         { label: "Notifications", href: "/admin/notification-inbox", icon: Bell },
-        { label: "Resources", href: "/admin/resources", icon: Library },
+        { label: "Resources", href: "/admin/resources", icon: Library, needs: ["resources.view"] },
       ],
     },
     {
       title: "System",
-      items: [{ label: "Settings", href: "/admin/settings", icon: Settings }],
+      items: [{ label: "Settings", href: "/admin/settings", icon: Settings, needs: ["users.view", "audit.view", "settings.view", ROLES_PAGE] }],
     },
   ],
   client: [
@@ -121,6 +123,12 @@ export function activeNavHref(pathname: string, role: Role): string | undefined 
   return navByRole[role].flatMap((section) => section.items)
     .filter(({ href }) => pathname === href || (href !== roleMeta[role].home && pathname.startsWith(`${href}/`)))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
+}
+
+/** What an address needs, from the menu item it belongs to. The overview covers only itself. */
+export function pageNeeds(pathname: string, role: Role): string[] | undefined {
+  const href = activeNavHref(pathname, role);
+  return navByRole[role].flatMap((section) => section.items).find((item) => item.href === href)?.needs;
 }
 
 /** Footer "My Profile" destination per role (qualification profile for workers). */

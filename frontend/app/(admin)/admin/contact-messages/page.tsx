@@ -6,6 +6,7 @@ import { useConfirm } from "@/components/ui/confirm-modal-provider";
 import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
 import { api } from "@/lib/api/client";
 import { useResource } from "@/lib/api/use-resource";
+import { useCan } from "@/lib/auth/access";
 import { Badge, Button, Card, CardTitle } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 
@@ -24,6 +25,7 @@ const limit = 50;
 
 export default function ContactMessagesPage() {
   const confirm = useConfirm();
+  const can = useCan();
   const [checked, setChecked] = useState<string[]>([]);
   const [offset, setOffset] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
@@ -63,7 +65,7 @@ export default function ContactMessagesPage() {
   return (
     <div className="space-y-4">
       <InlineError message={error} />
-      <DeleteSelection ids={messages.data?.items.map(message => message.id) ?? []} selected={checked} onChange={setChecked} onDelete={ids => void remove(ids)} busy={busy !== null} />
+      {can("enquiries.delete") && <DeleteSelection ids={messages.data?.items.map(message => message.id) ?? []} selected={checked} onChange={setChecked} onDelete={ids => void remove(ids)} busy={busy !== null} />}
       {messages.loading ? (
         <LoadingCard />
       ) : messages.error ? (
@@ -73,7 +75,7 @@ export default function ContactMessagesPage() {
       ) : (
         messages.data?.items.map((message) => (
           <Card key={message.id}>
-            <label className="mb-2 flex items-center gap-2 text-xs text-muted"><input type="checkbox" aria-label={`Select enquiry from ${message.name}`} checked={checked.includes(message.id)} disabled={busy !== null} onChange={() => setChecked(value => toggleSelected(value, message.id))} />Select</label>
+            {can("enquiries.delete") && <label className="mb-2 flex items-center gap-2 text-xs text-muted"><input type="checkbox" aria-label={`Select enquiry from ${message.name}`} checked={checked.includes(message.id)} disabled={busy !== null} onChange={() => setChecked(value => toggleSelected(value, message.id))} />Select</label>}
             <CardTitle action={<Badge tone={message.status === "new" ? "warning" : "success"}>{message.status === "new" ? "New" : "Resolved"}</Badge>}>
               {message.topic}
             </CardTitle>
@@ -86,10 +88,10 @@ export default function ContactMessagesPage() {
               {new Date(message.created_at).toLocaleString()}
             </p>
             <p className="my-4 text-sm whitespace-pre-wrap break-words text-navy-soft">{message.message}</p>
-            <Button onClick={() => update(message)} disabled={busy !== null}>
+            {can("enquiries.edit") && <Button onClick={() => update(message)} disabled={busy !== null}>
               {message.status === "new" ? "Mark as resolved" : "Mark as new"}
-            </Button>
-            <Button variant="ghost" disabled={busy !== null} onClick={() => void remove([message.id])}><Trash2 className="size-4" />Delete</Button>
+            </Button>}
+            {can("enquiries.delete") && <Button variant="ghost" disabled={busy !== null} onClick={() => void remove([message.id])}><Trash2 className="size-4" />Delete</Button>}
           </Card>
         ))
       )}

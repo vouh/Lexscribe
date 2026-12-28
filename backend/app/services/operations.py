@@ -65,6 +65,22 @@ def overview(db, start: date | None = None, end: date | None = None, tz: tzinfo 
     }
 
 
+_NEEDS_PERMISSION = {"/admin/orders": "orders.view", "/admin/tasks": "tasks.view", "/admin/tasks/claims": "tasks.view",
+                     "/admin/settings?tab=users": "users.view", "/admin/contact-messages": "enquiries.view"}  # fmt: skip
+
+
+def for_staff(data: dict, permissions: set[str]) -> dict:
+    """The overview without the figures and links this person's role does not cover."""
+    data["needs_attention"] = [n for n in data["needs_attention"] if _NEEDS_PERMISSION[n["href"]] in permissions]
+    if "tasks.view" not in permissions:
+        data["deadlines"] = []
+    if "finance.view" not in permissions:
+        data["kpis"] |= {"received": None, "still_to_pay": None}
+        data["timeline"] = [day | {"received": None, "received_total": None} for day in data["timeline"]]
+        data["payroll"] = None
+    return data
+
+
 def _payments(db) -> list[tuple[Quote, datetime, Decimal]]:
     """Every confirmed client payment with its date and amount. Half-and-half quotes have one entry per half."""
     events: dict = {}

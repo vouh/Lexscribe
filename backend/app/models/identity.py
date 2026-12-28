@@ -28,6 +28,11 @@ class User(IdMixin, TimestampMixin, Base):
     # True after admin invite / temporary password — user must set their own before using the app.
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    # What an admin may do in the admin dashboard. An admin without a role can sign in but opens nothing.
+    access_role_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("access_roles.id", ondelete="SET NULL"), index=True
+    )
+
     worker_profile: Mapped["WorkerProfile | None"] = relationship(back_populates="user", uselist=False)
 
 

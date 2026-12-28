@@ -10,6 +10,7 @@ import { inputClass } from "@/components/ui/data-table";
 import { operationsApi } from "@/lib/api/operations";
 import { downloadDelivery } from "@/lib/api/production";
 import { useResource } from "@/lib/api/use-resource";
+import { PRICES, useCan } from "@/lib/auth/access";
 import { errorMessage } from "@/lib/api/worker";
 import { dateOnly, dateTime, money, FORMAT_LABEL, PAYMENT_LABEL, stageInfo, words } from "@/lib/order-labels";
 import { statusMeta, taskType } from "@/lib/worker-labels";
@@ -33,6 +34,7 @@ function Fold({ title, open, children }: { title: string; open?: boolean; childr
 export default function AdminOrderPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const { data: order, error, loading, reload } = useResource(() => operationsApi.order(orderId), [orderId]);
+  const can = useCan();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
@@ -92,15 +94,15 @@ export default function AdminOrderPage() {
 
     <Card className="p-4">
       <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm text-navy lg:grid-cols-4">
-        {!internal && <div><dt className="text-xs text-muted">Price</dt><dd className="mt-1 font-semibold tabular-nums">{order.quote ? money(order.quote.amount, order.quote.currency) : "Awaiting quote"}</dd></div>}
+        {!internal && can(...PRICES) && <div><dt className="text-xs text-muted">Price</dt><dd className="mt-1 font-semibold tabular-nums">{order.quote ? money(order.quote.amount, order.quote.currency) : "Awaiting quote"}</dd></div>}
         {!internal && <div><dt className="text-xs text-muted">Payment</dt><dd className="mt-1 font-semibold">{order.quote ? PAYMENT_LABEL[order.quote.payment_status] ?? words(order.quote.payment_status) : "—"}</dd></div>}
         <div><dt className="text-xs text-muted">Worker pay</dt><dd className="mt-1 font-semibold tabular-nums">{order.margin.costs.length ? order.margin.costs.map((c) => money(c.amount, c.currency)).join(" · ") : "—"}</dd></div>
-        {!internal && <div><dt className="text-xs text-muted">Margin</dt><dd className="mt-1 font-semibold tabular-nums">{order.margin.margin !== null ? money(order.margin.margin, currency) : "—"}</dd></div>}
+        {!internal && can(...PRICES) && <div><dt className="text-xs text-muted">Margin</dt><dd className="mt-1 font-semibold tabular-nums">{order.margin.margin !== null ? money(order.margin.margin, currency) : "—"}</dd></div>}
       </dl>
-      {!internal && <div className="mt-3 border-t border-line-neutral">
+      {!internal && can("orders.edit") && <div className="mt-3 border-t border-line-neutral">
         <Fold title="Update stage"><OrderStageControl compact orderId={order.id} stage={order.stage} payment={order.quote?.payment_status} onChanged={reload} /></Fold>
       </div>}
-      {inIntake && !internal && <div className="border-t border-line-neutral">
+      {inIntake && !internal && can("orders.quote") && <div className="border-t border-line-neutral">
         <Fold title={order.quote ? "Change quote" : "Issue quote"} open={!order.quote}>
           <form onSubmit={issueQuote} className="grid items-end gap-3 sm:grid-cols-[10rem_1fr_auto]">
             <label>Amount (USD)<input name="amount" type="number" min=".01" step=".01" required className={inputClass} /></label>
@@ -120,11 +122,11 @@ export default function AdminOrderPage() {
         void act(() => operationsApi.decideRevision(r.id, approve, notes), approve ? "Correction approved." : "Correction rejected.");
       }}>
         <p className="whitespace-pre-wrap break-words">{r.reason}</p>
-        <label className="block">Note<input name="notes" required minLength={5} className={inputClass} /></label>
-        <div className="flex gap-2"><Button disabled={busy} value="approve">Approve</Button><Button disabled={busy} variant="secondary" value="reject">Reject</Button></div>
+        {can("orders.edit", "qa.approve") && <><label className="block">Note<input name="notes" required minLength={5} className={inputClass} /></label>
+        <div className="flex gap-2"><Button disabled={busy} value="approve">Approve</Button><Button disabled={busy} variant="secondary" value="reject">Reject</Button></div></>}
       </form>
     </Card>)}
-    {notStarted && <StartWork orderId={orderId} unpaid={unpaid} onStarted={() => { setNotice("Work started."); reload(); }} />}
+    {notStarted && can("orders.edit", "tasks.edit") && <StartWork orderId={orderId} unpaid={unpaid} onStarted={() => { setNotice("Work started."); reload(); }} />}
 
     <div className="w-full space-y-4">
       <div className="min-w-0 space-y-4">
@@ -144,7 +146,7 @@ export default function AdminOrderPage() {
       </div>
       <Card className="min-w-0 p-4">
         <div className="mb-3 flex items-center justify-between gap-3"><h2 className="font-semibold text-navy">Taskers</h2>
-          <Link href="/admin/tasks" className="text-xs font-semibold text-violet hover:underline">Manage</Link>
+          {can("tasks.view") && <Link href="/admin/tasks" className="text-xs font-semibold text-violet hover:underline">Manage</Link>}
         </div>
         {order.taskers.length ? <div className="overflow-x-auto"><ul className="min-w-[42rem] divide-y divide-line-neutral">
           {order.taskers.map((person) => {
@@ -158,7 +160,7 @@ export default function AdminOrderPage() {
               <p className="text-sm text-muted">{taskType(person.role)}</p>
               <p className="text-sm font-medium tabular-nums text-navy">{person.pay !== null ? money(person.pay, person.currency) : "—"}</p>
               <div><Badge tone={person.current ? meta?.tone ?? "neutral" : "neutral"}>{person.current ? meta?.label ?? words(person.status) : "Previously worked"}</Badge></div>
-              <Link href={`/admin/tasks/${person.task_id}/details`} className="inline-flex items-center justify-center rounded-btn border border-line px-4 py-2 text-sm font-semibold text-navy hover:bg-cream">Details</Link>
+              {can("tasks.view") && <Link href={`/admin/tasks/${person.task_id}/details`} className="inline-flex items-center justify-center rounded-btn border border-line px-4 py-2 text-sm font-semibold text-navy hover:bg-cream">Details</Link>}
             </li>;
           })}
         </ul></div> : <p className="text-sm text-muted">No taskers assigned.</p>}
@@ -166,7 +168,7 @@ export default function AdminOrderPage() {
     </div>
 
     {(PROTECTED_CASES.includes(String(order.intake?.case_type)) || answered.length > 0) && <Card className="divide-y divide-line-neutral px-4 py-0">
-      {PROTECTED_CASES.includes(String(order.intake?.case_type)) && <Fold title="Protected names" open={notStarted}>
+      {can("orders.edit", "tasks.edit") && PROTECTED_CASES.includes(String(order.intake?.case_type)) && <Fold title="Protected names" open={notStarted}>
         <form onSubmit={protect} className="space-y-3 text-sm text-navy">
           <label className="block">Full Name = Initials<textarea name="identities" rows={3} required className={inputClass} /></label>
           <Button disabled={busy} variant="secondary">Confirm names</Button>
