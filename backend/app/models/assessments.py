@@ -53,6 +53,7 @@ class McqQuestion(IdMixin, Base):
 
 class McqResult(IdMixin, Base):
     __tablename__ = "mcq_results"
+    grading_snapshot: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
 
     worker_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"), index=True)
     assessment_set_id: Mapped[uuid.UUID | None] = mapped_column(

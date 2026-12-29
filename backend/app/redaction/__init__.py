@@ -41,8 +41,8 @@ def harvest(
     transcripts_repo.clear_tags(db, order_id)
 
     entries: list[dict] = []
-    from app.models import Order
     from app.documents.layout import paginate
+    from app.models import Order
     order = db.get(Order, order_id)
     speakers = {s.id: s.display_name or f"Speaker {s.label}" for s in transcripts_repo.speakers_for_order(db, order_id)}
     layout = paginate(order, sorted(segments, key=lambda s: (s.start_ms, s.segment_index)), speakers,

@@ -10,13 +10,14 @@ import { DataTable, inputClass } from "@/components/ui/data-table";
 import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
 import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
-import { RESOURCE_FILE_ACCEPT, resourcesApi, validateResourceFile, type ResourceNote } from "@/lib/api/resources";
+import { ResourceDocument } from "@/components/resources/transcript-templates";
+import { opensOnPage, RESOURCE_FILE_ACCEPT, resourcesApi, TEMPLATE_CATEGORY, validateResourceFile, type ResourceNote } from "@/lib/api/resources";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
 import { useCan } from "@/lib/auth/access";
 
 type Audience = ResourceNote["audience"];
-const AUDIENCE: Record<Audience, string> = { client: "Clients", worker: "Experts" };
+const AUDIENCE: Record<Audience, string> = { client: "Clients", worker: "Experts", social: "Social team" };
 const filterClass = "rounded-btn border border-line bg-surface px-3 py-2.5 text-sm text-navy";
 const iconButton = "inline-flex rounded-btn border border-line p-2 text-navy hover:bg-cream disabled:opacity-50";
 
@@ -41,6 +42,7 @@ export default function AdminResourcesPage() {
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState("");
   const [checked, setChecked] = useState<string[]>([]);
+  const [reading, setReading] = useState<ResourceNote | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [form, setForm] = useState<ResourceNote | "new" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -73,7 +75,7 @@ export default function AdminResourcesPage() {
     <div className="flex flex-wrap items-center gap-3">
       <FloatingSearch value={search} onChange={setSearch} label="Search resources" placeholder="Search resources" />
       <select aria-label="Audience" value={audience} onChange={(e) => setAudience(e.target.value)} className={filterClass}>
-        <option value="">Clients and experts</option><option value="client">Clients</option><option value="worker">Experts</option>
+        <option value="">Clients and experts</option><option value="client">Clients</option><option value="worker">Experts</option><option value="social">Social team</option>
       </select>
       <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} className={filterClass}>
         <option value="">All categories</option>{[...new Set(all.map((note) => note.category))].sort().map((name) => <option key={name}>{name}</option>)}
@@ -113,38 +115,44 @@ export default function AdminResourcesPage() {
         {open.attachment_name && <p className="break-words text-muted">File: {open.attachment_name}{open.attachment_status === "infected" ? " (failed the virus scan, so nobody can open it)" : fileBlocked(open) ? " (not checked for viruses yet)" : ""}</p>}
         <InlineError message={failure} />
         <div className="flex flex-wrap gap-2">
+          {opensOnPage(open) && <Button variant="secondary" onClick={() => setReading(open)}><Eye className="size-4" aria-hidden />Open file</Button>}
           {open.attachment_status === "clean" && <Button variant="secondary" disabled={busy} onClick={() => void act(() => resourcesApi.download("admin", open.id))}><Download className="size-4" aria-hidden />Download file</Button>}
           {canEdit && open.attachment_status === "pending" && <Button variant="secondary" disabled={busy} onClick={() => void act(() => resourcesApi.verify(open.id))}>Check file again</Button>}
           {canEdit && <Button disabled={busy} onClick={() => { setViewing(null); setFailure(null); setNotice(null); setForm(open); }}><Pencil className="size-4" aria-hidden />Edit</Button>}
         </div>
       </div>
     </DashboardModal>}
-    {form && <ResourceForm note={form === "new" ? null : form} audience={(audience || "client") as Audience} onChanged={reload} onClose={() => setForm(null)}
+    {reading && <ResourceDocument audience="admin" note={reading} onClose={() => setReading(null)} />}
+    {form && <ResourceForm all={all} note={form === "new" ? null : form} audience={(audience || "client") as Audience} onChanged={reload} onClose={() => setForm(null)}
       onSaved={(message) => { setForm(null); setNotice(message); reload(); }} />}
   </div>;
 }
 
-function ResourceForm({ note, audience: startAudience, onClose, onSaved, onChanged }: {
-  note: ResourceNote | null; audience: Audience; onClose: () => void; onSaved: (message: string) => void; onChanged: () => void;
+function ResourceForm({ all, note, audience: startAudience, onClose, onSaved, onChanged }: {
+  all: ResourceNote[]; note: ResourceNote | null; audience: Audience; onClose: () => void; onSaved: (message: string) => void; onChanged: () => void;
 }) {
   // Set once a new resource is stored, so trying a failed upload again doesn't add it twice.
   const [saved, setSaved] = useState(note);
   const [audience, setAudience] = useState<Audience>(note?.audience ?? startAudience);
   const [title, setTitle] = useState(note?.title ?? "");
   const [body, setBody] = useState(note?.body ?? "");
-  const [category, setCategory] = useState(note?.category ?? "guides");
+  const [category, setCategory] = useState(note?.category ?? "");
   const [link, setLink] = useState(note?.link_url ?? "");
+  const [requiresAck,setRequiresAck]=useState(note?.requires_acknowledgement??false);
   const [publish, setPublish] = useState(note?.is_published ?? true);
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
+  const template = category.trim().toLowerCase() === TEMPLATE_CATEGORY;
+  const [card, ...about] = body.split("\n");
+
   async function save(event: FormEvent) {
     event.preventDefault(); setBusy(true); setFailure(null);
     try {
-      const input = { title: title.trim(), body: body.trim() || "Download the attached file.", category, audience, link_url: link.trim() || null,
+      const input = { title: title.trim(), body: body.trim() || (template ? "Other templates" : "Download the attached file."), category: category.trim().toLowerCase(), audience, link_url: link.trim() || null,
         // A new resource stays a draft until its file has arrived and been checked.
-        is_published: file ? publish && !!saved?.is_published : publish, sort_order: saved?.sort_order ?? 0 };
+        requires_acknowledgement: requiresAck, is_published: file ? publish && !!saved?.is_published : publish, sort_order: saved?.sort_order ?? 0 };
       const stored = saved ? await resourcesApi.update(saved.id, input) : await resourcesApi.create(input);
       setSaved(stored);
       if (file) {
@@ -155,25 +163,30 @@ function ResourceForm({ note, audience: startAudience, onClose, onSaved, onChang
     } catch (cause) { setFailure(errorMessage(cause)); setBusy(false); onChanged(); }
   }
 
-  const categories = [...new Set(["guides", "forms", "policy", "general", ...(audience === "worker" ? ["escalation", "nda"] : []), category])];
+  const categories = [...new Set(all.map((item) => item.category))].sort();
+  const cards = [...new Set(all.filter((item) => item.category === TEMPLATE_CATEGORY).map((item) => item.body.split("\n")[0]))];
   return <DashboardModal title={note ? "Edit resource" : "Add resource"} onClose={() => { if (!busy) onClose(); }}>
     <form onSubmit={save} className="space-y-4 text-sm">
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block">For<select value={audience} onChange={(e) => setAudience(e.target.value as Audience)} className={inputClass}><option value="client">Clients</option><option value="worker">Experts</option></select></label>
-        <label className="block">Category<select value={category} onChange={(e) => setCategory(e.target.value)} className={inputClass}>{categories.map((name) => <option key={name}>{name}</option>)}</select></label>
+        <label className="block">For<select value={audience} onChange={(e) => setAudience(e.target.value as Audience)} className={inputClass}><option value="client">Clients</option><option value="worker">Experts</option><option value="social">Social team</option></select></label>
+        <label className="block">Category<input list="resource-categories" value={category} onChange={(e) => setCategory(e.target.value)} required maxLength={64} placeholder="Choose or type a new one" className={inputClass} /><datalist id="resource-categories">{categories.map((name) => <option key={name} value={name} />)}</datalist></label>
       </div>
       <label className="block">Title<input value={title} onChange={(e) => setTitle(e.target.value)} required minLength={2} maxLength={200} className={inputClass} /></label>
-      <label className="block">Text<textarea value={body} onChange={(e) => setBody(e.target.value)} required={!file} rows={9} className={inputClass} /></label>
+      {template ? <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block">Card<input list="template-cards" value={card} onChange={(e) => setBody([e.target.value, ...about].join("\n"))} required maxLength={200} placeholder="Deposition" className={inputClass} /><datalist id="template-cards">{cards.map((name) => <option key={name} value={name} />)}</datalist></label>
+        <label className="block">Card subtitle (optional)<input value={about.join(" ")} onChange={(e) => setBody(e.target.value ? `${card}\n${e.target.value}` : card)} maxLength={300} className={inputClass} /></label>
+      </div> : <label className="block">Text<textarea value={body} onChange={(e) => setBody(e.target.value)} required={!file} rows={9} className={inputClass} /></label>}
       <label className="block">File (optional)<input type="file" accept={RESOURCE_FILE_ACCEPT} disabled={busy} className="mt-1 block w-full text-sm" onChange={(e) => {
         const next = e.target.files?.[0] ?? null;
         try { if (next) validateResourceFile(next); setFile(next); setFailure(null); } catch (cause) { setFailure(errorMessage(cause)); setFile(null); e.target.value = ""; }
       }} /><span className="mt-1 block text-xs text-muted">{saved?.attachment_name ? `Current file: ${saved.attachment_name}. Choosing another replaces it. ` : ""}Word, PDF or image up to 10 MB, audio up to 50 MB</span></label>
       <label className="block">Related link (optional)<input value={link} onChange={(e) => setLink(e.target.value)} maxLength={500} className={inputClass} placeholder="https://… or an internal page" /></label>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} />Show this to {audience === "client" ? "clients" : "experts"}</label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={requiresAck} onChange={e=>setRequiresAck(e.target.checked)}/>Require acknowledgement</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} />Show this to {audience === "client" ? "clients" : "experts"}</label>
       <InlineError message={failure} />
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
-        <Button disabled={busy || title.trim().length < 2 || (!body.trim() && !file)}>{busy ? file ? "Uploading…" : "Saving…" : "Save"}</Button>
+        <Button disabled={busy || !category.trim() || title.trim().length < 2 || (!body.trim() && !file)}>{busy ? file ? "Uploading…" : "Saving…" : "Save"}</Button>
       </div>
     </form>
   </DashboardModal>;

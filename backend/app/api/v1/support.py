@@ -148,9 +148,9 @@ def save_notification_settings(body: EmailsIn, admin: CurrentAdmin, db: DbSessio
 def inbox(admin: CurrentAdmin, db: DbSession, q: str = Query(default="", max_length=200),
           offset: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=200)):
     query = select(SupportThread).join(User, User.id == SupportThread.user_id).where(SupportThread.audience != "legacy")
-    any_message = select(SupportMessage.id).where(SupportMessage.thread_id == SupportThread.id).exists()
+    # Opening the support page creates an empty conversation. It is listed once it has a message this admin has not deleted.
     visible_message = select(SupportMessage.id).where(SupportMessage.thread_id == SupportThread.id, visible(admin.id, "admin")).exists()
-    query = query.where(or_(~any_message, visible_message))
+    query = query.where(visible_message)
     if q.strip():
         term = f"%{q.strip()}%"
         query = query.where(or_(User.full_name.ilike(term), User.email.ilike(term)))

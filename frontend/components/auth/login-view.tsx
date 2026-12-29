@@ -9,7 +9,7 @@ import { SignInFailure } from "./role-gate";
 import { SplitLoginCard } from "./split-login-card";
 
 /** Where to go after sign-in: force password change first, then `next` or role home. */
-function destination(session: SessionInfo, next: string | null): string {
+export function destination(session: SessionInfo, next: string | null): string {
   if (session.must_change_password) return "/change-password";
   const target = safeNext(next);
   const area = target?.split("/")[1] as AppRole | undefined;

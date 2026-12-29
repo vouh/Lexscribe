@@ -18,6 +18,9 @@ class McqOption(BaseModel):
 
 
 class QuestionDetails(BaseModel):
+    critical: bool = False
+    practical_mode: Literal["manual", "assisted"] = "manual"
+    rubric_version: str = "five-part-v1"
     reference_answer: str = Field(default="", max_length=50000)
     audio_id: uuid.UUID | None = None
     task_mode: Literal["transcribe", "proofread"] = "transcribe"
@@ -133,6 +136,7 @@ class AvailableAssessmentOut(BaseModel):
 
 
 class QuestionForWorkerOut(BaseModel):
+    practical_mode: str = "manual"
     question_type: str = "mcq"
     task_mode: str | None = None
     transcript_type: str | None = None
@@ -180,6 +184,9 @@ class ScorePatchIn(BaseModel):
 
 
 class ManualGradeIn(BaseModel):
+    rubric_version: str = Field(default="five-part-v1", max_length=40)
+    rubric: dict[str, Decimal] = Field(default_factory=dict, max_length=5)
+    critical_findings: list[str] = Field(default_factory=list, max_length=50)
     marks: dict[str, Decimal] = Field(min_length=1, max_length=100)
     feedback: str = Field(default="", max_length=5000)
 

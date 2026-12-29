@@ -121,10 +121,11 @@ def test_sign_up_offers_only_client_and_expert(client, db):
         assert db.scalar(select(User).where(User.email == email)) is None
 
 
-def test_certifier_can_no_longer_be_assigned(client, db):
+def test_certifier_role_can_be_assigned_with_credential_gates(client, db):
     boss, worker = make_worker(db, role=UserRole.SUPER_ADMIN), make_worker(db)
     changed = client.patch(f"/api/v1/admin/users/{worker.id}", json={"role": "certifier"}, headers=token_for(boss))
-    assert changed.status_code == 403 and changed.json()["code"] == "ROLE_NOT_ASSIGNABLE"
+    assert changed.status_code == 200
+    assert db.get(User,worker.id).role == UserRole.CERTIFIER
 
 
 def test_temporary_password_only_lets_them_choose_their_own(client, db):

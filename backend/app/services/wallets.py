@@ -92,7 +92,6 @@ def list_all(db: Session) -> list[dict]:
                 **wallet_out(w),
                 "worker_name": u.full_name,
                 "worker_email": u.email,
-                "pay_tier": profile.pay_tier if profile else "unassigned",
             }
         )
     db.commit()
@@ -107,6 +106,7 @@ def adjust(
     amount: Decimal,
     note: str | None = None,
     tx_type: WalletTxType = WalletTxType.ADJUSTMENT,
+    commit: bool = True,
 ) -> dict:
     if amount == 0:
         raise DomainError("Amount must be non-zero")
@@ -126,12 +126,13 @@ def adjust(
     from app import audit
     audit.record(db, actor_id=admin.id, action=f"wallet.{tx_type.value}", entity_type="wallet", entity_id=w.id,
                  meta={"worker_id": str(worker_id), "amount": str(amount), "currency": w.currency, "note": note})
-    db.commit()
+    db.commit() if commit else db.flush()
     db.refresh(w)
-    return wallet_out(w)
+    return {**wallet_out(w), "transaction_id": str(tx.id)}
 
 
-def credit_payroll_record(db: Session, *, admin: User | None, record_id: uuid.UUID) -> dict:
+def credit_payroll_record(db: Session, *, admin: User | None, record_id: uuid.UUID, commit: bool = True,
+                          approved_rate: Decimal | None = None, cap_amount: Decimal | None = None) -> dict:
     """Push one payable payroll_record into the worker wallet (idempotent)."""
     r = db.scalar(
         select(PayrollRecord).where(PayrollRecord.id == record_id).options(selectinload(PayrollRecord.order))
@@ -151,40 +152,49 @@ def credit_payroll_record(db: Session, *, admin: User | None, record_id: uuid.UU
             WalletTransaction.tx_type == WalletTxType.PAYROLL_CREDIT,
         )
     )
-    job = pay_engine.split(r, existing.amount if existing else 0)
-    amount = job.ready
+    job = pay_engine.split(r, (existing.source_amount if existing.source_amount is not None else existing.amount) if existing else 0)
+    amount = min(job.ready, cap_amount) if cap_amount is not None else job.ready
     if amount <= 0:
         if existing or job.held:
             return {"ok": True, "already_credited": True, "transaction_id": str(existing.id) if existing else None}
         raise DomainError("Nothing to credit")
 
     w = get_or_create_wallet(db, r.worker_id)
-    if w.currency != r.currency:
+    converted = w.currency != r.currency
+    if converted and (approved_rate is None or approved_rate <= 0):
         raise DomainError("Payroll and wallet currencies differ. An approved conversion is required.")
-    w.balance = Decimal(w.balance) + amount
+    credit = pay_engine.money(amount * approved_rate) if converted else amount
+    w.balance = Decimal(w.balance) + credit
     w.updated_at = datetime.now(UTC)
     order_ref = r.order.reference if r.order else str(r.order_id)
     tx = WalletTransaction(
         wallet_id=w.id,
         worker_id=r.worker_id,
         tx_type=WalletTxType.PAYROLL_CREDIT,
-        amount=amount,
+        amount=credit,
         currency=w.currency,
+        source_amount=amount if converted else None,
+        source_currency=r.currency if converted else None,
         payroll_record_id=r.id,
         note=f"Payroll credit for order {order_ref}",
         created_by=admin.id if admin else None,
     )
     if existing:
-        existing.amount = Decimal(str(existing.amount)) + amount
+        if existing.currency != w.currency or (existing.source_currency and existing.source_currency != r.currency):
+            raise DomainError("The earlier conversion uses a different currency. Resolve it before crediting.")
+        existing.amount = Decimal(str(existing.amount)) + credit
+        if converted:
+            existing.source_amount = Decimal(str(existing.source_amount or 0)) + amount
+            existing.source_currency = r.currency
         existing.note = f"Payroll including released retention for order {order_ref}"
     else:
         db.add(tx)
     from app import audit
     audit.record(db, actor_id=admin.id if admin else None, action="payroll.wallet_credited",
-                 entity_type="payroll_record", entity_id=r.id, meta={"amount": str(amount), "currency": r.currency})
-    if not job.held:  # Everything agreed for this job is now on the balance.
-        r.status, r.retained_amount, r.paid_at = PayrollStatus.PAID, Decimal("0"), datetime.now(UTC)
-    db.commit()
+                 entity_type="payroll_record", entity_id=r.id, meta={"amount": str(amount), "currency": r.currency, "credited": str(credit), "wallet_currency": w.currency, "rate": str(approved_rate) if converted else None})
+    if not job.held and amount >= job.ready:  # Everything agreed for this job is now on the balance.
+        r.status, r.retained_amount, r.paid_at = PayrollStatus.PAID, Decimal(0), datetime.now(UTC)
+    db.commit() if commit else db.flush()
     return {"ok": True, "already_credited": False, "amount": float(amount), "wallet": wallet_out(w)}
 
 
@@ -194,7 +204,7 @@ def release_retention(db: Session, admin: User) -> dict:
         PayrollRecord.retention_release_at <= now).with_for_update()))
     from app import audit
     for r in rows:
-        r.retained_amount = Decimal("0")
+        r.retained_amount = Decimal(0)
         r.status = PayrollStatus.PAYABLE
         audit.record(db, actor_id=admin.id, action="payroll.retention_released", entity_type="payroll_record", entity_id=r.id)
     db.commit()
@@ -224,7 +234,7 @@ def push_payable(db: Session, *, admin: User, worker_ids: list[uuid.UUID] | None
 
 
 def record_payout(
-    db: Session, *, admin: User, worker_id: uuid.UUID, amount: Decimal, note: str | None = None
+    db: Session, *, admin: User, worker_id: uuid.UUID, amount: Decimal, note: str | None = None, commit: bool = True
 ) -> dict:
     """Debit wallet when cash/mobile-money payout is sent."""
     if amount <= 0:
@@ -232,4 +242,4 @@ def record_payout(
     w = get_or_create_wallet(db, worker_id)
     if Decimal(w.balance) < amount:
         raise DomainError("Insufficient wallet balance")
-    return adjust(db, admin=admin, worker_id=worker_id, amount=-amount, note=note or "Payout", tx_type=WalletTxType.PAYOUT)
+    return adjust(db, admin=admin, worker_id=worker_id, amount=-amount, note=note or "Payout", tx_type=WalletTxType.PAYOUT, commit=commit)

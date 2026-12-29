@@ -1,7 +1,7 @@
 """Marks on a sitting must total exactly 100 before workers can take it (WAP port)."""
 
+from collections.abc import Sequence
 from decimal import Decimal
-from typing import Sequence
 
 from app.core.errors import DomainError
 
@@ -10,7 +10,7 @@ TWO_DP = Decimal("0.01")
 
 
 def marks_total(values: Sequence[Decimal | int | float | str | None]) -> Decimal:
-    total = Decimal("0")
+    total = Decimal(0)
     for v in values:
         if v is None:
             continue

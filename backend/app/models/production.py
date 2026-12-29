@@ -20,6 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, IdMixin, TimestampMixin
+from .billing import next_billing_code
 
 
 class OrderIntake(IdMixin, TimestampMixin, Base):
@@ -30,6 +31,7 @@ class OrderIntake(IdMixin, TimestampMixin, Base):
 
 class Quote(IdMixin, TimestampMixin, Base):
     __tablename__ = "quotes"
+    billing_code: Mapped[str] = mapped_column(String(6), unique=True, default=next_billing_code)
     order_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("orders.id"), index=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     currency: Mapped[str] = mapped_column(String(3), default="USD")
@@ -143,3 +145,13 @@ class FormatReport(IdMixin, TimestampMixin, Base):
     worker_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
     result: Mapped[dict] = mapped_column(JSON)
     source_hash: Mapped[str] = mapped_column(String(64))
+
+
+class InvoiceTemplate(IdMixin, TimestampMixin, Base):
+    """An invoice design saved by the team. Each invoice keeps its own copy."""
+
+    __tablename__ = "invoice_templates"
+
+    name: Mapped[str] = mapped_column(String(80))
+    design: Mapped[dict] = mapped_column(JSON)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"))

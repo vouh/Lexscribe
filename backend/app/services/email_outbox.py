@@ -42,6 +42,7 @@ def flush(db: Session) -> int:
             if payload is None:
                 db.delete(row)
                 continue
+            more = {"attachments": invoices.email_file(db, uuid.UUID(payload["invoice_id"]))}
         if payload.get("delivery_id"):
             # A final copy is read when it is sent, and only if the client may still open it.
             version = db.get(DeliveryVersion, uuid.UUID(payload["delivery_id"]))

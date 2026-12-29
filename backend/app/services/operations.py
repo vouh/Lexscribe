@@ -11,7 +11,7 @@ from sqlalchemy import func, or_, select, true
 from app.models import Assignment, AuditLog, ContactMessage, Order, PayrollRecord, TaskClaim, User
 from app.models.enums import AssignmentRole, AssignmentStatus, OrderStatus, PayrollStatus, UserStatus
 from app.models.production import DeliveryVersion, PaymentEvent, Quote, RevisionRequest
-from app.services import audit_text, intake, pay_engine
+from app.services import audit_text, intake, pay_engine, stages
 from app.services.date_range import DateRange
 
 _OPEN_TASKS = (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED)
@@ -258,6 +258,9 @@ def order_detail(db, order: Order) -> dict:
     return {
         **intake.order_out(db, order, include_intake=True),
         "client": {"name": "LexScribe", "email": ""} if intake.company_owned(db, order) else {"name": client.full_name, "email": client.email},
+        "client_download": order.client_download,
+        "client_can_open": stages.client_can_open(db, order),
+        "invoice_sent": stages.invoice_attached(db, stages.quote_for(db, order)),
         "tasks": [
             {
                 "id": str(t.id),

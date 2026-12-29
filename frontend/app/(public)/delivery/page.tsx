@@ -12,12 +12,12 @@ export default function DeliveryPage() {
     >
       <div className="ls-grid2">
         <section className="ls-panel">
-          <h2>Launch delivery scope</h2>
-          <p>We provide unsigned reference transcripts and proofreading. Certification and official filing require a separately approved pathway.</p>
+          <h2>Certified transcripts</h2>
+          <p>Ask for certification when you order a court transcript. We confirm it for each order, and an independent, credentialed certifier signs it after quality review. Plain verbatim transcripts cannot be certified.</p>
         </section>
         <section className="ls-panel">
           <h2>Uncertified transcripts</h2>
-          <p>We deliver a correctly formatted, unsigned transcript for your own reporter to certify.</p>
+          <p>Unless certification is confirmed on your order, we deliver a correctly formatted, unsigned transcript for your own reporter to certify.</p>
         </section>
         <section className="ls-panel">
           <h2>DOCX & PDF files</h2>

@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from sqlalchemy import select, true
+from sqlalchemy import or_, select, true
 
 from app import audit
 from app.core.errors import Conflict, DomainError, Forbidden, NotFound
@@ -129,7 +129,12 @@ def create_order(db, user, body):
     )
     db.add(order)
     db.flush()
-    db.add(OrderIntake(order_id=order.id, details=body.model_dump(mode="json")))
+    from app.services import order_controls
+    order_controls.accept_terms(db, order, body.processing_terms_version)
+    if body.intake_token:
+        from app.services import leads
+        leads.attach(db, user, body.intake_token, order)
+    db.add(OrderIntake(order_id=order.id, details=body.model_dump(mode="json", exclude={"intake_token"})))
     seen = set()
     for term in body.glossary:
         value = term["term"].strip()
@@ -156,7 +161,7 @@ def create_order(db, user, body):
 def latest_quote(db, order_id):
     return db.scalar(
         select(Quote)
-        .where(Quote.order_id == order_id)
+        .where(Quote.order_id == order_id, or_(Quote.breakdown["supplement"].as_boolean().is_(None), Quote.breakdown["supplement"].as_boolean().is_(False)))
         .order_by(Quote.created_at.desc(), Quote.id.desc())
         .limit(1)
     )
@@ -167,22 +172,59 @@ def reviewed_quote(q):
     return q is not None and (bool((q.breakdown or {}).get("reviewed")) or q.payment_status in {"paid", "deposit_paid", "secured", "refunded"})
 
 
+def _without_design(breakdown):
+    """The invoice's layout is only needed to draw it."""
+    invoice = (breakdown or {}).get("invoice")
+    return {**breakdown, "invoice": {k: v for k, v in invoice.items() if k != "design"}} if invoice else breakdown
+
+
 def quote_out(q, next_payment=None):
+    from app.payments.terms import document_kind
+
     return (
         None
         if not reviewed_quote(q)
         else {
             "id": str(q.id),
+            "billing_code": q.billing_code,
             "amount": str(q.amount),
             "currency": q.currency,
             "expires_at": q.expires_at,
-            "accepted_at": q.accepted_at,
+            "accepted_at": q.accepted_at.replace(tzinfo=UTC) if q.accepted_at and q.accepted_at.tzinfo is None else q.accepted_at,
             "payment_status": q.payment_status,
-            "breakdown": q.breakdown,
+            "breakdown": _without_design(q.breakdown),
             "payment_plan": q.payment_plan,
+            "document_type": document_kind(q),
+            "expired": document_kind(q) == "quotation" and (q.expires_at.replace(tzinfo=UTC) if q.expires_at.tzinfo is None else q.expires_at) <= datetime.now(UTC),
             "next_payment": next_payment,
         }
     )
+
+
+def accept_quote(db, user, order_id, quote_id):
+    """Agree to one exact saved price. Acceptance creates no payment or production approval."""
+    order = owned_order(db, user, order_id, lock=True)
+    current = db.get(Quote, order.accepted_quote_id) if order.accepted_quote_id else latest_quote(db, order.id)
+    if current is None or current.id != quote_id or not reviewed_quote(current):
+        raise Conflict("The quotation changed. Refresh and review the latest price.", code="QUOTE_CHANGED")
+    quote = db.scalar(select(Quote).where(Quote.id == current.id).with_for_update().execution_options(populate_existing=True))
+    if quote.payment_status in {"superseded", "refunded"}:
+        raise Conflict("This quotation is no longer available.", code="QUOTE_UNAVAILABLE")
+    if quote.accepted_at is not None:
+        return quote  # Retrying a successful acceptance must not create another audit event.
+    if quote.payment_status in {"paid", "deposit_paid", "secured"}:
+        return quote  # Existing payments imply agreement; don't invent a legacy acceptance date.
+    expires = quote.expires_at.replace(tzinfo=UTC) if quote.expires_at.tzinfo is None else quote.expires_at
+    if expires <= datetime.now(UTC):
+        raise Conflict("This quotation expired. Ask our team for a new quotation.", code="QUOTE_EXPIRED")
+    from app.services import leads
+    leads.sync_order(db, order, "invoice", f"accepted:{quote.id}")
+    quote.accepted_at = datetime.now(UTC)
+    order.accepted_quote_id = quote.id
+    audit.record(db, actor_id=user.id, action="quote.accepted", entity_type="quote", entity_id=quote.id,
+                 meta={"amount": str(quote.amount), "currency": quote.currency, "payment_plan": quote.payment_plan})
+    db.commit()
+    return quote
 
 
 def order_out(db, order, *, include_intake=False):
@@ -205,10 +247,13 @@ def order_out(db, order, *, include_intake=False):
         "status": order.status.value,
         "stage": stage,
         "quote": quote_out(q, next_payment(q, stage)),
+        "billing_codes": list(db.scalars(select(Quote.billing_code).where(Quote.order_id == order.id,
+                              or_(Quote.breakdown["reviewed"].as_boolean().is_(True), Quote.payment_status.in_(["paid", "deposit_paid", "secured", "refunded"]))))),
         "created_at": order.created_at,
         "transcript_type": order.transcript_type.value,
         "delivery_tier": order.delivery_tier.value,
         "commercial_gate_required": order.commercial_gate_required,
+        "client_can_open": stages.client_can_open(db, order),
         "media": [
             {
                 "id": str(m.id),
@@ -262,6 +307,7 @@ def deliveries_out(db, order, *, pushed_only=False):
             "volumes": volumes.get(v.id, []),
             "attachments": files.get(v.id, []),
             "formats": [f for f in ("pdf", "docx") if f in (v.artifacts or {})] or ["pdf", "docx"],
+            "template": (v.artifacts or {}).get("template"),
         }
         for v in db.execute(
             select(
@@ -392,10 +438,10 @@ def review_intake(db, admin, order, *, commit=True):
         db.commit()
 
 
-def issue_quote(db, admin, order, body, *, commit=True, audit_action="quote.issued"):
+def issue_quote(db, admin, order, body, *, commit=True, audit_action="quote.issued", any_stage=False):
     if company_owned(db, order):
         raise Conflict("LexScribe tasks do not have client invoices")
-    if order.status not in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW}:
+    if not any_stage and order.status not in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW}:
         raise Conflict("Requote before production starts")
     old = db.get(Quote, order.accepted_quote_id) if order.accepted_quote_id else None
     if old and old.payment_status in {"paid", "secured", "deposit_paid"}:
@@ -425,6 +471,9 @@ def issue_quote(db, admin, order, body, *, commit=True, audit_action="quote.issu
         expires_at=datetime.now(UTC) + timedelta(hours=24),
     )
     db.add(quote)
+    db.flush()
+    from app.services import leads
+    leads.sync_order(db, order, "quotation", f"quotation:{quote.id}")
     recordings = list(
         db.scalars(
             select(MediaFile).where(MediaFile.order_id == order.id, MediaFile.kind == MediaKind.ORIGINAL)

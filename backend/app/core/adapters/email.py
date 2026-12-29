@@ -54,6 +54,6 @@ def send_email(*, to_email: str, subject: str, html: str, text: str | None = Non
         msg_id = result.get("id") if isinstance(result, dict) else getattr(result, "id", None)
         logger.info("Resend sent template=%s to=%s id=%s", template, addr, msg_id)
         return {"status": "sent", "id": msg_id}
-    except Exception as exc:  # noqa: BLE001 — surface to caller/log
+    except Exception as exc:
         logger.exception("Resend failed template=%s to=%s", template, addr)
         return {"status": "failed", "error": str(exc)}

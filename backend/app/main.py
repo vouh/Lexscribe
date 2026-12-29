@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import stripe
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
@@ -24,6 +24,9 @@ _FIXTURES_AUDIO = Path(__file__).resolve().parents[1] / "fixtures" / "audio"
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    from app.monitoring import start, validate_production
+    validate_production(settings)
+    start("api")
     try:
         with get_sessionmaker()() as db:
             roles.sync(db)
@@ -40,7 +43,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(api_router)
+from app.security.case_files import guard as case_file_guard
+
+app.include_router(api_router, dependencies=[Depends(case_file_guard)])
 
 
 @app.exception_handler(DomainError)
@@ -78,3 +83,21 @@ def dev_media(filename: str) -> FileResponse:
         raise HTTPException(status_code=404, detail="Not found")
     media = "audio/wav" if path.suffix.lower() == ".wav" else "application/octet-stream"
     return FileResponse(path, media_type=media, filename=filename)
+
+
+@app.get("/ready", tags=["system"])
+def ready():
+    import redis
+    from sqlalchemy import text
+    from sqlalchemy.exc import SQLAlchemyError
+    checks = {"database": False, "redis": False}
+    try:
+        with get_sessionmaker()() as db:
+            db.execute(text("SELECT 1")); checks["database"] = True
+    except SQLAlchemyError:
+        log.warning("Database readiness check failed")
+    try:
+        checks["redis"] = bool(redis.from_url(settings.redis_url,socket_connect_timeout=2,socket_timeout=2).ping())
+    except redis.RedisError:
+        pass
+    return JSONResponse({"ready":all(checks.values()),"checks":checks},status_code=200 if all(checks.values()) else 503)

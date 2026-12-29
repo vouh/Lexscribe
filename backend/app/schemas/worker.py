@@ -338,7 +338,6 @@ class ProfileOut(BaseModel):
     country: str | None = None
     phone: str | None = None
     residence: str | None = None
-    pay_tier: str = "unassigned"
     payout_currency: str = "USD"
     mobile_money_name: str | None = None
     mobile_money_provider: str | None = None

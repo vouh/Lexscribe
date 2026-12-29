@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
 
 const STORAGE_KEY = "lexscribe-theme";
 
 /** Light/dark switch. The initial class is set by the inline script in app/layout.tsx. */
+function subscribe(onChange:()=>void){
+  const observer=new MutationObserver(onChange);
+  observer.observe(document.documentElement,{attributes:true,attributeFilter:["class"]});
+  return ()=>observer.disconnect();
+}
 export function ThemeToggle() {
-  const [dark, setDark] = useState(false);
-
-  useEffect(() => {
-    setDark(document.documentElement.classList.contains("dark"));
-  }, []);
+  const dark=useSyncExternalStore(subscribe,()=>document.documentElement.classList.contains("dark"),()=>false);
 
   const toggle = () => {
     const next = !dark;
@@ -21,7 +22,6 @@ export function ThemeToggle() {
     } catch {
       // Storage can be blocked (private mode); the toggle still works for this page view.
     }
-    setDark(next);
   };
 
   return (

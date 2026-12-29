@@ -1,6 +1,7 @@
 "use client";
 
 import { FloatingSearch } from "@/components/ui/floating-search";
+import { MonthlySettlement } from "@/components/finance/monthly-settlement";
 
 import { useFinancePeriod } from "./finance-period";
 
@@ -23,7 +24,7 @@ import { cn } from "@/lib/utils";
 import { taskType } from "@/lib/worker-labels";
 import { WorkerPayments } from "./finance-overview";
 
-const VIEWS = [["workers", "Experts"], ["jobs", "Job pay"], ["payments", "Payments sent"]] as const;
+const VIEWS = [["workers", "Experts"], ["jobs", "Job pay"], ["payments", "Payments sent"], ["settlement", "Monthly settlement"]] as const;
 const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   pending: { label: "Not approved", tone: "neutral" },
   held: { label: "Approved, part held", tone: "info" },
@@ -44,7 +45,7 @@ export function PayrollView() {
       {VIEWS.map(([key, label]) => <Link key={key} href={`${pathname}?tab=payroll&view=${key}`} aria-current={key === view ? "page" : undefined}
         className={cn("-mb-px border-b-2 px-1 py-2 text-sm font-semibold", key === view ? "border-amber text-navy" : "border-transparent text-muted hover:text-navy")}>{label}</Link>)}
     </nav>;
-  return view === "workers" ? <WorkersPay navigation={navigation} /> : view === "jobs" ? <JobPay navigation={navigation} /> : <WorkerPayments navigation={navigation} />;
+  return view === "settlement" ? <MonthlySettlement navigation={navigation} /> : view === "workers" ? <WorkersPay navigation={navigation} /> : view === "jobs" ? <JobPay navigation={navigation} /> : <WorkerPayments navigation={navigation} />;
 }
 
 function WorkersPay({ navigation }: { navigation: ReactNode }) {

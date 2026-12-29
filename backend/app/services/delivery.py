@@ -38,9 +38,12 @@ def latest(db, order_id, *, pushed_only=False):
 def validate_for_release(db, order):
     from app.models.enums import RedactionStatus
     from app.services.intake import require_payment, require_recordings
+    from app.services.order_controls import require_page_clearance
     from app.services.redaction_workflow import _latest
     from app.validation import lint_segments
-
+    require_page_clearance(db, order)
+    from app.services.certification import require as require_certificate
+    require_certificate(db, order)
     require_payment(db, order)
     require_recordings(db, order)
     segments = repo.segments_for_order(db, order.id)
@@ -119,16 +122,30 @@ def _typeset(db, admin, order) -> dict:
         raise Conflict("Confirm the approved protected identities before delivery")
     glossary = repo.glossary_for_order(db, order.id)
     layout = paginate(order, segments, speakers, glossary)
+    if order.certification_required:
+        from app.services.certification import lines
+        layout["back"].append({"title": "Certificate", "lines": lines(db, order)})
     index = harvest(db, order_id=order.id, segments=segments, actor_id=admin.id)
     pdf, docx = export_pdf(layout, order.reference), export_docx(layout, order.reference)
     red_pdf = red_docx = None
     parts, red_parts = volumes(layout), []
     if order.redacted_copy_required:
         red_layout = paginate(order, segments, speakers, glossary, redacted=True)
+        if order.certification_required:
+            red_layout["back"].append({"title": "Certificate", "lines": lines(db, order)})
         red_pdf, red_docx = export_pdf(red_layout, order.reference), export_docx(red_layout, order.reference)
         red_parts = volumes(red_layout)
         if len(red_parts) != len(parts):
             raise Conflict("The redacted copy does not split into the same volumes as the original")
+    # A template the admin applied stays in use when the transcript is corrected and approved again.
+    from app.services import transcript_formats
+
+    if chosen := transcript_formats.last_applied(db, order):
+        made = transcript_formats.render(
+            db, order, transcript_formats.segment_turns(segments, speakers), chosen, redacted=order.redacted_copy_required
+        )
+    else:
+        made = None
     identities = order.protected_identities if template["initials_required"] else {}
     snapshot = {
         "template": template,
@@ -170,6 +187,9 @@ def _typeset(db, admin, order) -> dict:
             }
         )
     files = {"pdf": pdf, "docx": docx, "redacted_pdf": red_pdf, "redacted_docx": red_docx}
+    if made:
+        files, volume_rows = made["files"], made["volumes"]
+        snapshot.update(format=chosen, sensitive_index=made["sensitive_index"], transcript=transcript_formats.wording(snapshot, chosen["version"]))
     return {
         "files": {name: data for name, data in files.items() if data is not None},
         "source_hash": current_hash(db, order),
@@ -201,7 +221,7 @@ def freeze(db, admin, order):
         version=number,
         source_hash=made["source_hash"],
         snapshot=made["snapshot"],
-        artifacts=hashes,
+        artifacts={**hashes, **({"template": made["snapshot"]["format"]["version"]} if made["snapshot"].get("format") else {})},
         approved_by=admin.id,
         **made["files"],
     )
@@ -280,7 +300,7 @@ def request_revision(db, user, order, reason):
 
     # A revision keeps the transcript open for the client, so it must already be theirs to open.
     if not stages.client_can_open(db, order):
-        raise Conflict("You can request a revision once the order is paid and finalised.", code="NOT_FINALISED")
+        raise Conflict("You can return the transcript once you can open it.", code="NOT_FINALISED")
     if db.scalar(
         select(RevisionRequest.id).where(
             RevisionRequest.order_id == order.id, RevisionRequest.status.in_(["requested", "approved"])
@@ -294,6 +314,9 @@ def request_revision(db, user, order, reason):
         order_id=order.id, delivery_id=delivered.id, requested_by=user.id, reason=reason
     )
     db.add(revision)
+    from app.services.order_controls import control
+
+    control(db, order, True).delivery_response = "disputed"
     for pay in db.scalars(
         select(PayrollRecord).where(
             PayrollRecord.order_id == order.id, PayrollRecord.status != PayrollStatus.PAID
@@ -338,6 +361,10 @@ def decide_revision(db, admin, revision_id, body):
             )
         ):
             pay.status = PayrollStatus.HELD
+        from app.services.order_controls import control
+
+        if (controls := control(db, order)) is not None:
+            controls.delivery_response = controls.responded_at = None  # The client can accept it, or ask again.
     audit.record(
         db,
         actor_id=admin.id,

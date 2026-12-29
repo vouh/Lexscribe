@@ -18,6 +18,7 @@ export function StartWork({ orderId, unpaid, onStarted }: { orderId: string; unp
   const { data, error, loading, reload } = useResource(() => workApi.startOptions(orderId), [orderId]);
   const [due, setDue] = useState(() => localTime(new Date(Date.now() + 2 * 86_400_000)));
   const [workerId, setWorkerId] = useState("");
+  const [override,setOverride]=useState("");
   const [pay, setPay] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [busy, setBusy] = useState(false);
@@ -28,7 +29,7 @@ export function StartWork({ orderId, unpaid, onStarted }: { orderId: string; unp
   async function start(event: FormEvent) {
     event.preventDefault();
     setBusy(true); setFailure(null);
-    try { await workApi.start(orderId, { due_at: new Date(due).toISOString(), worker_id: workerId || null, estimated_pay: pay, pay_currency: currency.toUpperCase() }); onStarted(); }
+    try { await workApi.start(orderId, { due_at: new Date(due).toISOString(), worker_id: workerId || null, estimated_pay: pay, pay_currency: currency.toUpperCase(), override_reason: override }); onStarted(); }
     catch (cause) { setFailure(errorMessage(cause)); }
     finally { setBusy(false); }
   }
@@ -46,7 +47,8 @@ export function StartWork({ orderId, unpaid, onStarted }: { orderId: string; unp
           <label>Expert pay<input type="number" required min="0" step="0.01" value={pay} onChange={(e) => setPay(e.target.value)} className={inputClass} /></label>
           <label>Currency<input required pattern="[A-Za-z]{3}" maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} className={`${inputClass} uppercase`} /></label>
         </div>
-        <InlineError message={failure} />
+        {!!data.workers.find(w=>w.id===workerId)?.warnings?.length&&<label className="block text-xs text-warning-ink">{data.workers.find(w=>w.id===workerId)?.warnings?.join(' · ')}<input required minLength={10} value={override} onChange={e=>setOverride(e.target.value)} placeholder="Assignment reason" className={inputClass}/></label>}
+    <InlineError message={failure} />
         <div className="flex flex-wrap items-center gap-3">
           <Button disabled={busy || unpaid}>{busy ? "Starting…" : workerId ? "Approve and assign" : "Approve and publish"}</Button>
           {unpaid && <span className="text-muted">Waiting for the client&apos;s first payment.</span>}

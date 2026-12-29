@@ -24,6 +24,13 @@ def client_resources(user: CurrentUser, db: DbSession):
     return resources.list_published(db, audience="client")
 
 
+@router.get("/resources/{note_id}/view")
+def client_resource_view(note_id: uuid.UUID, user: CurrentUser, db: DbSession, download: bool = False):
+    from app.services import resources
+
+    return resources.open_file(db, user, note_id, audience="client", download=download)
+
+
 @router.get("/resources/{note_id}/file")
 def client_resource_file(note_id: uuid.UUID, user: CurrentUser, db: DbSession):
     from app.services import resources

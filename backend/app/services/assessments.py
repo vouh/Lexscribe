@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from app import audit
 from app.core.errors import Conflict, DomainError, NotFound
 from app.models import User, WorkerProfile
 from app.models.assessments import McqAssessmentSet, McqQuestion, McqResult, McqResultAnswer
@@ -155,6 +156,9 @@ def available_for_worker(db: Session, worker: User) -> list[AvailableAssessmentO
     sets = assessments_repo.active_sets(db)
     out: list[AvailableAssessmentOut] = []
     for s in sets:
+        from app.services.preshift import permitted
+        if not permitted(db,worker,s.id):
+            continue
         qs = list_questions(db, s.id)
         try:
             require_marks_total_100([q.marks for q in qs])
@@ -162,7 +166,12 @@ def available_for_worker(db: Session, worker: User) -> list[AvailableAssessmentO
             continue
         row = _current_result(db, worker.id, s.id)
         used = row.attempt_count if row else 0
-        progress = attempt_progress(s.allow_retakes, s.max_attempts, used)
+        from sqlalchemy import select
+
+        from app.models import AssessmentAttempt
+        attempts=list(db.scalars(select(AssessmentAttempt).where(AssessmentAttempt.worker_id==worker.id,AssessmentAttempt.assessment_id==s.id)))
+        restored=sum(a.restored for a in attempts)
+        progress = attempt_progress(True, (s.max_attempts if s.allow_retakes else 1)+restored, max(used,max((a.number for a in attempts),default=0)))
         out.append(
             AvailableAssessmentOut(
                 id=s.id,
@@ -177,45 +186,48 @@ def available_for_worker(db: Session, worker: User) -> list[AvailableAssessmentO
                 question_count=len(qs),
                 best_score_pct=float(row.score_pct) if row and row.score_pct is not None else None,
                 is_compulsory=s.is_compulsory,
-                pending_review=bool(row and row.status == "pending_review"),
+                pending_review=bool(row and row.status == "pending_review" and not any(a.restored and a.result_id==row.id for a in attempts)),
                 passed=row.passed if row else None,
                 attempts=used,
                 allow_retakes=s.allow_retakes,
                 max_attempts=progress["cap"],
                 retakes_remaining=progress["retakes_remaining"],
-                can_attempt=progress["can_attempt"] and not (row and row.status == "pending_review"),
-                attempt_blocked_reason="Waiting for admin marking" if row and row.status == "pending_review" else progress["blocked_reason"],
+                can_attempt=progress["can_attempt"] and not (row and row.status == "pending_review" and not any(a.restored and a.result_id==row.id for a in attempts)),
+                attempt_blocked_reason="Waiting for admin marking" if row and row.status == "pending_review" and not any(a.restored and a.result_id==row.id for a in attempts) else progress["blocked_reason"],
             )
         )
     return out
 
 
 def questions_for_taking(db: Session, worker: User, set_id: uuid.UUID) -> list[QuestionForWorkerOut]:
+    from app.services.preshift import permitted
+    if not permitted(db,worker,set_id):raise NotFound("Assessment not found")
     s = db.get(McqAssessmentSet, set_id)
     if not s or not s.is_active:
         raise NotFound("Assessment not found or inactive")
     qs = _questions_ready(db, s)
-    existing = _current_result(db, worker.id, set_id)
-    if existing and existing.status == "pending_review":
-        raise Conflict("Your previous submission is waiting for marking")
-    progress = attempt_progress(s.allow_retakes, s.max_attempts, existing.attempt_count if existing else 0)
-    if not progress["can_attempt"]:
-        raise Conflict(progress["blocked_reason"] or "No attempts remaining")
-    return [practical.question_out(db, s, q) for q in qs]
+    from app.services import assessment_attempts
+    attempt = assessment_attempts.start(db, worker, s, qs)
+    db.commit()
+    return [practical.question_out(db, s, q) for q in assessment_attempts.questions(attempt)]
 
 
-def submit(db: Session, worker: User, set_id: uuid.UUID, answers: dict[str, str]) -> McqResultOut:
+def submit(db: Session, worker: User, set_id: uuid.UUID, answers: dict[str, str], *, _expired=False) -> McqResultOut:
+    from app.services.preshift import permitted
+    if not _expired and not permitted(db,worker,set_id):raise NotFound("Assessment not found")
     s = db.get(McqAssessmentSet, set_id)
-    if not s or not s.is_active:
+    if not s or (not s.is_active and not _expired):
         raise NotFound("Assessment not found or inactive")
-    qs = _questions_ready(db, s)
+    from app.services import assessment_attempts
+    pending = assessment_attempts.latest(db, worker.id, set_id)
+    qs = assessment_attempts.questions(pending) if pending and not pending.submitted_at else _questions_ready(db, s)
+    attempt, qs, answers, expired = assessment_attempts.prepare(db, worker, s, qs, answers)
     if s.assessment_type != "mcq":
-        return practical.submit(db, worker, s, qs, answers)
-    existing = _current_result(db, worker.id, set_id)
-    progress = attempt_progress(s.allow_retakes, s.max_attempts, existing.attempt_count if existing else 0)
-    if not progress["can_attempt"]:
-        raise Conflict(progress["blocked_reason"] or "No attempts remaining")
-
+        if expired: answers = {str(q.id): answers.get(str(q.id), "(No answer saved)") or "(No answer saved)" for q in qs}
+        result_out = practical.submit(db, worker, s, qs, answers, commit=False)
+        attempt.result_id = result_out.id; attempt.submitted_at = datetime.now(UTC); attempt.answers = answers
+        db.commit()
+        return result_out
     earned = Decimal(0)
     graded: list[tuple[McqQuestion, str, bool]] = []
     for q in qs:
@@ -226,32 +238,15 @@ def submit(db: Session, worker: User, set_id: uuid.UUID, answers: dict[str, str]
         graded.append((q, selected, is_correct))
 
     score_pct = min(earned.quantize(Decimal("0.01")), Decimal("100.00"))
-    passed = score_pct >= Decimal(s.passing_score_pct)
+    passed = score_pct >= Decimal(s.passing_score_pct) and not any((q.details or {}).get("critical") and not correct for q, _, correct in graded)
     now = datetime.now(UTC)
 
-    if existing:
-        existing.answers.clear()
-        db.flush()
-        existing.score_pct = score_pct
-        existing.passed = passed
-        existing.completed_at = now
-        existing.title_snapshot = s.title
-        existing.assessment_set_id = set_id
-        existing.attempt_count = (existing.attempt_count or 1) + 1
-        result = existing
-    else:
-        result = McqResult(
-            worker_id=worker.id,
-            assessment_set_id=set_id,
-            source_id=set_id,
-            title_snapshot=s.title,
-            score_pct=score_pct,
-            passed=passed,
-            attempt_count=1,
-            completed_at=now,
-        )
-        db.add(result)
-        db.flush()
+    result = McqResult(worker_id=worker.id, assessment_set_id=set_id, source_id=set_id, title_snapshot=s.title,
+        score_pct=score_pct, passed=passed, attempt_count=attempt.number, completed_at=now,
+        passing_score_snapshot=s.passing_score_pct, category_snapshot=s.category,
+        grading_snapshot={"critical_failures":[str(q.id) for q,_,correct in graded if (q.details or {}).get("critical") and not correct],"original_score":str(score_pct),"original_passed":passed})
+    db.add(result); db.flush()
+    attempt.result_id=result.id; attempt.submitted_at=now; attempt.answers=answers
 
     for q, selected, is_correct in graded:
         db.add(
@@ -302,7 +297,7 @@ def grade_ledger(db: Session) -> list[GradeLedgerRow]:
     ]
 
 
-def patch_score(db: Session, result_id: uuid.UUID, score_pct: Decimal) -> McqResultOut:
+def patch_score(db: Session, result_id: uuid.UUID, score_pct: Decimal, admin=None) -> McqResultOut:
     r = db.get(McqResult, result_id)
     if not r:
         raise NotFound("Result not found")
@@ -310,13 +305,15 @@ def patch_score(db: Session, result_id: uuid.UUID, score_pct: Decimal) -> McqRes
         raise DomainError("Mark the submitted answers using the review page")
     if score_pct < 0 or score_pct > 100:
         raise DomainError("Score must be between 0 and 100")
+    previous = {"score":str(r.score_pct),"passed":r.passed,"at":datetime.now(UTC).isoformat(),"reviewer_id":str(admin.id) if admin else None}
+    r.grading_snapshot = {**(r.grading_snapshot or {}), "adjustments":[*(r.grading_snapshot or {}).get("adjustments",[]),previous]}
     r.score_pct = score_pct
     passing = Decimal(70)
     if r.assessment_set_id:
         s = db.get(McqAssessmentSet, r.assessment_set_id)
         if s:
             passing = Decimal(s.passing_score_pct)
-    r.passed = score_pct >= passing
+    r.passed = score_pct >= passing and not (r.grading_snapshot or {}).get("critical_failures")
     if r.passed:
         profile = db.get(WorkerProfile, r.worker_id)
         if profile and r.assessment_set_id:
@@ -325,6 +322,8 @@ def patch_score(db: Session, result_id: uuid.UUID, score_pct: Decimal) -> McqRes
                 profile.last_assessment_passed_at = datetime.now(UTC)
             if s and s.category == "onboarding":
                 profile.onboarding_test_passed_at = datetime.now(UTC)
+    if admin:
+        audit.record(db,actor_id=admin.id,action="assessment.score_adjusted",entity_type="assessment_result",entity_id=r.id,meta={"expert_id":str(r.worker_id),"previous":previous,"score":str(score_pct)})
     db.commit()
     db.refresh(r)
     return practical.result_out(r)

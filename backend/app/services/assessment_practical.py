@@ -60,7 +60,7 @@ def validate_questions(db, assessment, questions, *, activating=False):
 def question_out(db, assessment, question):
     from app.schemas.assessments import QuestionForWorkerOut
     details = question.details or {}
-    return QuestionForWorkerOut(id=question.id, prompt=question.prompt, options=question.options or [],
+    return QuestionForWorkerOut(practical_mode=details.get("practical_mode","manual"), id=question.id, prompt=question.prompt, options=question.options or [],
         sort_order=question.sort_order, marks=float(question.marks), question_type=assessment.assessment_type,
         task_mode=details.get("task_mode") if assessment.assessment_type == "audio" else None,
         transcript_type=details.get("transcript_type") if assessment.assessment_type == "audio" else None,
@@ -117,13 +117,13 @@ def complete_audio(db, admin, set_id, audio_id):
     return audio_out(row)
 
 
-def submit(db, worker, assessment, questions, answers):
+def submit(db, worker, assessment, questions, answers, *, commit=True):
     db.scalar(select(User).where(User.id == worker.id).with_for_update())
     previous = repo.result_for(db, worker.id, assessment.id)
-    if previous and previous.status == "pending_review":
+    if commit and previous and previous.status == "pending_review":
         raise Conflict("Your previous submission is waiting for marking")
     progress = attempt_progress(assessment.allow_retakes, assessment.max_attempts, previous.attempt_count if previous else 0)
-    if not progress["can_attempt"]:
+    if commit and not progress["can_attempt"]:
         raise Conflict(progress["blocked_reason"])
     if set(answers) != {str(question.id) for question in questions}:
         raise DomainError("Answer every question before submitting")
@@ -141,7 +141,8 @@ def submit(db, worker, assessment, questions, answers):
             prompt_snapshot=question.prompt, options_snapshot=[], marks_snapshot=question.marks,
             answer_text=answers[str(question.id)], details_snapshot={**(question.details or {}), "sort_order": question.sort_order}))
     audit.record(db, actor_id=worker.id, action="assessment.submitted_for_marking", entity_type="assessment_result", entity_id=result.id)
-    db.commit()
+    if commit: db.commit()
+    else: db.flush()
     return result_out(result)
 
 
@@ -175,8 +176,14 @@ def grade(db, admin, result_id, body):
             raise DomainError("Marks must be between zero and the question's maximum")
         answer.earned_marks = earned.quantize(Decimal("0.01"))
         total += answer.earned_marks
+    required = {"accuracy", "formatting", "speaker_identification", "timing", "verification"}
+    if body.rubric and (set(body.rubric) != required or any(not n.is_finite() or not 0 <= n <= 100 for n in body.rubric.values())):
+        raise DomainError("Score all five rubric dimensions between zero and 100")
+    critical = list(body.critical_findings)
+    critical.extend("Critical question failed: " + (answer.prompt_snapshot or "") for answer in result.answers if (answer.details_snapshot or {}).get("critical") and answer.earned_marks < answer.marks_snapshot)
+    result.grading_snapshot = {"rubric_version": body.rubric_version, "rubric": {k:str(v) for k,v in body.rubric.items()}, "critical_findings": critical}
     result.score_pct = total
-    result.passed = total >= result.passing_score_snapshot
+    result.passed = total >= result.passing_score_snapshot and not critical
     result.status, result.graded_by, result.graded_at, result.feedback = "graded", admin.id, datetime.now(UTC), body.feedback
     if result.passed:
         profile = db.get(WorkerProfile, result.worker_id)

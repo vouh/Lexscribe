@@ -1,5 +1,6 @@
 "use client";
 
+import {RedactionQueue} from "./redaction-queue";
 import { FloatingSearch } from "@/components/ui/floating-search";
 
 import Link from "next/link";
@@ -21,7 +22,7 @@ export function QaTaskList() {
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const tasks = data.filter((task) => (!status || task.status === status)
     && `${task.name} ${task.reference} ${task.worker ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
-  return <div className="space-y-4">
+  return <div className="space-y-4"><RedactionQueue/>
     <div className="flex flex-wrap items-end gap-3 text-sm text-navy">
       <FloatingSearch value={query} onChange={setQuery} label="Search tasks" placeholder="Task or expert" />
       <label><span className="sr-only">Status</span><select className={`${inputClass} mt-0!`} value={status} onChange={(event) => setStatus(event.target.value)}>

@@ -57,7 +57,7 @@ def match_voices(windows, assigned) -> dict:
 def group_unmatched(unmatched, starts, *, pause_ms=2000):
     """Join neighbouring leftover words into passages, so a worker reviews sentences and not single words."""
     groups = []
-    timed = lambda w: w.start_ms is not None and w.end_ms is not None  # noqa: E731
+    timed = lambda w: w.start_ms is not None and w.end_ms is not None
     for word, reason in sorted(unmatched, key=lambda u: u[0].start_ms if u[0].start_ms is not None else 0):
         previous = groups[-1][0][-1] if groups else None
         if (

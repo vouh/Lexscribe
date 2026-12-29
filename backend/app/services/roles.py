@@ -3,7 +3,8 @@
 import logging
 import uuid
 
-from sqlalchemy import delete, func, select, update as sql_update
+from sqlalchemy import delete, func, select
+from sqlalchemy import update as sql_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 

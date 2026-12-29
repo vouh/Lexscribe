@@ -13,6 +13,7 @@ from .base import Base, IdMixin, TimestampMixin
 class ResourceNote(IdMixin, TimestampMixin, Base):
     __tablename__ = "resource_notes"
 
+    requires_acknowledgement: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     title: Mapped[str] = mapped_column(String(200))
     body: Mapped[str] = mapped_column(Text)
     category: Mapped[str] = mapped_column(String(64), default="general", index=True)

@@ -1,5 +1,7 @@
 """Public surface contracts: password recovery and email OTP."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
@@ -33,7 +35,18 @@ class LoginIn(BaseModel):
     code: str | None = Field(default=None, max_length=8)
 
 
+class GoogleFinishIn(BaseModel):
+    code: str = Field(min_length=1, max_length=2000)
+    state: str = Field(min_length=1, max_length=200)
+
+
+class GoogleCodeIn(BaseModel):
+    # Left out to email a fresh code.
+    code: str | None = Field(default=None, max_length=8)
+
+
 class RegisterIn(BaseModel):
+    intake_token: str | None = Field(default=None, max_length=100)
     """Self-registration. Account stays PENDING until an admin approves and assigns the role."""
 
     email: str = Field(min_length=3, max_length=320)
@@ -96,3 +109,13 @@ class SessionOut(BaseModel):
 class ChangePasswordIn(BaseModel):
     current_password: str = Field(min_length=1, max_length=200)
     new_password: str = Field(min_length=8, max_length=200)
+
+
+class GoogleOut(BaseModel):
+    """`session` once signed in. `code_required` after a code was emailed. `no_account` carries what sign-up needs."""
+
+    status: Literal["signed_in", "code_required", "no_account"]
+    session: SessionOut | None = None
+    email: str | None = None
+    full_name: str | None = None
+    email_proof: str | None = None

@@ -1,7 +1,7 @@
 """Email OTP challenges via Redis + Resend (sign-up email verification, login MFA, sensitive actions).
 
 Development fallbacks: when Redis is unreachable, codes live in this process's memory; when the email
-cannot be sent, the code is written to the server log so local sign-up still works. Production needs both.
+cannot be sent, the code is written to the server log so local sign-up still works. A public site needs both.
 """
 
 from __future__ import annotations
@@ -83,7 +83,7 @@ def _store() -> _RedisStore | _MemoryStore:
         client.ping()
         return _RedisStore(client)
     except redis.RedisError:
-        if settings.environment == "development":
+        if settings.is_local:
             logger.warning("Redis unavailable; using in-memory OTP store (development only)")
             return _memory
         raise
@@ -115,7 +115,7 @@ def issue_otp(*, email: str, scope: str, display_name: str = "", purpose: str = 
         template="otp",
     )
     if result.get("status") != "sent":
-        if get_settings().environment == "development":
+        if get_settings().is_local:
             logger.warning("DEV ONLY: email not sent (%s). %s code for %s is %s", result.get("error"), scope, email, code)
         else:
             return {"ok": False, "error": "We could not send the code. Try again shortly.", "resends_remaining": remaining}

@@ -1,9 +1,10 @@
-"""Local development sign-in: email + password → HS256 session token in an httpOnly cookie.
+"""Our own sign-in: email + password → HS256 session token in an httpOnly cookie.
 
-Only active in the development environment when no identity provider (JWKS) is configured.
-Production sign-in goes through Cognito/Auth0, whose tokens security/auth verifies.
+Used unless an identity provider (JWKS) is configured. Google sign-in (google.py) ends in the same session.
 """
 
+import hashlib
+import hmac
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -16,6 +17,7 @@ from app.core.errors import Conflict, DomainError, Forbidden
 from app.models import User
 from app.models.enums import UserStatus
 from app.repositories import users as users_repo
+from app.security.auth import attempts
 from app.security.auth.email_proof import require as email_proof_check
 from app.security.auth.passwords import hash_password, verify_password
 from app.security.rbac.roles import custom_claims
@@ -33,20 +35,27 @@ class InvalidCredentials(DomainError):
     status_code = 401
 
 
-def _require_enabled() -> str:
+def require_enabled() -> str:
     s = get_settings()
-    if s.environment != "development" or s.auth_jwks_url:
+    if s.auth_jwks_url:
         raise LocalLoginUnavailable("Local sign-in is disabled; use the identity provider", code="LOCAL_LOGIN_DISABLED")
-    if not s.jwt_secret:
-        raise LocalLoginUnavailable("Set JWT_SECRET in backend/.env to enable local sign-in", code="JWT_SECRET_MISSING")
-    return s.jwt_secret
+    if not s.session_secret:
+        raise LocalLoginUnavailable("Set JWT_SECRET (32 characters or more) to enable sign-in", code="JWT_SECRET_MISSING")
+    return s.session_secret
 
 
-def _issue_token(user: User, secret: str) -> tuple[str, int]:
+def password_mark(user: User) -> str:
+    """Changes whenever the password does. It is in every session, so a new password ends the old ones."""
+    return hmac.new(get_settings().session_secret.encode(), (user.password_hash or "").encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def issue_token(user: User) -> tuple[str, int]:
+    secret = require_enabled()
     max_age = SESSION_HOURS * 3600
     now = datetime.now(UTC)
     claims = {
         "sub": user.auth_provider_id,
+        "pwm": password_mark(user),
         "iat": now,
         "exp": now + timedelta(seconds=max_age),
         **custom_claims(
@@ -62,28 +71,37 @@ def _issue_token(user: User, secret: str) -> tuple[str, int]:
     return jwt.encode(claims, secret, algorithm="HS256"), max_age
 
 
-def _second_factor(user: User, code: str | None) -> None:
-    """Email a code on the first attempt; accept the sign-in only with that code."""
+def code_required(user: User) -> bool:
+    return user.mfa_enabled and get_settings().login_mfa_required
+
+
+def check_code(user: User, code: str) -> None:
     from app.security.auth import otp
 
-    if code:
-        if not otp.verify_otp(email=user.email, scope=MFA_SCOPE, code=code):
-            raise InvalidCredentials("That code is wrong or has expired", code="MFA_INVALID")
-        return
+    if not otp.verify_otp(email=user.email, scope=MFA_SCOPE, code=code):
+        raise InvalidCredentials("That code is wrong or has expired", code="MFA_INVALID")
+
+
+def send_code(user: User) -> None:
+    from app.security.auth import otp
+
     result = otp.issue_otp(
         email=user.email, scope=MFA_SCOPE, display_name=user.full_name, purpose="Sign-in verification code"
     )
     if not result.get("ok"):
         raise DomainError(result.get("error", "Could not send the code"), code="OTP_SEND_FAILED")
+
+
+def second_factor(user: User, code: str | None) -> None:
+    """Email a code on the first attempt; accept the sign-in only with that code."""
+    if code:
+        check_code(user, code)
+        return
+    send_code(user)
     raise InvalidCredentials("Enter the 6-digit code we emailed you", code="MFA_REQUIRED")
 
 
-def sign_in(db: Session, email: str, password: str, code: str | None = None) -> tuple[User, str, int]:
-    """Return (user, token, max_age_seconds) or raise. The error never says which part was wrong."""
-    secret = _require_enabled()
-    user = users_repo.by_email(db, email)
-    if user is None or not verify_password(password, user.password_hash):
-        raise InvalidCredentials("Email or password is incorrect", code="INVALID_CREDENTIALS")
+def check_status(user: User) -> None:
     if user.status == UserStatus.PENDING:
         raise Forbidden(
             "Your account is awaiting admin approval. You will be able to sign in once it is approved.",
@@ -91,9 +109,20 @@ def sign_in(db: Session, email: str, password: str, code: str | None = None) -> 
         )
     if user.status != UserStatus.ACTIVE:
         raise Forbidden(f"Account is {user.status}", code="ACCOUNT_INACTIVE")
-    if user.mfa_enabled and get_settings().login_mfa_required:
-        _second_factor(user, code)
-    token, max_age = _issue_token(user, secret)
+
+
+def sign_in(db: Session, email: str, password: str, code: str | None = None, address: str = "unknown") -> tuple[User, str, int]:
+    """Return (user, token, max_age_seconds) or raise. The error never says which part was wrong."""
+    require_enabled()
+    attempts.start(email, address)
+    user = users_repo.by_email(db, email)
+    if user is None or not verify_password(password, user.password_hash):
+        raise InvalidCredentials("Email or password is incorrect", code="INVALID_CREDENTIALS")
+    attempts.succeeded(email, address)
+    check_status(user)
+    if code_required(user):
+        second_factor(user, code)
+    token, max_age = issue_token(user)
     return user, token, max_age
 
 
@@ -111,7 +140,7 @@ def register(
 
     The email must have passed OTP verification first (`email_proof` from POST /public/register/verify).
     """
-    _require_enabled()
+    require_enabled()
     email_n = email.strip().lower()
     email_proof_check(email_proof, email_n)
     username_n = username.strip()

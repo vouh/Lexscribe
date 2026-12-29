@@ -7,8 +7,7 @@ from sqlalchemy.orm import Session
 from app.models import User
 from app.repositories import transcripts as transcripts_repo
 from app.schemas.worker import GlossaryTermOut
-from app.services import tasks
-from app.services import assignments
+from app.services import assignments, tasks
 
 
 def terms_for_assignment(db: Session, worker: User, assignment_id: uuid.UUID) -> list[GlossaryTermOut]:

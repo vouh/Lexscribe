@@ -38,21 +38,17 @@ export default function AdminOrdersPage() {
   const needle = query.trim().toLowerCase();
   const orders = data.filter(
     (o) => (!stage || o.stage === stage) &&
-      (!needle || `${o.reference} ${o.matter_name} ${o.intake?.client_name ?? ""} ${o.intake?.firm ?? ""}`.toLowerCase().includes(needle)),
+      (!needle || `${o.reference} ${o.quote?.billing_code ?? ""} ${o.billing_codes?.join(" ") ?? ""} ${o.matter_name} ${o.intake?.client_name ?? ""} ${o.intake?.firm ?? ""}`.toLowerCase().includes(needle)),
   );
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="min-w-56 flex-1 text-sm text-navy">Search
-          <FloatingSearch value={query} onChange={setQuery} label="Search orders" placeholder="Order name, client or firm" />
-        </label>
-        <label className="text-sm text-navy">Stage
-          <select value={stage} onChange={(e) => setStage(e.target.value)} className={inputClass}>
-            <option value="">All stages</option>
-            {STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-          </select>
-        </label>
+      <div className="flex items-center gap-3">
+        <FloatingSearch value={query} onChange={setQuery} label="Search orders" placeholder="Order name, billing code, client or firm" />
+        <select aria-label="Stage" value={stage} onChange={(e) => setStage(e.target.value)} className={`${inputClass} mt-0! w-auto!`}>
+          <option value="">All stages</option>
+          {STAGES.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+        </select>
       </div>
 
       {orders.length === 0 ? (

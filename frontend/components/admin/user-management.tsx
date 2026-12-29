@@ -58,7 +58,7 @@ export function AccountStatusFilter() {
 }
 
 /** Admins and super admins can create/assign any operational role including admin (WAP-style). */
-const ASSIGNABLE: AssignableRole[] = ["admin", "transcriber", "proofreader", "client"];
+const ASSIGNABLE: AssignableRole[] = ["admin", "transcriber", "proofreader", "certifier", "client"];
 
 function assignableFor(superAdmin: boolean): AssignableRole[] {
   return superAdmin ? [...ASSIGNABLE, "super_admin"] : ASSIGNABLE;

@@ -1,3 +1,4 @@
+import { intakeReferral } from "@/lib/intake-referral";
 /**
  * Public API client (no sign-in): local sign-in and password recovery. Mirrors backend/app/api/v1/public.py.
  */
@@ -26,8 +27,16 @@ export type RegisterResult = {
   message: string;
 };
 
+/** `no_account` carries what sign-up needs; without a proof the email still needs its code. */
+export type GoogleResult = { status: "signed_in" | "code_required" | "no_account"; session: SessionInfo | null; email: string | null; full_name: string | null; email_proof: string | null };
+
 export const publicApi = {
-  /** Development sign-in; the backend sets the httpOnly session cookie. */
+  signInOptions: () => api<{ google: boolean }>("/public/sign-in-options"),
+  googleStart: () => api<{ url: string }>("/public/google/start", { method: "POST" }),
+  googleFinish: (code: string, state: string) => api<GoogleResult>("/public/google/finish", { method: "POST", ...json({ code, state }) }),
+  /** The emailed code. Without one, a fresh code is sent. */
+  googleCode: (code?: string) => api<GoogleResult>("/public/google/code", { method: "POST", ...json({ code }) }),
+  /** Email and password; the backend sets the httpOnly session cookie. */
   login: (email: string, password: string, code?: string) =>
     api<SessionInfo>("/public/login", {
       method: "POST",
@@ -49,7 +58,7 @@ export const publicApi = {
   register: (body: RegisterInput) =>
     api<RegisterResult>("/public/register", {
       method: "POST",
-      ...json({ role: "client", ...body }),
+      ...json({ role: "client", ...body, intake_token: intakeReferral() }),
     }),
   logout: () => api<{ ok: boolean }>("/public/logout", { method: "POST" }),
   /** The signed-in account; rejects with a 401 ApiError when there is no session. */

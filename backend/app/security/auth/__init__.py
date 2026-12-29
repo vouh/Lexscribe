@@ -17,6 +17,8 @@ from app.core.config import get_settings
 class TokenClaims:
     subject: str
     mfa: bool
+    # Changes with the password, so older sessions stop working. None on tokens from an identity provider.
+    password_mark: str | None = None
 
 
 @lru_cache
@@ -48,8 +50,8 @@ def decode_token(token: str) -> TokenClaims:
         if settings.auth_jwks_url:
             key = _jwks_client(settings.auth_jwks_url).get_signing_key_from_jwt(token).key
             claims = jwt.decode(token, key, algorithms=["RS256"], options=options, **kwargs)
-        elif settings.jwt_secret and settings.environment == "development":
-            claims = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"], options=options, **kwargs)
+        elif settings.session_secret:
+            claims = jwt.decode(token, settings.session_secret, algorithms=["HS256"], options=options, **kwargs)
         else:
             raise _unauthorized("Authentication is not configured")
     except jwt.PyJWTError as exc:
@@ -58,7 +60,7 @@ def decode_token(token: str) -> TokenClaims:
     # Cognito/Auth0 report the methods used in `amr`; "mfa" (or an OTP method) means MFA was completed.
     amr = claims.get("amr") or []
     mfa = bool({"mfa", "otp", "totp", "swk", "hwk"} & set(amr))
-    return TokenClaims(subject=str(claims["sub"]), mfa=mfa)
+    return TokenClaims(subject=str(claims["sub"]), mfa=mfa, password_mark=claims.get("pwm"))
 
 
 def authenticate(request: Request) -> TokenClaims:

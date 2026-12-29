@@ -57,7 +57,7 @@ class DraftIn(BaseModel):
     timestamp_mode: Literal["off", "periodic", "speaker_change"] = "speaker_change"
     timestamp_interval_seconds: int = Field(default=60, ge=1, le=3600)
     certification_required: bool = False
-    redacted_copy_required: Literal[False] = False  # no longer offered
+    redacted_copy_required: bool = False
     redaction_categories: list[str] | None = None
     redaction_policy_approved: bool = False
     ai_authorized: bool = False
@@ -74,8 +74,8 @@ class DraftIn(BaseModel):
     def validate_details(self):
         if self.company_owned == (self.client_id is not None):
             raise ValueError("Choose either LexScribe or a client")
-        if self.certification_required:
-            raise ValueError("Certified records are not offered at launch")
+        if self.certification_required and self.transcript_type == TranscriptType.PLAIN_VERBATIM:
+            raise ValueError("Plain verbatim cannot be certified")
         if self.external_ai_authorized and not self.ai_authorized:
             raise ValueError("External AI requires permission to use AI drafts")
         terms = [g.term for g in self.glossary]
@@ -91,6 +91,7 @@ class DraftIn(BaseModel):
 
 
 class PublishIn(BaseModel):
+    override_reason: str | None = Field(default=None, max_length=2000)
     due_at: datetime
     worker_id: uuid.UUID | None = None
     estimated_pay: Decimal = Field(ge=0, max_digits=12, decimal_places=2)
@@ -133,7 +134,7 @@ def _apply(db, order, record, body: DraftIn, admin):
     ):
         setattr(order, key, getattr(body, key))
     order.timestamps_required = body.timestamp_mode != "off"
-    order.certification_required = False
+    order.certification_required = body.certification_required
     order.required_clearance = clearance
     order.protect_identities = body.protect_identities
     order.protected_identities = body.protected_identities if protected else None
@@ -270,9 +271,16 @@ def publish(order_id: uuid.UUID, body: PublishIn, admin: CurrentAdmin, db: DbSes
     try:
         task = tasks.create_task(
             db, admin=admin, order_id=order.id, role=role, due_at=due, worker_id=body.worker_id,
-            estimated_pay=body.estimated_pay, pay_currency=body.pay_currency,
+            estimated_pay=body.estimated_pay, pay_currency=body.pay_currency, override_reason=body.override_reason,
         )
     except Exception:
         db.rollback()
         raise
     return _task_out(task)
+
+
+@router.get("/{order_id}/uploads/{media_id}/parts/{number}", dependencies=[require_permission("tasks.edit")])
+def upload_part(order_id: uuid.UUID, media_id: uuid.UUID, number: int, admin: CurrentAdmin, db: DbSession):
+    from app.services import multipart
+    order, _ = _draft(db,order_id)
+    return multipart.part(db,order,media_id,number)

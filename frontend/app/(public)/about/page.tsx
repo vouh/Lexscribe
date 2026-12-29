@@ -19,7 +19,7 @@ export default function AboutPage() {
       </div>
       <section className="ls-block ls-panel">
         <h2>What we deliver today</h2>
-        <p>We deliver correctly formatted, unsigned reference transcripts. We do not certify transcripts or act as the official reporter of record.</p>
+        <p>We deliver correctly formatted, unsigned reference transcripts. On court orders you can also ask for a certified transcript, which we confirm before work starts. We do not act as the official reporter of record.</p>
       </section>
       <div className="ls-actions ls-block">
         <LoginButton>Start an Order</LoginButton>

@@ -6,7 +6,8 @@ import { Check as CheckIcon, Trash2, Upload } from "lucide-react";
 import { checkFields, LAST_STEP, OrderStepsFooter, OrderStepsModal } from "@/components/ui/order-steps";
 import { InlineError } from "@/components/ui/states";
 import { inputClass } from "@/components/ui/data-table";
-import { acceptedFiles, productionApi, putUpload, uploadMime, type Intake, type Order, type SignedOrderUpload, type UploadKind } from "@/lib/api/production";
+import { acceptedFiles, productionApi, putSignedUpload, uploadMime, type Intake, type Order, type SignedOrderUpload, type UploadKind } from "@/lib/api/production";
+import { api } from "@/lib/api/client";
 import { publicApi } from "@/lib/api/public";
 import { useResource } from "@/lib/api/use-resource";
 import { errorMessage } from "@/lib/api/worker";
@@ -66,6 +67,7 @@ type QueuedFile = {
 const isRecording = (file: File) => /^(audio|video)\//.test(uploadMime(file));
 
 export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+  const terms = useResource(() => api<{version:string|null;wording:string|null;countries:string[]}>("/public/processing-terms"));
   const form = useRef<HTMLFormElement>(null);
   const uploadsRef = useRef<QueuedFile[]>([]);
   const createdRef = useRef<Order | null>(null);
@@ -83,6 +85,7 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
   const [context, setContext] = useState("");
   const [typedMinutes, setTypedMinutes] = useState("");
   const [correctDocument, setCorrectDocument] = useState(false);
+  const [certification,setCertification]=useState(false);
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -118,6 +121,8 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
       delivery_tier: turnaround,
       needed_by: needed,
       confidentiality_accepted: confidential,
+      processing_terms_version: terms.data?.version ?? null,
+      certification_required:court&&certification,
     };
   }
 
@@ -197,7 +202,7 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
             signed = await productionApi.startUpload(order.id, item.file, uploadKind(item));
             updateFile(item.id, { signed, signedAt: Date.now() });
           }
-          await putUpload(signed.url, signed.headers, item.file, (progress) => updateFile(item.id, { progress }));
+          await putSignedUpload(order.id, signed, item.file, (progress) => updateFile(item.id, { progress }));
           updateFile(item.id, { bytesUploaded: true, progress: 100 });
         }
         updateFile(item.id, { status: "checking" });
@@ -284,6 +289,7 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
             <label className="block text-sm text-navy">Date needed
               <input type="date" required min={day(new Date())} value={needed} onChange={(event) => { const date = event.target.value; setNeeded(date); if (date) setTurnaround(turnaroundFor(date)); }} className={inputClass} />
             </label>
+            {court&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={certification} onChange={e=>setCertification(e.target.checked)}/>Request certification</label>}
             {court && <>
               <label className="block text-sm text-navy">Proceeding
                 <select required value={proceeding} onChange={(event) => setProceeding(event.target.value)} className={inputClass}>
@@ -308,7 +314,7 @@ export function NewOrderDialog({ onClose, onCreated }: { onClose: () => void; on
             <p className="font-semibold">We&apos;ll review your files and send an invoice with your confirmed quote.</p>
             <p className="mt-1 text-muted">Pay 50% of the quoted amount before we start and the remaining 50% when your work is ready.</p>
           </div>
-          <label className="flex items-start gap-2 text-sm text-navy"><input type="checkbox" required checked={accepted} disabled={busy || !!created} onChange={(event) => setAccepted(event.target.checked)} className="mt-1" />I accept the confidentiality and data-handling terms</label>
+          <label className="flex items-start gap-2 text-sm text-navy"><input type="checkbox" required checked={accepted} disabled={busy || !!created} onChange={(event) => setAccepted(event.target.checked)} className="mt-1" /><span>I accept the <Link href="/processing-terms" target="_blank" className="text-violet underline">confidentiality and data-handling terms</Link></span></label>
         </>}
         {created && !busy && <p className="text-sm text-navy">Your order is saved. Retry to finish any remaining uploads, or <Link href={`/client/orders/${created.id}`} className="font-semibold text-violet">open order details</Link>.</p>}
         {busy && <p role="status" className="text-xs text-muted">{created ? "Uploading and checking files. Keep this window open." : "Saving order..."}</p>}

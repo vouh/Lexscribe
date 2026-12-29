@@ -1,4 +1,4 @@
-"""Worker qualification + payout profile. Workers edit claims; pay_tier is admin-assigned."""
+"""Worker qualification + payout profile. Workers edit their own claims."""
 
 from sqlalchemy.orm import Session
 
@@ -13,7 +13,7 @@ from app.services import eligibility, reviews
 def _ensure_profile(db: Session, worker: User) -> WorkerProfile:
     if worker.worker_profile is None:
         worker.worker_profile = WorkerProfile(
-            user_id=worker.id, skills=[], certifications=[], pay_tier="unassigned", payout_currency="USD"
+            user_id=worker.id, skills=[], certifications=[], payout_currency="USD"
         )
         db.add(worker.worker_profile)
         db.flush()
@@ -41,7 +41,6 @@ def get_profile(db: Session, worker: User) -> ProfileOut:
         country=p.country,
         phone=p.phone,
         residence=p.residence,
-        pay_tier=p.pay_tier or "unassigned",
         payout_currency=p.payout_currency or "USD",
         mobile_money_name=p.mobile_money_name,
         mobile_money_provider=p.mobile_money_provider,

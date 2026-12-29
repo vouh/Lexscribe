@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-modal-provider";
@@ -25,6 +26,7 @@ const limit = 50;
 
 export default function ContactMessagesPage() {
   const confirm = useConfirm();
+  const router = useRouter();
   const can = useCan();
   const [checked, setChecked] = useState<string[]>([]);
   const [offset, setOffset] = useState(0);
@@ -88,6 +90,7 @@ export default function ContactMessagesPage() {
               {new Date(message.created_at).toLocaleString()}
             </p>
             <p className="my-4 text-sm whitespace-pre-wrap break-words text-navy-soft">{message.message}</p>
+            {can("leads.edit") && <Button variant="secondary" disabled={busy!==null} onClick={async()=>{setBusy(message.id);try{const lead=await api<{id:string}>(`/admin/leads/from-enquiry/${message.id}`,{method:"POST"});router.push(`/admin/leads?ids=${lead.id}`);}catch{setError("Could not create lead");setBusy(null);}}}>Create lead</Button>}
             {can("enquiries.edit") && <Button onClick={() => update(message)} disabled={busy !== null}>
               {message.status === "new" ? "Mark as resolved" : "Mark as new"}
             </Button>}

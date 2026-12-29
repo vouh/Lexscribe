@@ -19,6 +19,7 @@ import {
   Receipt,
 } from "lucide-react";
 import { ROLES_PAGE } from "@/lib/auth/access";
+import { ENGINE_HOME, ENGINE_PAGES } from "@/lib/engine-pages";
 
 export type Role = "admin" | "client" | "worker";
 
@@ -39,6 +40,7 @@ const clientSystem: NavSection = {
     { label: "Resources", href: "/client/resources", icon: Library },
     { label: "Support", href: "/client/support", icon: MessageSquareText },
     { label: "Notifications", href: "/client/notifications", icon: Bell },
+    { label: "Issues", href: "/client/issues", icon: ClipboardList },
   ],
 };
 
@@ -67,6 +69,7 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "Resources", href: "/worker/resources", icon: Library },
         { label: "Support", href: "/worker/support", icon: MessageSquareText },
         { label: "Notifications", href: "/worker/notifications", icon: Bell },
+        { label: "Issues", href: "/worker/issues", icon: ClipboardList },
       ],
     },
   ],
@@ -92,6 +95,9 @@ export const navByRole: Record<Role, NavSection[]> = {
     {
       title: "Management",
       items: [
+        { label: "Issues", href: "/admin/issues", icon: ClipboardList, needs: ["issues.view"] },
+        { label: "Leads", href: "/admin/leads", icon: Users, needs: ["leads.view"] },
+        { label: "Social operations", href: "/admin/social", icon: ClipboardList, needs: ["content.view", "rota.view"] },
         { label: "Analytics", href: "/admin/analytics", icon: ChartLine, needs: ["dashboard.view"] },
         { label: "Finance", href: "/admin/finance", icon: CreditCard, needs: ["finance.view"] },
         { label: "Enquiries", href: "/admin/contact-messages", icon: Inbox, needs: ["enquiries.view"] },
@@ -103,6 +109,7 @@ export const navByRole: Record<Role, NavSection[]> = {
     {
       title: "System",
       items: [
+        { label: "Production settings", href: "/admin/production-settings", icon: SlidersHorizontal, needs: ["workers.view", "settings.view"] },
         { label: "Transcription Engine", href: "/admin/transcription-engine", icon: SlidersHorizontal, needs: ["finance.view", "settings.view"] },
         { label: "Settings", href: "/admin/settings", icon: Settings, needs: ["users.view", "audit.view", "settings.view", ROLES_PAGE] },
       ],
@@ -145,6 +152,7 @@ export const profileHrefByRole: Record<Role, string> = {
 /** Topbar titles for routes that are not sidebar items (longest match wins). */
 export const topbarTitles: { href: string; label: string }[] = [
   { href: "/worker/workspace", label: "Transcript editor" },
+  ...ENGINE_PAGES.map(({ slug, label }) => ({ href: `${ENGINE_HOME}/${slug}`, label })),
   { href: "/admin/profile", label: "My Profile" },
   { href: "/client/profile", label: "My Profile" },
   { href: "/worker/profile", label: "My Profile" },

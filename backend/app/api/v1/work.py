@@ -13,7 +13,14 @@ from pydantic import BaseModel, Field
 from app.core.errors import DomainError
 from app.models import User
 from app.models.enums import ADMIN_ROLES
-from app.security.rbac import CurrentAdmin, CurrentUser, DbSession, current_admin, current_worker, require_permission
+from app.security.rbac import (
+    CurrentAdmin,
+    CurrentUser,
+    DbSession,
+    current_admin,
+    current_worker,
+    require_permission,
+)
 from app.services import document_work, intake, start_work
 
 router = APIRouter(tags=["work"])
@@ -93,6 +100,7 @@ def submit(task_id: uuid.UUID, body: SubmitIn, user: TaskViewer, db: DbSession):
 
 
 class StartIn(BaseModel):
+    override_reason: str | None = Field(default=None,max_length=2000)
     due_at: datetime
     worker_id: uuid.UUID | None = None
     estimated_pay: Decimal = Field(ge=0, max_digits=12, decimal_places=2)

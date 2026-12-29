@@ -10,15 +10,17 @@ os.environ["STRIPE_SECRET_KEY"] = os.environ["STRIPE_WEBHOOK_SECRET"] = os.envir
 # Nor depend on how sign-in and payments are set up for local use.
 os.environ["LOGIN_MFA_REQUIRED"], os.environ["PAYMENTS_SIMULATED"] = "true", "false"
 
-import jwt  # noqa: E402
-import pytest  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine, select  # noqa: E402
-from sqlalchemy.orm import Session, sessionmaker  # noqa: E402
-from sqlalchemy.pool import StaticPool  # noqa: E402
+os.environ["APP_BASE_URL"], os.environ["AUTH_JWKS_URL"] = "http://localhost:3000", ""
 
-from app.main import app  # noqa: E402
-from app.models import (  # noqa: E402
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from app.main import app
+from app.models import (
     AccessRole,
     AccessRolePermission,
     Assignment,
@@ -30,7 +32,7 @@ from app.models import (  # noqa: E402
     User,
     WorkerProfile,
 )
-from app.models.enums import (  # noqa: E402
+from app.models.enums import (
     AssignmentRole,
     AssignmentStatus,
     CaseType,
@@ -44,8 +46,16 @@ from app.models.enums import (  # noqa: E402
     UserStatus,
     VerificationStatus,
 )
-from app.repositories.session import get_db  # noqa: E402
-from app.services import access, roles  # noqa: E402
+from app.repositories.session import get_db
+from app.security.auth import attempts, otp
+from app.services import access, roles
+
+
+@pytest.fixture(autouse=True)
+def sign_in_attempts(monkeypatch):
+    """Counted in memory and forgotten after each test, never in this machine's Redis."""
+    store = otp._MemoryStore()
+    monkeypatch.setattr(attempts, "_store", lambda: store)
 
 
 @pytest.fixture
@@ -104,17 +114,18 @@ def make_worker(db: Session, *, role: UserRole = UserRole.TRANSCRIBER, eligible:
     db.add(user)
     db.flush()
     now = datetime.now(UTC)
-    defaults = dict(
-        skills=["transcription", "proofreading"],
-        jurisdictions=["Texas"],
-        transcript_types=["texas_ufm", "federal", "plain_verbatim"],
-        certifications=[],
-        clearance_level=ClearanceLevel.CONFIDENTIAL,
-        verification_status=VerificationStatus.VERIFIED if eligible else VerificationStatus.PENDING,
-        nda_signed_at=now if eligible else None,
-        onboarding_test_passed_at=now if eligible else None,
-        last_assessment_passed_at=now if eligible else None,
-    )
+    defaults = {
+        "previously_approved": eligible,
+        "skills": ["transcription", "proofreading"],
+        "jurisdictions": ["Texas"],
+        "transcript_types": ["texas_ufm", "federal", "plain_verbatim"],
+        "certifications": [],
+        "clearance_level": ClearanceLevel.CONFIDENTIAL,
+        "verification_status": VerificationStatus.VERIFIED if eligible else VerificationStatus.PENDING,
+        "nda_signed_at": now if eligible else None,
+        "onboarding_test_passed_at": now if eligible else None,
+        "last_assessment_passed_at": now if eligible else None,
+    }
     defaults.update(profile)
     db.add(WorkerProfile(user_id=user.id, **defaults))
     db.commit()
@@ -134,16 +145,16 @@ def make_order(db: Session, **overrides) -> Order:
     )
     db.add(client_user)
     db.flush()
-    fields = dict(
-        reference=f"LS-2026-{n:04d}",
-        client_id=client_user.id,
-        transcript_type=TranscriptType.TEXAS_UFM,
-        case_type=CaseType.CIVIL,
-        delivery_tier=DeliveryTier.STANDARD,
-        status=OrderStatus.ASSIGNED,
-        commercial_gate_required=False,
-        required_clearance=ClearanceLevel.STANDARD,
-    )
+    fields = {
+        "reference": f"LS-2026-{n:04d}",
+        "client_id": client_user.id,
+        "transcript_type": TranscriptType.TEXAS_UFM,
+        "case_type": CaseType.CIVIL,
+        "delivery_tier": DeliveryTier.STANDARD,
+        "status": OrderStatus.ASSIGNED,
+        "commercial_gate_required": False,
+        "required_clearance": ClearanceLevel.STANDARD,
+    }
     fields.update(overrides)
     order = Order(**fields)
     db.add(order)

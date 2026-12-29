@@ -35,12 +35,12 @@ def options(db, order) -> dict:
     return {
         "role": role.value,
         "document_work": intake.document_only(db, order),
-        "workers": [{"id": str(u.id), "name": u.full_name} for u in able],
+        "workers": sorted([{"id": str(u.id), "name": u.full_name, **__import__("app.services.routing",fromlist=["rank"]).rank(db,u,order)} for u in able],key=lambda r:-r["rank_score"]),
         "not_eligible": len(people) - len(able),
     }
 
 
-def start(db, admin, order, *, due_at, worker_id, estimated_pay, pay_currency):
+def start(db, admin, order, *, due_at, worker_id, estimated_pay, pay_currency, override_reason=None):
     due = due_at if due_at.tzinfo else due_at.replace(tzinfo=UTC)
     if due <= datetime.now(UTC):
         raise DomainError("Choose a due date and time in the future")
@@ -49,7 +49,7 @@ def start(db, admin, order, *, due_at, worker_id, estimated_pay, pay_currency):
             intake.review_intake(db, admin, order, commit=False)
         return tasks.create_task(
             db, admin=admin, order_id=order.id, role=role_for(db, order), due_at=due, worker_id=worker_id,
-            estimated_pay=estimated_pay, pay_currency=pay_currency,
+            estimated_pay=estimated_pay, pay_currency=pay_currency, override_reason=override_reason,
         )  # fmt: skip
     except Exception:
         # Both steps or neither: a worker who can't take it must not leave the order half started.

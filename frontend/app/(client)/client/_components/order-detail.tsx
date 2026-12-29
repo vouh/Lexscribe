@@ -14,6 +14,7 @@ import { UploadedFiles } from "@/components/production/file-preview";
 import { OrderFiles } from "./order-files";
 import { TrackButton } from "./order-progress";
 import { TranscriptCard } from "./transcript-files";
+import { PageCharges, DeliveryResponse } from "@/components/production/page-charges";
 import { TranscriptRevisions } from "./transcript-revisions";
 import { usePay } from "./use-pay";
 import { lengthLabel } from "@/lib/recording-length";
@@ -60,20 +61,24 @@ export function OrderDetail({ orderId, delivered = false }: { orderId: string; d
         </dl>
         {owes && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-btn border border-amber bg-amber/10 px-4 py-3 text-sm text-navy">
-            <span>{order.stage === "awaiting_payment" ? `Your transcript is complete. Pay ${due} to open and download it.` : `Pay ${due} so we can start your order.${later}`}</span>
+            <span>{order.stage === "awaiting_payment" ? order.deliveries?.length ? `Your transcript is open below. ${due} is still due.` : `Your transcript is complete. Pay ${due} to open and download it.` : `Pay ${due} so we can start your order.${later}`}</span>
             <span className="flex flex-wrap items-center gap-4">
               <Link href={`/client/invoices?order=${order.id}`} className="font-semibold text-violet">View invoice</Link>
               {delivered && <Button disabled={paying !== null} onClick={() => void pay(order.id)}>{paying ? "Opening payment…" : "Pay now"}</Button>}
             </span>
           </div>
         )}
+        {delivered && !owes && !order.deliveries?.length && <p className="text-sm text-muted">We’ll tell you as soon as your transcript is open.</p>}
         <InlineError message={failure} />
-        {!quote && !delivered && <p className="text-sm text-muted">We’ll review your order and send an invoice. Pay 50% of the quoted amount before work starts and 50% when it is ready.</p>}
+        {quote && !quote.accepted_at && quote.payment_status === "unpaid" && <Link href={`/client/invoices?order=${order.id}`} className="inline-flex text-sm font-semibold text-violet hover:underline">{quote.expired ? "View expired quotation" : "Review quotation"}</Link>}
+        {!quote && !delivered && <p className="text-sm text-muted">We’ll review your order and send a quotation. After you accept, pay 50% before work starts and 50% when it is ready.</p>}
       </Card>
       {delivered && !!order.deliveries?.length && <TranscriptCard order={order} />}
       {delivered && !!order.deliveries?.length && <TranscriptRevisions order={order} onSent={reload} />}
       <OrderFiles order={order} onChanged={reload} />
       <UploadedFiles order={order} />
-    </div>
+    <PageCharges orderId={orderId} />
+      {delivered && order.client_can_open && <DeliveryResponse orderId={orderId} />}
+</div>
   );
 }

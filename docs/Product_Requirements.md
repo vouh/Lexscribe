@@ -45,11 +45,14 @@ The application now connects client intake, quotations, private upload authoriza
 
 | Original specification | Current authorized implementation |
 |---|---|
-| Signed CSR/court-approved transcripts | Unsigned reference delivery at launch. Intake rejects certification requests. No signatures or official certifications are fabricated. |
+| Signed CSR/court-approved transcripts | Unsigned reference delivery by default. A client can ask for certification on a court order and an admin confirms it. An independent certifier with a verified, unexpired credential signs after QA. Nothing can be issued until a super admin saves the approved wording for that certificate type. Plain verbatim is never certified. |
 | Fixed example client base rate | Administrator configures the USD rate per audio minute. Tier multipliers and surcharges are returned from the backend to the public estimator. |
 | Automatic 25%/5%/10%/60% allocation | Deferred by the product owner. Worker pay comes from the administrator's task amount and currency. No percentage wage split is applied. |
 | AI-assisted production | Off by default and never shown to clients (product owner, 2026-12-27). An admin allows it per order when client permission is on file, on top of the global and worker controls. Every draft remains subject to human verification and independent QA. |
-| Retention/deletion policy | Product owner confirmed on 2026-12-27 to keep automatic deletion disabled for now. Originals and approved versions remain retained. |
+| Retention/deletion policy | Product owner confirmed on 2026-12-27 to keep automatic deletion disabled for now. Originals and approved versions remain retained. Rules and legal holds can be set up; the daily job only lists what would be removed. |
+| Expert pay tiers | Removed on 2026-12-29. Pay is agreed on each task. Skill levels (Provisional to Specialist) are separate and stay. |
+| Sales and social team | Leads, follow-ups, sign-up links, content approval, rota, research and acquisition reports are built. Social team pay and the first-ten bonus are out of scope. |
+| Monthly settlement | A calendar month is closed, approved by a second person and paid as one batch. Rates and fees are entered by an admin. |
 
 ### Requirement coverage
 
@@ -98,7 +101,7 @@ The application now connects client intake, quotations, private upload authoriza
 | 3 Working transcript | `TranscriptSegment`, speakers and correction history |
 | 4 Tags | Inline selected spans and harvested `SensitiveTag` rows; no-tag work is explicitly harvested |
 | 5 Index | `SensitiveIndex` including affirmative `is_empty`, plus snapshot at release |
-| 6 Final original | Frozen unredacted PDF/DOCX with source hash and approved template; unsigned reference copy under launch decision |
+| 6 Final original | Frozen unredacted PDF/DOCX with source hash and approved template; unsigned reference copy unless certification was confirmed on the order |
 | 7 Conditional copy | Approved source-bound redaction record and separately frozen masked PDF/DOCX |
 | 8 QA | Independent `QaReview` with source hash and persisted `FormatReport` issues/results |
 | 9 Delivery | Versioned file bytes, checksums and approver; revisions create another version rather than replacing old files |
@@ -757,7 +760,7 @@ Adapt GS Deck / LexScribe into a controlled transcription **production engine** 
 |---|---|---|
 | Jurisdiction | Texas-only launch | Confirmed |
 | Services | Transcription + proofreading/scoping | Confirmed |
-| Delivery modes | Unofficial/reference only at launch; certification requires a separate approved pathway | Launch decision |
+| Delivery modes | Unofficial/reference by default; certification on confirmed court orders once its wording is approved | Decision, 2026-12-29 |
 | Transcript types | Texas UFM, federal, plain verbatim | Confirmed |
 | Client pricing | Admin sets the USD rate per audio minute (see §10) | Launch decision |
 | AI transcription | Admin per-order ON/OFF; verify when ON, manual when OFF | Confirmed |

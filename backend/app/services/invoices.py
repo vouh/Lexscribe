@@ -1,21 +1,25 @@
 """Admin invoice creation and durable delivery, backed by canonical order quotes."""
 
+import base64
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from types import SimpleNamespace
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.orm import aliased
 
 from app import audit
 from app.core.adapters.email import is_valid_email
 from app.core.config import get_settings
 from app.core.errors import Conflict, DomainError, NotFound
+from app.documents import invoice_design
 from app.models import Order, User
 from app.models.enums import OrderStatus, UserRole, UserStatus
 from app.models.production import Quote
 from app.models.support import EmailOutbox
-from app.payments.terms import next_payment
-from app.services import intake, notify, stages
+from app.payments.terms import document_kind, next_payment
+from app.services import intake, invoice_templates, notify, stages
 from app.services.date_range import DateRange
 
 
@@ -24,7 +28,7 @@ def current(db, order):
 
 
 def number(order, quote):
-    return f"INV-{order.reference}-{str(quote.id)[:8].upper()}"
+    return quote.billing_code
 
 
 def _aware(value):
@@ -49,8 +53,79 @@ def out(db, order, quote, client):
                 or (quote.breakdown or {}).get("reason") or order.matter_name or "Transcription services",
             "quote": intake.quote_out(quote, next_payment(quote, stage)),
             "delivery": _delivery(db, quote.id),
-            "expired": quote.payment_status == "unpaid" and _aware(quote.expires_at) <= datetime.now(UTC),
+            "expired": document_kind(quote) == "quotation" and _aware(quote.expires_at) <= datetime.now(UTC),
             "email_configured": bool(get_settings().resend_api_key)}
+
+
+def _terms(quote):
+    if quote.payment_status == "paid":
+        return "Paid in full."
+    terms = "50% before work starts, 50% when the transcript is ready." if quote.payment_plan == "split" else "Full amount payable."
+    return f"Accept this quotation before making a payment. {terms}" if document_kind(quote) == "quotation" else terms
+
+
+def _day(value):
+    return f"{value.day} {value:%B %Y}"
+
+
+def _sheet(client, order, *, lines, plan, issued, due):
+    """What an invoice says, apart from its design."""
+    return {"client": client.full_name, "email": client.email, "order": order.matter_name or order.reference,
+            "issued": _day(issued), "due": _day(due) if due else "", "currency": "USD", "lines": lines,
+            "terms": "50% before work, 50% when ready" if plan == "split" else "Full payment", "paid": False}  # fmt: skip
+
+
+def pdf(db, order, quote) -> tuple[str, bytes]:
+    """The file name and the invoice exactly as it was designed. Older invoices use the default design."""
+    saved = (quote.breakdown or {}).get("invoice", {})
+    label = saved.get("description") or (quote.breakdown or {}).get("reason") or order.matter_name or "Transcription services"
+    data = _sheet(db.get(User, order.client_id), order, lines=saved.get("lines") or [{"label": label, "amount": str(quote.amount)}],
+                  plan=quote.payment_plan, issued=quote.created_at, due=quote.expires_at if document_kind(quote) == "quotation" else None)
+    data |= {"number": number(order, quote), "currency": quote.currency, "total": str(quote.amount), "note": _terms(quote),
+             "paid": quote.payment_status == "paid", "document_type": document_kind(quote)}  # fmt: skip
+    return f"{number(order, quote)}.pdf", invoice_design.render(saved.get("design") or invoice_templates.default_design(db), data)
+
+
+def preview(db, admin, body) -> list[str]:
+    lines = []
+    for line in body.lines:
+        try:
+            value = Decimal(str(line.get("amount") or 0))
+        except InvalidOperation:
+            value = Decimal(0)
+        value = value if value.is_finite() and 0 <= value <= 1_000_000 else Decimal(0)
+        lines.append({"label": str(line.get("label") or " ")[:500], "amount": str(value)})
+    data = invoice_design.SAMPLE
+    if body.order_id:
+        order = intake.owned_order(db, admin, body.order_id, needs=("finance.view",))
+        now = datetime.now(UTC)
+        data = _sheet(db.get(User, order.client_id), order, lines=lines, plan=body.payment_plan, issued=now, due=now + timedelta(days=body.valid_days))
+        data |= {"number": "Assigned on save", "total": str(sum((Decimal(x["amount"]) for x in lines), Decimal(0))),
+                 "note": _terms(SimpleNamespace(payment_status="unpaid", payment_plan=body.payment_plan)), "document_type": "quotation"}  # fmt: skip
+    return [invoice_templates.image(page) for page in invoice_design.pictures(body.design, data)]
+
+
+def _replaceable(quote):
+    return quote is None or (quote.payment_status in {"unpaid", "superseded", "refunded"} and quote.currency == "USD")
+
+
+def for_order(db, admin, order_id):
+    """The order's invoice, if it has one, and what is needed to write a new one."""
+    order = intake.owned_order(db, admin, order_id, needs=("finance.view",))
+    quote, client = current(db, order), db.get(User, order.client_id)
+    from app.services.commercial_settings import suggestion
+    price_suggestion = suggestion(db, order)
+    saved = (quote.breakdown or {}).get("invoice", {}) if quote else {}
+    has = intake.reviewed_quote(quote) and quote.payment_status != "superseded"
+    return {
+        "invoice": out(db, order, quote, client) if has else None,
+        "lines": saved.get("lines") or [], "design": saved.get("design"), "valid_days": saved.get("valid_days") or 14,
+        "client_id": str(client.id), "client_name": client.full_name, "client_email": client.email,
+        "matter_name": order.matter_name, "reference": order.reference, "quote_id": str(quote.id) if quote else None,
+        "price_suggestion": price_suggestion,
+        "suggested_amount": str(quote.amount) if quote else "", "payment_plan": quote.payment_plan if quote else "split",
+        "can_replace": _replaceable(quote) and client.status == UserStatus.ACTIVE and not intake.company_owned(db, order),
+    }  # fmt: skip
 
 
 def get(db, quote_id):
@@ -65,7 +140,7 @@ def get(db, quote_id):
 
 
 def list_invoices(db, *, q="", status="all", offset=0, limit=50, **period):
-    latest = select(Quote.id).where(Quote.order_id == Order.id).order_by(Quote.created_at.desc(), Quote.id.desc()).correlate(Order).limit(1).scalar_subquery()
+    latest = select(Quote.id).where(Quote.order_id == Order.id, Quote.breakdown["supplement"].as_boolean().is_not(True)).order_by(Quote.created_at.desc(), Quote.id.desc()).correlate(Order).limit(1).scalar_subquery()
     query = select(Order, Quote, User).join(Quote, Quote.id == func.coalesce(Order.accepted_quote_id, latest)).join(User, User.id == Order.client_id)
     # Automatic estimates are not issued invoices and quote_out intentionally hides them.
     # Filter before pagination so every returned row has usable billing details.
@@ -74,7 +149,9 @@ def list_invoices(db, *, q="", status="all", offset=0, limit=50, **period):
     query = query.where(*DateRange(**period).conditions(Quote.created_at))
     if q.strip():
         term = f"%{q.strip()}%"
-        query = query.where(or_(Order.reference.ilike(term), Order.matter_name.ilike(term), User.full_name.ilike(term), User.email.ilike(term)))
+        previous = aliased(Quote)
+        known_code = select(previous.id).where(previous.order_id == Order.id, previous.billing_code.ilike(term)).correlate(Order).exists()
+        query = query.where(or_(known_code, Order.reference.ilike(term), Order.matter_name.ilike(term), User.full_name.ilike(term), User.email.ilike(term)))
     if status != "all":
         query = query.where(Quote.payment_status == status)
     rows = db.execute(query.order_by(Quote.created_at.desc(), Quote.id.desc()).offset(offset).limit(limit + 1)).all()
@@ -103,25 +180,27 @@ def create(db, admin, body):
     client = db.get(User, body.client_id)
     if client is None or client.role not in {UserRole.CLIENT, UserRole.SUPER_ADMIN} or client.status != UserStatus.ACTIVE or order.client_id != client.id:
         raise DomainError("Choose the client who owns this order")
+    lines = [{"label": line.label, "amount": f"{line.amount:.2f}"} for line in body.lines]
     quote = current(db, order)
     for previous in db.scalars(select(Quote).where(Quote.order_id == order.id)):
         saved = (previous.breakdown or {}).get("invoice", {})
         if saved.get("request_id") == str(body.request_id):
-            if (previous.amount != body.amount or previous.payment_plan != body.payment_plan
+            if (previous.amount != body.amount or (saved.get("lines") or []) != lines or previous.payment_plan != body.payment_plan
                     or saved.get("description") != body.description or saved.get("valid_days") != body.valid_days
                     or quote is None or quote.id != previous.id):
                 raise Conflict("Invoice request already used. Refresh before creating another invoice.")
             return out(db, order, previous, client)
     if (str(quote.id) if quote else None) != (str(body.current_quote_id) if body.current_quote_id else None):
         raise Conflict("This order's invoice changed. Refresh and review its current amount.")
-    if quote and (quote.payment_status not in {"unpaid", "superseded", "refunded"} or quote.currency != "USD"):
+    if not _replaceable(quote):
         raise Conflict("A paid or secured invoice cannot be replaced here")
     # Use existing payment/session cancellation rules, but save invoice metadata in the same transaction.
     quote = intake.issue_quote(db, admin, order, SimpleNamespace(amount=body.amount, reason=body.description),
-                               commit=False, audit_action="invoice.created")
+                               commit=False, audit_action="invoice.created", any_stage=True)
     quote.expires_at = datetime.now(UTC) + timedelta(days=body.valid_days)
     quote.payment_plan = body.payment_plan
-    quote.breakdown = {**quote.breakdown, "invoice": {"description": body.description, "request_id": str(body.request_id), "valid_days": body.valid_days}}
+    quote.breakdown = {**quote.breakdown, "invoice": {"description": body.description, "request_id": str(body.request_id), "valid_days": body.valid_days,
+                                                       "lines": lines, "design": invoice_design.clean(body.design) if body.design else invoice_templates.default_design(db)}}
     db.commit()
     return out(db, order, quote, client)
 
@@ -137,14 +216,20 @@ def email_payload(db, quote_id):
     if client is None or client.status != UserStatus.ACTIVE:
         return None
     paid = quote.payment_status == "paid"
-    if quote.payment_status == "unpaid" and _aware(quote.expires_at) <= datetime.now(UTC):
+    if document_kind(quote) == "quotation" and _aware(quote.expires_at) <= datetime.now(UTC):
         return None
-    label = "Payment receipt" if paid else "Invoice"
+    label = "Payment receipt" if paid else document_kind(quote).capitalize()
     description = (quote.breakdown or {}).get("invoice", {}).get("description") or (quote.breakdown or {}).get("reason") or order.matter_name
-    terms = "Paid in full." if paid else "50% before work starts and 50% when the transcript is ready." if quote.payment_plan == "split" else "Full amount payable."
+    terms = _terms(quote)
     return {"to": client.email, "name": client.full_name, "title": f"{label} {number(order, quote)}",
-            "body": f"{description}\n\nOrder: {order.reference}\nTotal: {quote.currency} {quote.amount:.2f}\n{terms}\n\nOpen your account to view the invoice and available payment options.",
+            "body": f"{description}\n\nReference: {number(order, quote)}\nTotal: {quote.currency} {quote.amount:.2f}\n{terms}\n\nOpen the Invoices page in your account to review this {label.lower()}.",
             "href": f"/client/invoices?order={order.id}", "kind": "invoice_ready", "invoice_id": str(quote.id)}
+
+
+def email_file(db, quote_id) -> list[dict]:
+    quote = db.get(Quote, quote_id)
+    name, data = pdf(db, db.get(Order, quote.order_id), quote)
+    return [{"filename": name, "content": base64.b64encode(data).decode()}]
 
 
 def send(db, admin, quote_id, request_id):

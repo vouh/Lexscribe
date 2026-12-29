@@ -44,8 +44,11 @@ export type AuditEntry = AuditRow & {
   about: { label: string; value: string } | null;
   lines: { label: string; value: string }[];
 };
+/** auto: opens once it is paid. on: also before payment. off: the client can't see the file. */
+export type ClientDownload = "auto" | "on" | "off";
 export type AdminOrder = Omit<Order, "revisions"> & {
   client: { name: string; email: string };
+  client_download: ClientDownload; client_can_open: boolean; invoice_sent: boolean;
   tasks: { id: string; role: string; status: string; worker: string | null; due_at: string; pay: string; currency: string }[];
   taskers: { task_id: string; worker_id: string; worker: string; role: string; status: string; current: boolean; pay: string | null; currency: string; due_at: string }[];
   quotes: Quote[];
@@ -86,6 +89,7 @@ export const operationsApi = {
     return quote;
   },
   setStage: (id: string, stage: string) => api<Order>(`/admin/orders/${id}/stage`, json("PUT", { stage })),
+  setDownload: (id: string, mode: ClientDownload) => api(`/admin/orders/${id}/client-download`, json("PUT", { mode })),
   attachFile: (id: string, deliveryId: string, file: File) =>
     api(`/admin/orders/${id}/deliveries/${deliveryId}/attachments`, {
       method: "POST", body: file, headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name) },

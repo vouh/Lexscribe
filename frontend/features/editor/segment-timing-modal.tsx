@@ -23,7 +23,10 @@ type Props = {
 type DragKind = "start" | "end" | "playhead";
 
 /** Segment timing: drag handles ↔ typed times stay in sync; compact time fields. */
-export function SegmentTimingModal({
+export function SegmentTimingModal(props:Props){
+  return props.open?<TimingEditor key={`${props.startMs}:${props.endMs}`} {...props}/>:null;
+}
+function TimingEditor({
   open,
   onClose,
   media,
@@ -146,22 +149,6 @@ export function SegmentTimingModal({
       return;
     }
     onPauseMain?.();
-    const safeEnd = Math.max(endMs, startMs);
-    startRef.current = startMs;
-    endRef.current = safeEnd;
-    setStart(startMs);
-    setEnd(safeEnd);
-    setStartText(formatMs(startMs));
-    setEndText(formatMs(safeEnd));
-    setPos(startMs);
-    setPlaying(false);
-    setTimeError(null);
-    setLoadError(null);
-    setReady(false);
-    readyRef.current = false;
-    const dur = Math.max((media.duration_seconds ?? 0) * 1000, safeEnd, 1000);
-    setDuration(dur);
-    durationRef.current = dur;
   }, [open, startMs, endMs, media.duration_seconds, onPauseMain]);
 
   useEffect(() => {

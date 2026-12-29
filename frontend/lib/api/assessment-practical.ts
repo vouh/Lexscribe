@@ -18,7 +18,7 @@ export const practicalApi = {
   audio: (setId: string, id: string) => api<AssessmentAudio>(`/admin/assessment-practical/${setId}/audio/${id}`),
   scores: () => api<GradeLedgerRow[]>("/admin/assessments/scores"),
   submission: (id: string) => api<SubmissionDetail>(`/admin/assessment-practical/results/${id}`),
-  grade: (id: string, marks: Record<string, string>, feedback: string) => api<McqResult>(`/admin/assessment-practical/results/${id}/grade`, {
-    method: "POST", body: JSON.stringify({ marks, feedback }),
+  grade: (id: string, marks: Record<string, string>, feedback: string, rubric: Record<string,string> = {}, critical_findings: string[] = []) => api<McqResult>(`/admin/assessment-practical/results/${id}/grade`, {
+    method: "POST", body: JSON.stringify({ marks, feedback, rubric, critical_findings, rubric_version: "five-part-v1" }),
   }),
 };

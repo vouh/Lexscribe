@@ -58,8 +58,10 @@ def from_request(request: Request) -> MonthScope | None:
 # available to enforce today's permissions and to resolve names on older records.
 LIVE_TABLES = {
     "users", "worker_profiles", "permissions", "access_roles", "access_role_permissions",
-    "user_access_roles", "operational_settings", "working_months", "rate_table_entries",
-    "payment_tiers", "wallets", "email_outbox",
+    "user_access_roles", "operational_settings", "working_months",
+    "wallets", "email_outbox",
+    "processing_terms", "certificate_wordings", "certifier_credentials", "legal_holds",
+    "retention_rules", "retention_runs", "audit_archives", "audit_archive_items",
 }
 
 

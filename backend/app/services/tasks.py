@@ -26,7 +26,7 @@ from app.models.enums import (
 from app.models.production import DeliveryVersion
 from app.repositories import assignments as assignments_repo
 from app.repositories import transcripts as transcripts_repo
-from app.services import eligibility
+from app.services import eligibility, routing
 
 PUBLISHABLE = (
     AssignmentStatus.OFFERED,
@@ -71,17 +71,17 @@ def create_task(
     worker_id: uuid.UUID | None,
     estimated_pay: Decimal,
     pay_currency: str,
+    override_reason: str | None = None,
 ) -> Assignment:
-    if role == AssignmentRole.CERTIFIER:
-        raise DomainError("Certified records are not offered at launch; publish an unofficial/reference task instead", code="CERTIFICATION_NOT_IN_LAUNCH_SCOPE")
     order = db.scalar(select(Order).where(Order.id == order_id).with_for_update())
     if order is None:
         raise NotFound("Order not found")
     from app.services.intake import require_payment, require_recordings
     require_payment(db, order)
     require_recordings(db, order)
-    if order.certification_required:
-        raise DomainError("Certified records are not offered at launch; change the order to unofficial/reference delivery first", code="CERTIFICATION_NOT_IN_LAUNCH_SCOPE")
+    if role == AssignmentRole.CERTIFIER:
+        from app.services.certification import qa_passed
+        qa_passed(db, order)
     existing_task = None
     from app.services.scoping import is_scoping
     scoping = is_scoping(db, order.id)
@@ -124,6 +124,9 @@ def create_task(
         reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=order, role=role, readiness=False)
         if reasons:
             raise EligibilityError(reasons)
+    if worker_id is not None:
+        from app.services.routing import require_reason
+        require_reason(db, admin, worker, order, override_reason)
     task = existing_task or Assignment(
         order_id=order.id,
         worker_id=worker_id,
@@ -355,7 +358,7 @@ def _give(db: Session, admin: User, task: Assignment, worker_id: uuid.UUID, acti
     return assignments_repo.get_task(db, task.id) or task
 
 
-def assign_task(db: Session, admin: User, task_id: uuid.UUID, worker_id: uuid.UUID) -> Assignment:
+def assign_task(db: Session, admin: User, task_id: uuid.UUID, worker_id: uuid.UUID, override_reason: str | None = None) -> Assignment:
     task = _movable(db, task_id)
     if task.worker_id == worker_id:
         raise Conflict("This expert already has the task")
@@ -365,6 +368,8 @@ def assign_task(db: Session, admin: User, task_id: uuid.UUID, worker_id: uuid.UU
     reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=task.order, role=task.role, readiness=False)
     if reasons:
         raise EligibilityError(reasons)
+    from app.services.routing import require_reason
+    require_reason(db, admin, worker, task.order, override_reason)
     _take_back(db, admin, task)
     return _give(db, admin, task, worker_id, "task.assigned")
 
@@ -445,13 +450,15 @@ def people_for_task(db: Session, task_id: uuid.UUID) -> dict:
     workers = db.scalars(
         select(User).where(User.role.in_(WORKER_ROLES | ADMIN_ROLES), User.status == UserStatus.ACTIVE).order_by(User.full_name)
     )
-    return {
+    result = {
         "claims": claimants(db, task),
         "workers": [
-            _person(db, w) | {"blockers": _blockers(db, w, task)}
+            _person(db, w) | {"blockers": _blockers(db, w, task)} | routing.rank(db,w,task.order)
             for w in workers if _receives_work(w)
         ],
     }
+    result["workers"].sort(key=lambda w: (bool(w["blockers"]), -w["rank_score"], w["name"]))
+    return result
 
 
 def finalize_proofreading(db: Session, admin: User, task_id: uuid.UUID, *, approve: bool, note: str | None = None) -> Assignment:
@@ -525,8 +532,8 @@ def update_order_details(
     order = db.get(Order, order_id)
     if order is None:
         raise NotFound("Order not found")
-    if certification_required:
-        raise DomainError("Certified records are not offered at launch", code="CERTIFICATION_NOT_IN_LAUNCH_SCOPE")
+    if certification_required and (transcript_type or order.transcript_type).value == "plain_verbatim":
+        raise DomainError("Plain verbatim cannot be certified")
     if matter_name is not None:
         order.matter_name = matter_name.strip() or None
     if transcript_type is not None:
@@ -542,7 +549,7 @@ def update_order_details(
     if timestamps_required is not None:
         order.timestamps_required = timestamps_required
     if certification_required is not None:
-        order.certification_required = False
+        order.certification_required = certification_required
     if redacted_copy_required is not None:
         order.redacted_copy_required = redacted_copy_required
     ai_before = (order.ai_authorized, order.external_ai_authorized)

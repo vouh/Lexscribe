@@ -30,13 +30,13 @@ from app.security.auth.passwords import hash_password
 from app.services import access, intake, roles, stages
 
 # Who may assign which roles. Admins can create other admins and any operational role.
-# Only an existing super admin can grant super_admin. Certifier is retired: old accounts keep it, nobody new gets it.
+# Only an existing super admin can grant super_admin. Certifiers require independently verified credentials before certification work.
 ROLE_CAN_ASSIGN: dict[UserRole, frozenset[UserRole]] = {
     UserRole.SUPER_ADMIN: frozenset(
-        {UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CLIENT}
+        {UserRole.SUPER_ADMIN, UserRole.ADMIN, UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CERTIFIER, UserRole.CLIENT}
     ),
     UserRole.ADMIN: frozenset(
-        {UserRole.ADMIN, UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CLIENT}
+        {UserRole.ADMIN, UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CERTIFIER, UserRole.CLIENT}
     ),
 }
 
@@ -351,7 +351,7 @@ def _remove(db: Session, user: User) -> None:
     user.email = f"deleted-{user.id.hex}@deleted.invalid"
     user.username = f"deleted-{user.id.hex}"
     user.auth_provider_id = f"deleted:{user.id.hex}"
-    user.password_hash = None
+    user.password_hash = user.google_id = None
     if profile := user.worker_profile:
         profile.phone = profile.residence = profile.mobile_money_name = profile.mobile_money_provider = None
 

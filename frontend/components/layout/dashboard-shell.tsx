@@ -1,10 +1,14 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
-import { SiteMonthBar } from "./site-month-bar";
 import type { Role } from "./nav-config";
+
+// This banner depends entirely on this browser's saved month. Render it only
+// after hydration so it cannot change the server-rendered layout during hydration.
+const SiteMonthBar = dynamic(() => import("./site-month-bar").then(module => module.SiteMonthBar), { ssr: false });
 
 /**
  * Shared app shell for the Client, Worker and Admin dashboards.
@@ -56,7 +60,7 @@ export function DashboardShell({
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar role={role} userName={userName} canSwitchDashboards={canSwitchDashboards} dashboardAreas={dashboardAreas} onMenuClick={toggleNav} />
-        <SiteMonthBar admin={role === "admin"} />
+        <SiteMonthBar />
         <main className="min-w-0 flex-1 overflow-y-auto px-4 py-6 text-sm sm:px-8 sm:py-8">{children}</main>
       </div>
     </div>

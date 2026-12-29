@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app import audit
 from app.ai.pipeline import draft_has_worker_edits, run_job
 from app.core.adapters import transcription
-from app.core.adapters.transcription import AiNotPermitted, CANDIDATES
+from app.core.adapters.transcription import CANDIDATES, AiNotPermitted
 from app.core.errors import Conflict, DomainError, NotFound
 from app.models import TranscriptionJob, TranscriptSegment, User
 from app.models.enums import AssignmentStatus, JobStatus
@@ -59,6 +59,10 @@ def run_for_task(
 
     order = task.order
     if not order.ai_authorized or not ai_controls.worker_can_use_ai(db, worker):
+        from app.services.operational_alerts import alert
+        alert(db, f"ai-off:{worker.id}:{order.id}", "An attempt was made to run assistance while it was disabled.", f"/admin/orders/{order.id}")
+        audit.record(db, actor_id=worker.id, action="ai.off_attempt", entity_type="order", entity_id=order.id)
+        db.commit()
         raise DomainError("AI is off for this task or your account — transcribe manually in the editor", code="AI_OFF")
 
     max_runs = int(getattr(order, "max_ai_runs", 3) or 3)

@@ -6,6 +6,7 @@ import { ArrowRight, Clock3, FileAudio, ShieldCheck, Wallet } from "lucide-react
 import { Badge } from "@/components/ui/primitives";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { formatCurrency, formatDuration } from "@/lib/utils";
+import { api } from "@/lib/api/client";
 import { workerApi } from "@/lib/api/worker";
 import { caseTypeLabel, dueFmt, statusMeta, taskType, transcriptTypeLabel } from "@/lib/worker-labels";
 import { useResource } from "@/lib/api/use-resource";
@@ -25,6 +26,20 @@ function Stat({ icon: Icon, label, value, note, href }: {
   </div>;
 }
 
+type Shift = { id: string; starts_at: string; ends_at: string; pod: string; channel: string; backup: boolean };
+/** Upcoming shifts from the rota, in the expert's own time zone. Nothing shows without one. */
+function MyShifts() {
+  const { data } = useResource(() => api<Shift[]>("/worker/rota"));
+  if (!data?.length) return null;
+  const at = (value: string) => new Date(value).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return <section className="rounded-2xl border border-line/70 bg-surface px-4 py-3" aria-labelledby="overview-shifts">
+    <h2 id="overview-shifts" className="text-sm font-semibold text-navy">My shifts</h2>
+    <ul className="divide-y divide-line/60">{data.slice(0, 5).map((shift) => <li key={shift.id} className="flex flex-wrap justify-between gap-2 py-2 text-xs text-navy">
+      <span>{at(shift.starts_at)} – {at(shift.ends_at)}</span><span className="text-muted">{shift.pod} · {shift.channel}{shift.backup ? " · Backup" : ""}</span>
+    </li>)}</ul>
+  </section>;
+}
+
 export function OverviewView() {
   const { data, error, loading, reload } = useResource(() => workerApi.overview(), [], 10_000);
   if (loading && !data) return <LoadingCard rows={5} />;
@@ -41,6 +56,7 @@ export function OverviewView() {
     </div>
 
 
+    <MyShifts />
     <OverviewCharts daily={data.daily_output} counts={data.status_counts} />
 
     <section className="overflow-hidden rounded-2xl border border-line/70 bg-surface" aria-labelledby="overview-tasks">

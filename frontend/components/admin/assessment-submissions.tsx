@@ -43,13 +43,14 @@ function Submission({ id, onSaved }: { id: string; onSaved: () => void }) {
 
 function MarkingForm({ data, onSaved }: { data: SubmissionDetail; onSaved: () => void }) {
   const [marks, setMarks] = useState<Record<string, string>>(() => Object.fromEntries(data.questions.map((question) => [question.id, question.earned_marks === null ? "" : String(question.earned_marks)])));
+  const [rubric,setRubric]=useState<Record<string,string>>({}),[critical,setCritical]=useState("");
   const [feedback, setFeedback] = useState(data.result.feedback ?? "");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const graded = data.result.status === "graded";
   return <form className="space-y-5" onSubmit={async (event) => {
     event.preventDefault(); setBusy(true); setFailure(null);
-    try { await practicalApi.grade(data.result.id, marks, feedback); onSaved(); }
+    try { await practicalApi.grade(data.result.id, marks, feedback, rubric, critical.split("\n").filter(Boolean)); onSaved(); }
     catch (cause) { setFailure(errorMessage(cause)); }
     finally { setBusy(false); }
   }}>
@@ -63,6 +64,8 @@ function MarkingForm({ data, onSaved }: { data: SubmissionDetail; onSaved: () =>
       {question.details.starter_text && <details className="text-xs"><summary className="cursor-pointer font-semibold">Original transcript</summary><p className="mt-2 whitespace-pre-wrap font-mono">{question.details.starter_text}</p></details>}
       <label className="block max-w-40">Marks / {question.marks}<input required type="number" min={0} max={question.marks} step="0.01" disabled={busy || graded} value={marks[question.id]} onChange={(event) => setMarks((current) => ({ ...current, [question.id]: event.target.value }))} className={inputClass} /></label>
     </section>)}
+    {data.result.assessment_type === "audio" && !graded && <fieldset className="grid gap-3 sm:grid-cols-5"><legend className="mb-2 text-sm font-semibold">Practical rubric</legend>{["accuracy","formatting","speaker_identification","timing","verification"].map(key=><label key={key} className="text-xs capitalize">{key.replaceAll('_',' ')}<input required type="number" min={0} max={100} value={rubric[key]??''} onChange={e=>setRubric(old=>({...old,[key]:e.target.value}))} className={inputClass}/></label>)}</fieldset>}
+    {!graded && <label className="block text-sm">Critical findings<textarea value={critical} onChange={e=>setCritical(e.target.value)} placeholder="One finding per line" className={inputClass}/></label>}
     <label className="block text-sm text-navy">Feedback<textarea rows={3} maxLength={5000} disabled={busy || graded} value={feedback} onChange={(event) => setFeedback(event.target.value)} className={inputClass} /></label>
     <InlineError message={failure} />
     {!graded && <div className="flex justify-end"><Button disabled={busy}>{busy ? "Saving..." : "Save marks"}</Button></div>}

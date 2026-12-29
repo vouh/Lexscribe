@@ -23,7 +23,7 @@ const TABS = [
 
 export default function FinancePage() {
   const tab = useSearchParams().get("tab");
-  if (tab === "pricing") redirect("/admin/transcription-engine?tab=pricing");
+  if (tab === "pricing") redirect("/admin/transcription-engine/client-price");
   if (tab === "worker-payments" || tab === "payouts") redirect("/admin/finance?tab=payroll&view=payments");
   return <FinancePeriodProvider><PageTabs label="Finance sections" tabs={TABS} aside={tab === "calendar" ? <></> : <FinancePeriodFilter />} /></FinancePeriodProvider>;
 }

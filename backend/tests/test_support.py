@@ -197,3 +197,15 @@ def test_outbox_keeps_mail_on_failure_and_retries(db, monkeypatch):
     monkeypatch.setattr(email_outbox, "send_email", lambda **kwargs: {"status": "sent"})
     assert email_outbox.flush(db) == 1 and row.sent_at is not None
     assert email_outbox.flush(db) == 0
+
+
+def test_empty_chat_is_not_listed_until_someone_writes(client, db):
+    admin, worker = make_worker(db, role=UserRole.SUPER_ADMIN), make_worker(db)
+    thread = request(client, worker, "POST", "/support/threads", {})["id"]
+    assert request(client, admin, "GET", "/admin/support")["items"] == []
+    send(client, worker, thread)
+    assert [t["id"] for t in request(client, admin, "GET", "/admin/support")["items"]] == [thread]
+    request(client, admin, "POST", "/admin/support/clear", {"ids": [thread]})
+    assert request(client, admin, "GET", "/admin/support")["items"] == []
+    send(client, worker, thread, "One more thing")
+    assert len(request(client, admin, "GET", "/admin/support")["items"]) == 1

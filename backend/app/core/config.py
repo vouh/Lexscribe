@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,7 +25,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000", "http://localhost:3001"]
 
     # Identity provider (Cognito/Auth0). With a JWKS URL, RS256 tokens are verified against it;
-    # without one, HS256 tokens signed with jwt_secret are accepted (local development only).
+    # without one, our own sign-in is used and its HS256 tokens are signed with jwt_secret.
     auth_jwks_url: str = ""
     auth_issuer: str = ""
     auth_audience: str = ""
@@ -72,9 +73,30 @@ class Settings(BaseSettings):
     app_base_url: str = "http://localhost:3000"
     resend_api_key: str = ""
     resend_from_email: str = "LexScribe <noreply@lexscribe.solutions>"
+    sentry_dsn: str = ""
+    audit_archive_bucket: str = ""
+    audit_archive_endpoint_url: str = ""
+    audit_archive_access_key_id: str = ""
+    audit_archive_secret_access_key: str = ""
+    audit_archive_region: str = "us-east-1"
+    audit_archive_retention_days: int = 0
+    backup_repository: str = Field(default="", validation_alias=AliasChoices("backup_repository", "restic_repository"))
     otp_pepper: str = ""
     # Ask admins and workers for an emailed code after their password. Needs working email delivery.
     login_mfa_required: bool = True
+    # "Sign in with Google": an OAuth client from Google Cloud, not the Gemini key above. The button hides without both.
+    google_oauth_client_id: str = Field(default="", validation_alias=AliasChoices("google_oauth_client_id", "google_client_id"))
+    google_oauth_client_secret: str = Field(default="", validation_alias=AliasChoices("google_oauth_client_secret", "google_client_secret"))
+
+    @property
+    def is_local(self) -> bool:
+        """Really someone's own computer. A public site left in development mode does not count."""
+        return self.environment == "development" and urlsplit(self.app_base_url).hostname in {"localhost", "127.0.0.1", "::1"}
+
+    @property
+    def session_secret(self) -> str:
+        """Signs our own sessions. Outside development a short secret is refused, because it could be guessed."""
+        return self.jwt_secret if self.environment == "development" or len(self.jwt_secret) >= 32 else ""
 
 
 @lru_cache

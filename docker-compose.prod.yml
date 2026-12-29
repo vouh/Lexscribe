@@ -38,7 +38,7 @@ services:
   api:
     <<: *backend
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -47,6 +47,19 @@ services:
   worker:
     <<: *backend
     command: celery -A app.workers.celery_app worker --beat --schedule=/tmp/celerybeat-schedule --loglevel=info
+
+  backup:
+    build: { context: ., dockerfile: infrastructure/backup/Dockerfile }
+    profiles: [backups]
+    env_file: .env.production
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
 
   # Virus scanner for client uploads, tuned for the 2 GB VPS (about 1 GB in memory, the rest in swap).
   # COMPOSE_PROFILES=scanner and CLAMAV_HOST=clamav in .env.production switch it on. If the server runs

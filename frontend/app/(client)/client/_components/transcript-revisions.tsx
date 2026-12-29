@@ -1,50 +1,52 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { Button, Card } from "@/components/ui/primitives";
+import { Undo2 } from "lucide-react";
+import { Badge, Button, Card } from "@/components/ui/primitives";
+import { Modal } from "@/components/ui/modal";
 import { inputClass } from "@/components/ui/data-table";
 import { InlineError } from "@/components/ui/states";
 import { productionApi, type Order } from "@/lib/api/production";
 import { errorMessage } from "@/lib/api/worker";
-import { words } from "@/lib/order-labels";
 
-/** Past correction requests and the form for a new one, closed until it is needed. */
+const STATUS: Record<string, { label: string; tone: "warning" | "success" | "neutral" }> = {
+  requested: { label: "Sent to us", tone: "warning" }, approved: { label: "Being corrected", tone: "warning" },
+  completed: { label: "Corrected", tone: "success" }, rejected: { label: "Not changed", tone: "neutral" },
+};
+
+/** Send the transcript back with the changes it needs. Earlier returns are listed below. */
 export function TranscriptRevisions({ order, onSent }: { order: Order; onSent: () => void }) {
-  return <Card>
-    <details className="group text-sm text-navy">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
-        <h2 className="font-display text-lg font-semibold">Revisions</h2><ChevronDown className="size-4 text-muted transition-transform group-open:rotate-180" aria-hidden />
-      </summary>
-      <RevisionForm order={order} onSent={onSent} />
-    </details>
+  const [writing, setWriting] = useState(false);
+  const revisions = order.revisions ?? [];
+  const pending = revisions.some((r) => ["requested", "approved"].includes(r.status));
+  return <Card className="text-sm text-navy">
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="font-display text-lg font-semibold">Changes</h2>
+      <Button variant="secondary" disabled={pending} onClick={() => setWriting(true)}><Undo2 className="size-4" aria-hidden />{pending ? "Being corrected" : "Return for changes"}</Button>
+    </div>
+    {revisions.length > 0 && <ul className="mt-4 divide-y divide-line-neutral border-t border-line-neutral">{revisions.map((r) => <li key={r.id} className="flex items-start justify-between gap-4 py-3 last:pb-0">
+      <div className="min-w-0"><p className="whitespace-pre-wrap break-words">{r.reason}</p>{r.decision_notes && <p className="mt-1 text-xs text-muted">{r.decision_notes}</p>}</div>
+      <Badge tone={STATUS[r.status]?.tone ?? "neutral"}>{STATUS[r.status]?.label ?? r.status}</Badge>
+    </li>)}</ul>}
+    {writing && <ReturnForm order={order} onClose={() => setWriting(false)} onSent={() => { setWriting(false); onSent(); }} />}
   </Card>;
 }
 
-function RevisionForm({ order, onSent }: { order: Order; onSent: () => void }) {
+function ReturnForm({ order, onClose, onSent }: { order: Order; onClose: () => void; onSent: () => void }) {
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
-  const revisions = order.revisions ?? [];
-  const pending = revisions.some((r) => ["requested", "approved"].includes(r.status));
-  return <div className="space-y-3 pt-4">
-    {revisions.length > 0 && <ul className="space-y-3">{revisions.map((r) => <li key={r.id}>
-      <p className="whitespace-pre-wrap break-words">{r.reason}</p>
-      <p className="mt-1 text-xs text-muted">{words(r.status)}{r.decision_notes ? ` · ${r.decision_notes}` : ""}</p>
-    </li>)}</ul>}
-    {order.stage === "finalised" && !pending ? <form className="space-y-3" onSubmit={async (event) => {
-      event.preventDefault(); setBusy(true); setFailure(null); setSent(false);
-      try { await productionApi.revision(order.id, reason); setReason(""); setSent(true); onSent(); }
-      catch (cause) { setFailure(errorMessage(cause)); }
-      finally { setBusy(false); }
+  return <Modal title="Return for changes" subtitle={order.matter_name || undefined} onClose={() => { if (!busy) onClose(); }}>
+    <form className="space-y-4 text-sm text-navy" onSubmit={async (event) => {
+      event.preventDefault(); setBusy(true); setFailure(null);
+      try { await productionApi.revision(order.id, reason.trim()); onSent(); }
+      catch (cause) { setFailure(errorMessage(cause)); setBusy(false); }
     }}>
-      <label className="block">What should we correct?
-        <textarea required minLength={10} rows={3} value={reason} onChange={(event) => setReason(event.target.value)} className={inputClass} />
+      <label className="block font-medium">What should we change?
+        <textarea required autoFocus minLength={10} rows={6} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Page and line, and what it should say" className={inputClass} />
       </label>
-      <Button disabled={busy}>{busy ? "Sending…" : "Request revision"}</Button>
-    </form> : <p className="text-xs text-muted">{pending ? "Revision in progress." : "Revisions are available after final delivery."}</p>}
-    <InlineError message={failure} />
-    {sent && <p role="status" className="text-xs text-success-ink">Revision requested.</p>}
-  </div>;
+      <InlineError message={failure} />
+      <div className="flex justify-end gap-3"><Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy || reason.trim().length < 10}>{busy ? "Sending…" : "Send back"}</Button></div>
+    </form>
+  </Modal>;
 }

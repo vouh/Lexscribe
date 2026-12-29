@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any
 
 from app.rules.loader import format_profile
-
 
 # These stop a submission; anything else is a warning to look at.
 BLOCKING = frozenset({

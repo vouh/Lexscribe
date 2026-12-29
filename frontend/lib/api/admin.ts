@@ -31,7 +31,8 @@ export type AssessmentSet = {
 export const ASSESSMENT_TYPES: Record<string, string> = { preshift: "Pre-shift", onboarding: "Onboarding", training: "Training" };
 
 export const ASSESSMENT_KINDS = { mcq: "Multiple choice", audio: "Audio task", written: "Written answers" };
-export type QuestionDetails = { reference_answer: string; audio_id: string | null; task_mode: "transcribe" | "proofread"; transcript_type: "texas_ufm" | "federal" | "plain_verbatim"; starter_text: string };
+export type QuestionDetails = {
+  critical?: boolean; practical_mode?: "manual" | "assisted"; rubric_version?: string; reference_answer: string; audio_id: string | null; task_mode: "transcribe" | "proofread"; transcript_type: "texas_ufm" | "federal" | "plain_verbatim"; starter_text: string };
 export type AssessmentQuestion = { id: string; prompt: string; options: { key: string; label: string }[]; correct_option_key: string; marks: number; details?: QuestionDetails };
 /** Marks stay text so 33.33 is sent exactly. A new question has no id. */
 export type AssessmentQuestionInput = Omit<AssessmentQuestion, "id" | "marks"> & { id: string | null; marks: string };
@@ -120,7 +121,7 @@ export type AdminTask = {
 };
 
 export type TaskPerson = {
-  id: string; name: string; email: string; role?: string; quality: number | null; scored_jobs: number; active_tasks: number; claimed_at?: string;
+  id: string; name: string; email: string; role?: string; warnings?: string[]; workload?: number; rank_score?: number; quality: number | null; scored_jobs: number; active_tasks: number; claimed_at?: string;
 };
 
 export type TaskStatusChoice = "open" | "assigned" | "in_progress" | "submitted_qa" | "returned" | "completed";
@@ -141,7 +142,7 @@ export type TaskClaimant = TaskPerson & { claimed_at: string; blockers: string[]
 export type ClaimedTask = AdminTask & { claims: TaskClaimant[] };
 export type TaskPeople = { claims: TaskClaimant[]; workers: (TaskPerson & { blockers: string[] })[] };
 
-export type AssignableRole = "super_admin" | "admin" | "transcriber" | "proofreader" | "client";
+export type AssignableRole = "super_admin" | "admin" | "transcriber" | "proofreader" | "certifier" | "client";
 
 export const ROLE_LABELS: Record<string, string> = {
   super_admin: "Super Admin",
@@ -228,7 +229,7 @@ export const adminApi = {
   setTaskPublished: (id: string, published: boolean) =>
     api<AdminTask>(`/admin/tasks/${id}/published`, { method: "PUT", ...json({ published }) }),
   taskPeople: (id: string) => api<TaskPeople>(`/admin/tasks/${id}/people`),
-  assignTask: (id: string, workerId: string) => api<AdminTask>(`/admin/tasks/${id}/assign`, { method: "POST", ...json({ worker_id: workerId }) }),
+  assignTask: (id: string, workerId: string, override_reason?: string) => api<AdminTask>(`/admin/tasks/${id}/assign`, { method: "POST", ...json({ worker_id: workerId, override_reason }) }),
   setTaskStatus: (id: string, status: TaskStatusChoice) => api<AdminTask>(`/admin/tasks/${id}/status`, { method: "PUT", ...json({ status }) }),
   openTask: (id: string) => api<AdminTask>(`/admin/tasks/${id}/open`, { method: "POST" }),
   taskClaims: () => api<ClaimedTask[]>("/admin/tasks/claims"),
@@ -236,21 +237,6 @@ export const adminApi = {
   approveTaskClaim: (id: string, workerId: string) => api<AdminTask>(`/admin/tasks/${id}/claims/${workerId}/approve`, { method: "POST" }),
   rejectTaskClaim: (id: string, workerId: string) => api<AdminTask>(`/admin/tasks/${id}/claims/${workerId}/reject`, { method: "POST" }),
 
-  paymentTiers: (activeOnly = false) =>
-    api<PaymentTier[]>(`/admin/payment-tiers?active_only=${activeOnly}`),
-  createPaymentTier: (body: {
-    name: string;
-    currency: string;
-    rate: number;
-    unit: string;
-    description?: string;
-  }) => api<PaymentTier>("/admin/payment-tiers", { method: "POST", ...json(body) }),
-  updatePaymentTier: (id: string, body: Record<string, unknown>) =>
-    api<PaymentTier>(`/admin/payment-tiers/${id}`, { method: "PATCH", ...json(body) }),
-  assignPaymentTier: (id: string, worker_ids: string[]) =>
-    api(`/admin/payment-tiers/${id}/assign`, { method: "POST", ...json({ worker_ids }) }),
-  unassignPaymentTier: (worker_ids: string[]) =>
-    api(`/admin/payment-tiers/unassign`, { method: "POST", ...json({ worker_ids }) }),
 
   walletAdjust: (body: WalletEntry) => api("/admin/wallets/adjustments", { method: "POST", ...json(body) }),
   walletPayout: (body: WalletEntry) => api("/admin/wallets/payouts", { method: "POST", ...json(body) }),
@@ -281,16 +267,5 @@ export type ResourceNote = {
   sort_order: number;
   is_published: boolean;
   created_at: string;
-};
-
-export type PaymentTier = {
-  id: string;
-  name: string;
-  currency: string;
-  rate: number;
-  unit: string;
-  is_active: boolean;
-  description: string | null;
-  applies_to: string;
 };
 

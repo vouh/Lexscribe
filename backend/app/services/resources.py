@@ -47,6 +47,7 @@ def create(db: Session, actor: User, body: ResourceNoteIn) -> ResourceNoteOut:
         is_published=body.is_published,
         created_by=actor.id,
         audience=body.audience,
+        requires_acknowledgement=body.requires_acknowledgement,
     )
     db.add(note)
     audit.record(
@@ -227,6 +228,44 @@ def finish_upload(db, actor, note_id):
     return _out(note)
 
 
+BUILTIN = "builtin/"  # a file that ships with the app, such as the transcript template examples
+
+
+def open_file(db, user, note_id, audience=None, *, download=False):
+    """A PDF or Word file's bytes, for showing on screen."""
+    from types import SimpleNamespace
+
+    from fastapi import Response
+
+    from app.documents import template_examples
+    from app.models.enums import ADMIN_ROLES, UserRole
+    from app.services.uploads import read_document
+
+    if audience == "client" and user.role not in {UserRole.CLIENT, UserRole.SUPER_ADMIN}:
+        raise Forbidden("Client access required")
+    if audience is None and user.role not in ADMIN_ROLES:
+        raise Forbidden("Administrator access required")
+    note = db.get(ResourceNote, note_id)
+    if note is None or (audience and (not note.is_published or note.audience != audience)):
+        raise NotFound("Resource not found")
+    if not note.attachment_key or note.attachment_status != "clean":
+        raise NotFound("No verified attachment is available")
+    if note.attachment_key.startswith(BUILTIN):
+        data = template_examples.pdf(note.attachment_key.removeprefix(BUILTIN))
+    elif note.attachment_mime and note.attachment_mime.startswith("audio/"):
+        raise Conflict("Download this file to open it")
+    else:
+        data = read_document(SimpleNamespace(size_bytes=note.attachment_size or 0, r2_key=note.attachment_key))
+    if download:
+        audit.record(db, actor_id=user.id, action="resource.downloaded", entity_type="resource_note", entity_id=note.id)
+        db.commit()
+    name = "".join(c for c in note.attachment_name or "" if c.isascii() and (c.isalnum() or c in " ._-")) or "resource"
+    return Response(data, media_type=note.attachment_mime, headers={
+        "Content-Disposition": f'{"attachment" if download else "inline"}; filename="{name}"',
+        "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+    })  # fmt: skip
+
+
 def file_url(db, user, note_id, audience=None):
     from app.core.config import get_settings
     from app.models.enums import ADMIN_ROLES, UserRole
@@ -241,6 +280,9 @@ def file_url(db, user, note_id, audience=None):
         raise Forbidden("Administrator access required")
     if not note.attachment_key or note.attachment_status != "clean":
         raise NotFound("No verified attachment is available")
+    if note.attachment_key.startswith(BUILTIN):
+        area = audience or "admin"
+        return {"url": f"/api/v1/{area}/resources/{note.id}/view?download=true"}
     if not r2_configured():
         raise Conflict("Private file storage is not configured", code="STORAGE_NOT_CONFIGURED")
     # The private bucket is never exposed through a public library or a persistent file URL.

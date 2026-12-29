@@ -18,7 +18,8 @@ class ResourceNoteOut(BaseModel):
     sort_order: int
     is_published: bool
     created_at: datetime
-    audience: Literal["client", "worker"]
+    requires_acknowledgement: bool = False
+    audience: Literal["client", "worker", "social"]
     attachment_name: str | None
     attachment_mime: str | None
     attachment_size: int | None
@@ -47,7 +48,8 @@ class ResourceLink(BaseModel):
 
 
 class ResourceNoteIn(ResourceLink):
-    audience: Literal["client", "worker"] = "worker"
+    requires_acknowledgement: bool = False
+    audience: Literal["client", "worker", "social"] = "worker"
     title: str = Field(min_length=2, max_length=200)
     body: str = Field(min_length=1)
     category: str = Field(default="general", max_length=64)
@@ -57,7 +59,8 @@ class ResourceNoteIn(ResourceLink):
 
 
 class ResourceNotePatch(ResourceLink):
-    audience: Literal["client", "worker"] | None = None
+    requires_acknowledgement: bool | None = None
+    audience: Literal["client", "worker", "social"] | None = None
     title: str | None = Field(default=None, min_length=2, max_length=200)
     body: str | None = Field(default=None, min_length=1)
     category: str | None = Field(default=None, max_length=64)

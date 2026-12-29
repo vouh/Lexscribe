@@ -116,7 +116,7 @@ def paginate(order, segments, speakers, glossary=(), *, timestamps=None, redacte
             last_speaker = seg.speaker_id
     pages = [lines[i:i + lines_per_page] for i in range(0, len(lines), lines_per_page)] or [[]]
     title = private(options.get("caption") or order.matter_name or order.reference)
-    title_lines = [title, order.reference, template["label"], "UNOFFICIAL / REFERENCE COPY"]
+    title_lines = [title, order.reference, template["label"], "CERTIFIED TRANSCRIPT" if getattr(order,"certification_required",False) else "UNOFFICIAL / REFERENCE COPY"]
     if base == "B3":
         title_lines.extend(["Claim: " + order.reference, private(options.get("parties") or "Parties not recorded")])
     if base == "B5":

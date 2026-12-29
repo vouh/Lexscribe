@@ -10,7 +10,7 @@ from app.models import Order, User, WalletTransaction
 from app.models.enums import OrderStatus, WalletTxType
 from app.models.production import StripeEvent
 from app.payments.checkout import is_test_payment
-from app.payments.terms import next_payment
+from app.payments.terms import document_kind, next_payment
 from app.services import intake, pay_engine, stages
 from app.services.operations import _DAILY_LIMIT, _aware, _payments
 
@@ -35,7 +35,7 @@ def _received(db) -> list[dict]:
 
 def _uncollected(db, order, quote, received: Decimal, now: datetime) -> tuple[Decimal, Decimal]:
     """What the client can pay now, and what follows once the transcript is ready."""
-    if quote.payment_status == "refunded":
+    if quote.payment_status == "refunded" or document_kind(quote) == "quotation":
         return Decimal(0), Decimal(0)
     left = max(Decimal(0), quote.amount - received)
     waiting = order.status in {OrderStatus.ORDER_RECEIVED, OrderStatus.INTAKE_REVIEW}

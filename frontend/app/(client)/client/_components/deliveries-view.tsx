@@ -30,7 +30,7 @@ export function DeliveriesView() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3 text-sm text-navy">
         <FloatingSearch value={query} onChange={setQuery} label="Search transcripts" placeholder="Search transcripts" />
-        <label><span className="sr-only">Status</span><select value={status} onChange={(e) => setStatus(e.target.value)} className={inputClass}><option value="">All statuses</option><option value="unpaid">Pending payment</option><option value="finalised">Finalised</option></select></label>
+        <label><span className="sr-only">Status</span><select value={status} onChange={(e) => setStatus(e.target.value)} className={`${inputClass} mt-0!`}><option value="">All statuses</option><option value="unpaid">Pending payment</option><option value="finalised">Finalised</option></select></label>
       </div>
       <Card>
         {orders.length ? <OrderList orders={orders} delivered /> : (

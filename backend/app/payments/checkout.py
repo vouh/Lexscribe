@@ -103,6 +103,11 @@ def checkout(db, user, order_id):
         raise Conflict("An administrator must issue a quote first")
     if q.payment_status == "paid":
         raise Conflict("This quote is already paid")
+    legacy_paid = q.payment_status in {"deposit_paid", "secured"}
+    if legacy_paid and order.accepted_quote_id is None:
+        order.accepted_quote_id = q.id
+    if (q.accepted_at is None and not legacy_paid) or order.accepted_quote_id != q.id:
+        raise Conflict("Accept the quotation on the Invoices page before paying.", code="QUOTE_ACCEPTANCE_REQUIRED")
     order_stage = _stage(db, order, q)
     finished = order_stage == "awaiting_payment"
     due = next_payment(q, order_stage)
@@ -142,16 +147,16 @@ def checkout(db, user, order_id):
     params = {
         "mode": "payment",
         "client_reference_id": str(q.id),
-        "metadata": {"quote_id": str(q.id), "order_id": str(order.id), "stage": stage},
+        "metadata": {"quote_id": str(q.id), "order_id": str(order.id), "stage": stage, "billing_code": q.billing_code},
         # A refused card is reported on the payment itself, which does not carry the page's own details.
-        "payment_intent_data": {"metadata": {"quote_id": str(q.id), "order_id": str(order.id), "stage": stage}},
+        "payment_intent_data": {"metadata": {"quote_id": str(q.id), "order_id": str(order.id), "stage": stage, "billing_code": q.billing_code}},
         "payment_method_types": ["card"],
         "line_items": [
             {
                 "price_data": {
                     "currency": q.currency.lower(),
                     "unit_amount": quote_cents(q, stage),
-                    "product_data": {"name": f"Transcript {order.reference} · {_LINE[stage]}"},
+                    "product_data": {"name": f"LexScribe {q.billing_code} · {_LINE[stage]}"},
                 },
                 "quantity": 1,
             }
@@ -236,7 +241,7 @@ def recover_payments(db, now=None) -> int:
             _confirm(db, q)
             found += q.payment_status != before
             db.commit()
-        except Exception:  # noqa: BLE001 - one bad payment must not stop the rest; tried again next time
+        except Exception:  # One bad payment must not stop the rest; tried again next time.
             db.rollback()
             logger.exception("Could not check the payment for quote %s", quote_id)
     return found
@@ -247,10 +252,7 @@ def _start(db, user, order, q, stage, session_id):
         q.balance_session_id = session_id
     else:
         q.checkout_session_id = session_id
-    if q.accepted_at is None:
-        q.accepted_at = datetime.now(UTC)
-    order.accepted_quote_id = q.id
-    audit.record(db, actor_id=user.id, action="quote.accepted", entity_type="quote", entity_id=q.id)
+    audit.record(db, actor_id=user.id, action="checkout.started", entity_type="quote", entity_id=q.id, meta={"stage": stage})
     db.commit()
 
 
@@ -326,6 +328,8 @@ def apply_paid_session(db, event):
             raise DomainError("Unexpected deposit payment")
         q.payment_status = "deposit_paid" if stage == "deposit" else "paid"
         q.payment_intent_id = obj.get("payment_intent")
+    from app.services import leads
+    leads.sync_order(db, db.get(Order, q.order_id), q.payment_status, f"payment:{event["id"]}")
     db.add(PaymentEvent(provider_id=event["id"], quote_id=q.id))
     db.add(
         StripeEvent(

@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { MediaPlayer } from "@/features/editor/media-player";
 import { FORMAT_LABEL } from "@/lib/order-labels";
 import { ASSESSMENT_KINDS } from "@/lib/api/admin";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "@/lib/api/client";
+import { PracticalWorkspace, practicalSegment } from "@/components/assessments/practical-workspace";
+import type { Segment } from "@/lib/api/worker-types";
 import { ClipboardCheck } from "lucide-react";
 import { Badge, Button, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
 import { errorMessage, workerApi } from "@/lib/api/worker";
@@ -30,6 +32,20 @@ export function AssessmentsView() {
   const [result, setResult] = useState<McqResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [deadline,setDeadline]=useState<string|null>(null),[seconds,setSeconds]=useState<number|null>(null);
+  const [segments,setSegments]=useState<Record<string,Segment[]>>({});
+  const submitted=useRef(false),submitRef=useRef<(auto?:boolean)=>Promise<void>>(async()=>undefined);
+  useEffect(()=>{
+    if(!active||!questions||busy)return;
+    const timer=window.setTimeout(()=>void api(`/worker/assessments/${active.id}/draft`,{method:'PUT',body:JSON.stringify({answers,segments})}).catch(e=>setErr(errorMessage(e))),500);
+    return ()=>window.clearTimeout(timer);
+  },[active,questions,answers,segments,busy]);
+  useEffect(()=>{
+    if(!deadline||!questions)return;
+    const tick=()=>{const left=Math.max(0,Math.ceil((new Date(deadline).getTime()-Date.now())/1000));setSeconds(left);if(!left&&!submitted.current){submitted.current=true;void submitRef.current(true);}};
+    const timer=window.setInterval(tick,1000);return ()=>window.clearInterval(timer);
+  },[deadline,questions]);
+  useEffect(()=>{submitRef.current=submit;});
 
   async function start(a: AvailableAssessment) {
     setErr(null);
@@ -37,9 +53,11 @@ export function AssessmentsView() {
     setBusy(true);
     try {
       const qs = await workerApi.assessmentTake(a.id);
+      const attempt=await api<{deadline:string|null;answers:Record<string,string>;segments:Record<string,Segment[]>}>(`/worker/assessments/${a.id}/attempt`);
+      setDeadline(attempt.deadline);setSegments(Object.fromEntries(qs.filter(q=>q.question_type==="audio").map(q=>[q.id,attempt.segments[q.id]??[practicalSegment(attempt.answers[q.id]??q.starter_text,0,0,Math.max(1,(q.audio?.duration_seconds??0)*1000))]])));submitted.current=false;
       setActive(a);
       setQuestions(qs);
-      setAnswers(Object.fromEntries(qs.filter((q) => q.question_type === "audio" && q.task_mode === "proofread").map((q) => [q.id, q.starter_text])));
+      setAnswers({...Object.fromEntries(qs.filter((q) => q.question_type === "audio" && q.task_mode === "proofread").map((q) => [q.id, q.starter_text])),...attempt.answers});
     } catch (e) {
       setErr(errorMessage(e));
     } finally {
@@ -47,9 +65,9 @@ export function AssessmentsView() {
     }
   }
 
-  async function submit() {
+  async function submit(auto=false) {
     if (!active) return;
-    if (questions?.some((q) => q.question_type !== "mcq" && !answers[q.id]?.trim())) { setErr("Answer every question before submitting."); return; }
+    if (!auto && questions?.some((q) => q.question_type !== "mcq" && !answers[q.id]?.trim())) { setErr("Answer every question before submitting."); return; }
     setBusy(true);
     setErr(null);
     try {
@@ -70,7 +88,7 @@ export function AssessmentsView() {
   if (questions && active) {
     return (
       <Card>
-        <CardTitle>{active.title}</CardTitle>
+        <div className="flex justify-between"><CardTitle>{active.title}</CardTitle>{seconds!==null&&<span role="timer" className="text-sm font-semibold tabular-nums">{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,"0")}</span>}</div>
         <p className="mb-4 text-sm text-muted">{active.instructions || active.description}</p>
         <InlineError message={err} />
         <ol className="space-y-6">
@@ -83,12 +101,13 @@ export function AssessmentsView() {
               {q.question_type === "audio" && <div className="my-3 space-y-3">
                 <div className="flex flex-wrap items-center gap-3 text-xs text-muted"><span>{q.task_mode === "proofread" ? "Proofread the transcript" : "Transcribe the recording"} · {FORMAT_LABEL[q.transcript_type ?? ""] ?? q.transcript_type}</span>
                   <Link target="_blank" href={`/formats/${q.transcript_type === "texas_ufm" ? "texas-ufm" : q.transcript_type === "plain_verbatim" ? "plain-verbatim" : "federal"}`} className="font-semibold text-violet">Format guide</Link></div>
-                {q.audio && <MediaPlayer media={q.audio} onTime={() => undefined} title={`Question ${qi + 1}`} />}
+                {q.audio && <PracticalWorkspace media={q.audio} format={q.transcript_type} initial={segments[q.id]??[practicalSegment(answers[q.id]??q.starter_text,0,0,Math.max(1,(q.audio.duration_seconds??0)*1000))]} disabled={busy} onChange={next=>{setSegments(old=>({...old,[q.id]:next}));setAnswers(old=>({...old,[q.id]:next.map(s=>`[${(s.start_ms/1000).toFixed(2)}] Speaker ${s.speaker_id}: ${s.text}`).join('\n')}));}}/>}
+                {q.practical_mode==='assisted'&&<Button variant="secondary" disabled={busy} onClick={()=>void api<Record<string,{start_ms:number;end_ms:number;text:string}[]>>(`/worker/assessments/${active.id}/practical-assistance`,{method:'POST'}).then(result=>{const next=(result[q.id]??[]).map((s,i)=>practicalSegment(s.text,i,s.start_ms,s.end_ms));setSegments(old=>({...old,[q.id]:next}));setAnswers(old=>({...old,[q.id]:next.map(s=>s.text).join('\n')}));}).catch(e=>setErr(errorMessage(e)))}>Generate practice draft</Button>}
               </div>}
-              {q.question_type !== "mcq" ? <label className="mt-3 block text-sm text-navy">{q.question_type === "audio" ? "Your transcript" : "Your answer"}<textarea
+              {q.question_type === "audio" ? null : q.question_type !== "mcq" ? <label className="mt-3 block text-sm text-navy">Your answer<textarea
                 value={answers[q.id] ?? ""} onChange={(event) => setAnswers((previous) => ({ ...previous, [q.id]: event.target.value }))}
-                rows={q.question_type === "audio" ? 16 : 6} maxLength={100000} disabled={busy}
-                className={`mt-1 block w-full resize-y rounded-btn border border-line bg-surface px-3 py-3 text-sm text-navy ${q.question_type === "audio" ? "font-mono leading-relaxed" : ""}`} /></label> : <div className="mt-2 space-y-2">
+                rows={6} maxLength={100000} disabled={busy}
+                className={`mt-1 block w-full resize-y rounded-btn border border-line bg-surface px-3 py-3 text-sm text-navy `} /></label> : <div className="mt-2 space-y-2">
                 {q.options.map((opt, i) => {
                   const key = optionKey(opt, i);
                   return (

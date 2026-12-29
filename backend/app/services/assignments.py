@@ -14,10 +14,10 @@ from app.core.config import get_settings
 from app.core.errors import Conflict, DomainError, EligibilityError, NotFound
 from app.models import Assignment, Order, User
 from app.models.enums import (
+    ADMIN_ROLES,
     EDITABLE_ASSIGNMENT_STATUSES,
     AssignmentRole,
     AssignmentStatus,
-    ADMIN_ROLES,
     OrderStatus,
     SegmentReviewStatus,
 )
@@ -133,6 +133,8 @@ def require_content_access(a: Assignment) -> None:
 
 
 def require_editable(a: Assignment) -> None:
+    if a.role == AssignmentRole.CERTIFIER:
+        raise Conflict("Certification reviews are read-only. Return changes for independent review.", code="CERTIFIER_READ_ONLY")
     if a.status not in EDITABLE_ASSIGNMENT_STATUSES:
         raise Conflict(f"Assignment is {a.status} and can no longer be edited", code="NOT_EDITABLE")
 

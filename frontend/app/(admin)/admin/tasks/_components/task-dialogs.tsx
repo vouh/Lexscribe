@@ -90,6 +90,7 @@ export function TaskActionsDialog({ task, onClose, onUpdated, onStageChanged }: 
   const can = useCan();
   const canAssign = can("tasks.assign");
   const people = useResource(() => canAssign ? adminApi.taskPeople(task.id) : Promise.resolve(null));
+  const [override,setOverride]=useState("");
   const [assigning, setAssigning] = useState(false);
   const [reviewReassignment, setReviewReassignment] = useState(false);
   const [workerId, setWorkerId] = useState("");
@@ -110,7 +111,7 @@ export function TaskActionsDialog({ task, onClose, onUpdated, onStageChanged }: 
     setBusy(true); setError(null); setDone(null);
     try {
       const person = workers.find(worker => worker.id === workerId);
-      onUpdated(await adminApi.assignTask(task.id, workerId));
+      onUpdated(await adminApi.assignTask(task.id, workerId, override));
       setDone(`Assigned to ${person?.name ?? "expert"}`); setAssigning(false); setReviewReassignment(false); setWorkerId(""); people.reload();
     } catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(false); }
@@ -135,6 +136,7 @@ export function TaskActionsDialog({ task, onClose, onUpdated, onStageChanged }: 
         </label>
       </>}
     </div>}
+    {!!workers.find(w=>w.id===workerId)?.warnings?.length&&<label className="block text-xs text-warning-ink">{workers.find(w=>w.id===workerId)?.warnings?.join(" · ")}<input value={override} minLength={10} onChange={e=>setOverride(e.target.value)} placeholder="Assignment reason" className="mt-2 w-full rounded-xl border border-line bg-surface p-3 text-navy"/></label>}
     {reviewReassignment && <p role="alert" className="text-xs text-warning-ink">Reassigning removes the current expert&apos;s access and task pay. Their saved transcript is kept. Confirm to continue.</p>}
     <div className={task.company_owned || !canAssign || !can("orders.send") ? "grid gap-3" : "grid grid-cols-2 gap-3"}>
       {canAssign && <Button variant="secondary" disabled={busy || !movable || (assigning && (!workerId || people.loading))}

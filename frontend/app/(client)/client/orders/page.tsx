@@ -33,12 +33,12 @@ export default function OrdersPage() {
   const needle = query.trim().toLowerCase();
   const open = data.filter((order) => !isDelivered(order));
   const inStage = (current: string) => !stage || (stage === "active" ? current !== "pending" : current === stage);
-  const orders = open.filter((o) => inStage(o.stage) && `${o.reference} ${o.matter_name}`.toLowerCase().includes(needle));
+  const orders = open.filter((o) => inStage(o.stage) && `${o.reference} ${o.quote?.billing_code ?? ""} ${o.billing_codes?.join(" ") ?? ""} ${o.matter_name}`.toLowerCase().includes(needle));
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3 text-sm text-navy">
         <FloatingSearch value={query} onChange={setQuery} label="Search orders" placeholder="Search orders" />
-        <label><span className="sr-only">Stage</span><select value={stage} onChange={(e) => setStage(e.target.value)} className={inputClass}><option value="">All stages</option><option value="active">All being worked on</option>{STAGES.filter((s) => !["awaiting_payment", "finalised"].includes(s.key)).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
+        <label><span className="sr-only">Stage</span><select value={stage} onChange={(e) => setStage(e.target.value)} className={`${inputClass} mt-0!`}><option value="">All stages</option><option value="active">All being worked on</option>{STAGES.filter((s) => !["awaiting_payment", "finalised"].includes(s.key)).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
         <Button onClick={() => {
           const next = new URLSearchParams(params.toString());
           next.set("new", "1");

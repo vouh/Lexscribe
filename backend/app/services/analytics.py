@@ -567,6 +567,18 @@ def analyse(db, *, area: str = "finance", money: bool = True, workers: bool = Tr
                              "score": round(mean(scores), 1) if scores else None, "not_passed": sum(r.outcome != QaOutcome.PASS for r in checks),
                              "working": len(working), "late": sum(1 for t in working if t.due_at and _aware(t.due_at) < p.now)})  # fmt: skip
             result["workers"] = sorted(rows, key=lambda r: (-r["done"], r["worker"].lower()))
+    if area == "all" and workers:
+        from app.services.operations_metrics import figures
+        operational = figures(db, p.span)
+        prior = figures(db, p.before) if p.before else None
+        for key, label, kind, direction in (
+            ("transcribed_minutes", "Transcription completed · audio minutes", "count", "up"),
+            ("proofread_minutes", "Proofreading completed · audio minutes", "count", "up"),
+            ("ai_failed", "Assistance runs failed", "count", "down"),
+            ("ai_correction", "Assisted text corrected", "percent", "down"),
+            ("page_difference", "Final pages above estimate", "count", "down"),
+        ):
+            result["metrics"].append(_metric(key, label, kind, operational, prior, direction))
     findings.sort(key=lambda f: _ORDER[f.tone])
     result["findings"] = [f.out() for f in findings]
     return result, findings

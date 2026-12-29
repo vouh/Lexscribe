@@ -1,12 +1,13 @@
-import { api } from "./client";
+import { api, API_URL } from "./client";
+import { openDocument } from "./production";
 
 export type ResourceNote = {
-  id: string; title: string; body: string; category: string; audience: "client" | "worker";
+  id: string; title: string; body: string; category: string; audience: "client" | "worker" | "social"; requires_acknowledgement?:boolean;
   link_url: string | null; sort_order: number; is_published: boolean;
   attachment_name: string | null; attachment_mime: string | null;
   attachment_size: number | null; attachment_status: string | null;
 };
-export type ResourceInput = Pick<ResourceNote, "title" | "body" | "category" | "audience" | "link_url" | "sort_order" | "is_published">;
+export type ResourceInput = Pick<ResourceNote, "title" | "body" | "category" | "audience" | "link_url" | "sort_order" | "is_published" | "requires_acknowledgement">;
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 const types: Record<string, string> = {
   pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -22,7 +23,14 @@ export function validateResourceFile(file: File) {
   if (file.size > limit * 1_000_000) throw new Error(`Choose a file of ${limit} MB or less.`);
   return mime;
 }
+/** Resources in this category show as cards of links. The first line of their text names the card. */
+export const TEMPLATE_CATEGORY = "transcript templates";
+/** PDF and Word files open on the page. Others are downloaded. */
+export const opensOnPage = (note: ResourceNote) => note.attachment_status === "clean" && /pdf|wordprocessingml/.test(note.attachment_mime ?? "");
+
 export const resourcesApi = {
+  open: (audience: "client" | "worker" | "admin", note: ResourceNote) =>
+    openDocument(`/${audience}/resources/${note.id}/view`, note.attachment_mime === "application/pdf" ? "resource.pdf" : "resource.docx"),
   list: (audience: "client" | "worker" | "admin") => api<ResourceNote[]>(`/${audience}/resources`),
   create: (body: ResourceInput) => api<ResourceNote>("/admin/resources", { method: "POST", ...json(body) }),
   update: (id: string, body: Partial<ResourceInput>) => api<ResourceNote>(`/admin/resources/${id}`, { method: "PATCH", ...json(body) }),
@@ -42,6 +50,6 @@ export const resourcesApi = {
   },
   download: async (audience: "client" | "worker" | "admin", id: string) => {
     const result = await api<{ url: string }>(`/${audience}/resources/${id}/file`);
-    window.location.assign(result.url);
+    window.location.assign(result.url.startsWith("/") ? `${API_URL}${result.url}` : result.url);
   },
 };

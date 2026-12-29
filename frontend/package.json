@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@phosphor-icons/react": "^2.1.10",
+    "@sentry/nextjs": "^11.30.0",
     "@tiptap/core": "^3.35.2",
     "@tiptap/extension-document": "^3.35.2",
     "@tiptap/extension-paragraph": "^3.35.2",

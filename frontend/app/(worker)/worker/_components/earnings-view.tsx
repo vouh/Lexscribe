@@ -1,6 +1,7 @@
 "use client";
 
 import { Wallet } from "lucide-react";
+import { ExpertSettlements } from "@/components/finance/monthly-settlement";
 import { Badge, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
 import { formatCurrency } from "@/lib/utils";
 import { workerApi } from "@/lib/api/worker";
@@ -23,6 +24,7 @@ export function EarningsView() {
 
   return (
     <div className="space-y-6">
+      <ExpertSettlements />
       <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
         {tiles.map((t) => (
           <Card key={`${t.currency}-${t.label}`}>

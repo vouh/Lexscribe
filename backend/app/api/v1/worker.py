@@ -346,6 +346,13 @@ def list_resources(_: CurrentWorker, db: DbSession) -> list:
     return resources.list_published(db)
 
 
+@router.get("/resources/{note_id}/view")
+def worker_resource_view(note_id: uuid.UUID, worker: CurrentWorker, db: DbSession, download: bool = False):
+    from app.services import resources
+
+    return resources.open_file(db, worker, note_id, audience="worker", download=download)
+
+
 @router.get("/resources/{note_id}/file")
 def worker_resource_file(note_id: uuid.UUID, worker: CurrentWorker, db: DbSession):
     from app.services import resources

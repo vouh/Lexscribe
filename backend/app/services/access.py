@@ -12,11 +12,20 @@ from app.models.enums import UserRole
 
 # (id, section, label). Saved to the permissions table; the order here is the order on the Roles page.
 CATALOG: tuple[tuple[str, str, str], ...] = (
+    ("issues.view", "Operations", "View incidents and appeals"),
+    ("issues.edit", "Operations", "Manage incidents and handovers"),
+    ("content.view", "Social operations", "View content and research"),
+    ("content.edit", "Social operations", "Draft content and research"),
+    ("content.review", "Social operations", "Review content"),
+    ("content.approve", "Social operations", "Approve publication"),
+    ("rota.view", "Rota", "View shifts"),
+    ("rota.edit", "Rota", "Plan shifts"),
     ("dashboard.view", "Overview", "View the overview"),
     ("tasks.view", "Tasks", "View tasks and their transcripts"),
     ("tasks.edit", "Tasks", "Create, edit, publish and change the status of tasks"),
     ("tasks.assign", "Tasks", "Assign experts and answer task claims"),
     ("tasks.delete", "Tasks", "Delete tasks"),
+    ("orders.files", "Orders", "Open private case files, identities and transcripts"),
     ("orders.view", "Orders", "View orders and their files"),
     ("orders.edit", "Orders", "Move orders between stages, start work and decide corrections"),
     ("orders.quote", "Orders", "See and set client prices"),
@@ -24,6 +33,10 @@ CATALOG: tuple[tuple[str, str, str], ...] = (
     ("workers.view", "Experts", "View experts, ratings and the leaderboard"),
     ("workers.edit", "Experts", "Check qualifications and rate experts"),
     ("clients.view", "Clients", "View clients"),
+    ("leads.view", "Leads", "View owned leads and commercial status"),
+    ("leads.edit", "Leads", "Create leads and follow-ups"),
+    ("leads.team", "Leads", "View the team's leads"),
+    ("leads.manage", "Leads", "Assign, merge and opt out leads"),
     ("history.view", "History", "View work history"),
     ("qa.view", "QA review", "View transcripts waiting for review"),
     ("qa.approve", "QA review", "Approve transcripts, redactions and corrections"),
@@ -33,6 +46,7 @@ CATALOG: tuple[tuple[str, str, str], ...] = (
     ("finance.view", "Finance", "View finance, client prices and margins"),
     ("finance.edit", "Finance", "Create invoices and set prices and pay rates"),
     ("finance.pay", "Finance", "Pay experts and adjust wallets"),
+    ("finance.approve", "Finance", "Approve monthly settlement and currency conversions"),
     ("enquiries.view", "Enquiries", "View enquiries"),
     ("enquiries.edit", "Enquiries", "Update enquiries"),
     ("enquiries.delete", "Enquiries", "Delete enquiries"),
@@ -49,7 +63,7 @@ CATALOG: tuple[tuple[str, str, str], ...] = (
     ("settings.edit", "Settings", "Change notification emails and the AI switch"),
 )
 KNOWN = frozenset(item[0] for item in CATALOG)
-VIEWS = frozenset(item for item in KNOWN if item.endswith(".view"))
+VIEWS = frozenset(item for item in KNOWN if item.endswith(".view") or item == "orders.files")
 # Seeing what clients pay. Without one of these, prices and margins are left out of orders, tasks and the overview.
 PRICES = ("finance.view", "orders.quote")
 

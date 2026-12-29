@@ -31,6 +31,7 @@ export function nextAction(order: Order): string | null {
   if (!recordings.length) return "Upload your files";
   if (order.media.some((m) => m.scan_status === "infected")) return "Replace a rejected file";
   if (order.media.some((m) => m.scan_status === "pending")) return "Finish checking your files";
+  if (order.quote && !order.quote.accepted_at && order.quote.payment_status === "unpaid") return order.quote.expired ? "Request a new quotation" : "Review your quotation";
   if (order.quote?.next_payment?.payable) return "Pay to start your order";
   return null;
 }

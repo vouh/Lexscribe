@@ -61,7 +61,7 @@ def mint_invite_url(*, email: str) -> str | None:
     try:
         _redis().setex(key, TOKEN_TTL_SECONDS, email_n)
         return f"{base}/reset-password?token={token}"
-    except Exception:
+    except redis.RedisError:
         logger.warning("Redis unavailable for invite — using signed JWT invite link")
 
     if not settings.jwt_secret:
@@ -91,7 +91,7 @@ def consume_invite_jwt(invite: str) -> str | None:
             return None
         email = claims.get("email")
         return email.strip().lower() if isinstance(email, str) else None
-    except Exception:
+    except jwt.PyJWTError:
         return None
 
 

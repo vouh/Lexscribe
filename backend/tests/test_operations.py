@@ -237,7 +237,7 @@ def test_admin_overview_detail_margin_and_client_timeline(client, db):
     listed = next(row for row in get(client, admin, "/admin/tasks").json() if row["id"] == str(task.id))
     assert listed["margin"] is None
     seen = get(client, customer, f"/client/orders/{oid}").json()
-    assert {e["label"] for e in seen["timeline"]} == {"Order placed", "Quote issued", "Payment confirmed"}
+    assert {e["label"] for e in seen["timeline"]} == {"Order placed", "Quote issued", "Quote accepted", "Payment confirmed"}
     assert "margin" not in seen and "tasks" not in seen
     for path in ("/admin/overview", f"/admin/orders/{oid}", "/admin/margins", "/admin/audit", "/admin/payroll.csv"):
         get(client, customer, path, status=403)

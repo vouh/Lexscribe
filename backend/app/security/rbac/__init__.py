@@ -4,6 +4,7 @@ Workers get assignment-scoped access: they can only read or change an order thro
 that belongs to them (services.assignments.get_scoped_assignment enforces the scope).
 """
 
+import secrets
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request, status
@@ -15,6 +16,7 @@ from app.models.enums import ADMIN_ROLES, WORKER_ROLES, UserRole, UserStatus
 from app.repositories import users as users_repo
 from app.repositories.session import get_db
 from app.security.auth import TokenClaims, authenticate
+from app.security.auth.local import password_mark
 from app.services import access
 
 LiveDbSession = Annotated[Session, Depends(get_db)]
@@ -45,6 +47,8 @@ def signed_in_user(claims: Annotated[TokenClaims, Depends(token_claims)], db: Li
     user = users_repo.by_auth_subject(db, claims.subject)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "No LexScribe account for this sign-in")
+    if claims.password_mark is not None and not secrets.compare_digest(claims.password_mark, password_mark(user)):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "The password was changed. Sign in again.")
     if user.status != UserStatus.ACTIVE:
         raise HTTPException(status.HTTP_403_FORBIDDEN, f"Account is {user.status}")
     return user

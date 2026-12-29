@@ -50,6 +50,13 @@ def initiate(db, user, order, body):
         + 1,
     )
     db.add(media)
+    if body.size_bytes > 16 * 1024 * 1024:
+        from app.services import multipart
+        db.flush()
+        result = multipart.start(db, media)
+        audit.record(db, actor_id=user.id, action="media.upload_authorized", entity_type="media_file", entity_id=media.id)
+        db.commit()
+        return result
     signed = _r2_client().generate_presigned_url(
         "put_object",
         Params={
@@ -161,6 +168,10 @@ def complete(db, user, order, media_id):
         raise Conflict("This upload was removed from the order. Upload a replacement file.")
     if media.scan_status == ScanStatus.CLEAN:
         return {"scan_status": "clean"}
+    from app.models import MultipartUpload
+    if db.get(MultipartUpload, media.id):
+        from app.services.multipart import assemble
+        assemble(db, order, media.id)
     checksum, duration, clean, etag = verify_object(media)
     if clean:
         settings = get_settings()
@@ -193,6 +204,8 @@ MAX_PREVIEW_BYTES = 50_000_000
 
 def _viewable(db, user, order, media_id, *, recording):
     """A checked file on this order. Nothing is opened before its virus scan passes."""
+    from app.security.case_files import require
+    require(db, user)
     media = db.get(MediaFile, media_id)
     kinds = {MediaKind.ORIGINAL} if recording else {MediaKind.SOURCE_TRANSCRIPT, MediaKind.WORKING}
     if media is None or media.order_id != order.id or media.kind not in kinds:
@@ -235,6 +248,8 @@ def discard(db, user, order, media_id):
     media = db.get(MediaFile, media_id)
     if media is None or media.order_id != order.id:
         raise NotFound("Upload not found")
+    from app.services.multipart import abort
+    abort(db, media)
     original_kind = media.kind.value
     media.kind = MediaKind.DISCARDED_UPLOAD
     audit.record(

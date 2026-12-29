@@ -225,7 +225,6 @@ export type Profile = {
   country: string | null;
   phone: string | null;
   residence: string | null;
-  pay_tier: string;
   payout_currency: string;
   mobile_money_name: string | null;
   mobile_money_provider: string | null;
@@ -305,6 +304,7 @@ export type AvailableAssessment = {
 };
 
 export type AssessmentQuestion = {
+  practical_mode?: "manual" | "assisted";
   question_type: "mcq" | "audio" | "written";
   task_mode: "transcribe" | "proofread" | null;
   transcript_type: string | null;

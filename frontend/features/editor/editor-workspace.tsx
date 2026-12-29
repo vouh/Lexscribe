@@ -9,6 +9,7 @@
  */
 
 import Link from "next/link";
+import { CertificateSign } from "@/components/production/certificate-sign";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/react";
@@ -19,7 +20,7 @@ import { errorCode, errorMessage, errorStatus, notifyAssignmentsChanged, workerA
 import { TermList } from "./glossary-panel";
 import { caseTypeLabel, dueFmt, transcriptTypeLabel } from "@/lib/worker-labels";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
-import type { Segment, SegmentPatch, Speaker, TranscriptionModel, TranscriptType, Workspace } from "@/lib/api/worker-types";
+import type { Segment, SegmentPatch, Speaker, TranscriptionModel, Workspace } from "@/lib/api/worker-types";
 import { useResource } from "@/lib/api/use-resource";
 import { API_URL, api } from "@/lib/api/client";
 import { MediaPlayer, type PlayerHandle } from "./media-player";
@@ -113,7 +114,7 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
   const [speakers, setSpeakers] = useState<Speaker[]>(ws.speakers);
   const [positionMs, setPositionMs] = useState(0);
   const [saveStates, setSaveStates] = useState<Record<string, SaveState>>({});
-  const [tagType, setTagType] = useState<SensitiveCode>("OTHER");
+  const [tagType] = useState<SensitiveCode>("OTHER");
   const [declared, setDeclared] = useState(false);
   const [gaps, setGaps] = useState(0);
   const [gapsConfirmed, setGapsConfirmed] = useState(false);
@@ -388,6 +389,7 @@ function WorkspaceBody({ ws, setWs }: { ws: Workspace; setWs: (ws: Workspace) =>
 
   return (
     <div className="w-full space-y-4">
+      {assignment.role === "certifier" && <CertificateSign assignmentId={assignment.id} />}
       {ws.format_profile?.template && <p className="text-xs text-muted">
         {ws.format_profile.template.valid
           ? `${ws.format_profile.template.catalog_version} · ${ws.format_profile.template.label} · v${ws.format_profile.template.version}`
@@ -664,7 +666,7 @@ function CompleteReviewModal({
   const confirm = useConfirm();
   const speakerById = useMemo(() => new Map(speakers.map((s) => [s.id, s])), [speakers]);
   const segmentsRef = useRef(segments);
-  segmentsRef.current = segments;
+  useEffect(()=>{segmentsRef.current=segments;},[segments]);
   const drafts = useRef<Record<string, string>>({});
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const inFlight = useRef<Record<string, Promise<void>>>({});
@@ -738,7 +740,8 @@ function CompleteReviewModal({
 
   useEffect(() => {
     if (view === "edit") return;
-    void loadDocumentPreview();
+    const timer=setTimeout(()=>void loadDocumentPreview(),0);
+    return ()=>clearTimeout(timer);
     // Reload when timestamps toggle or segment set changes while on document tab.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: refresh on view/timestamps/segments
   }, [view, includeTimestamps, segments.length, assignmentId]);
@@ -1290,7 +1293,9 @@ function RedactionPanel({ assignmentId, onError }: { assignmentId: string; onErr
   }
 
   useEffect(() => {
-    void reload();
+    const timer=setTimeout(()=>void reload(),0);
+    return ()=>clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetch when the assignment changes
   }, [assignmentId]);
 
   const request = (status?.request || null) as

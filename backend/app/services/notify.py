@@ -28,6 +28,7 @@ _PENDING = "pending_notification_emails"
 
 # kind: (audience, title, body, email by default). Placeholders: {reference}, {detail}.
 DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
+    "operational_alert": ("Admin", "Operations needs attention", "{detail}", True),
     "support_message": ("Admin", "New support message", "Open Support to read and reply.", False),
     "support_reply": ("Client and expert", "Support replied", "You have a new reply in Support.", False),
     "order_new": ("Admin", "New order {reference}", "A client submitted a new order for intake review.", True),
@@ -69,6 +70,8 @@ DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
     "task_due_soon": ("Expert", "Due soon: {reference}", "Your {detail} task is due within 24 hours.", True),
     "task_overdue": ("Expert", "Overdue: {reference}", "Your {detail} task passed its deadline.", True),
     "wallet_credited": ("Expert", "Earnings credited", "{detail} was added to your wallet.", True),
+    "issue_updated": ("Client and expert", "Your issue was updated", "Its status is now {detail}. Open Issues to see it.", True),
+    "handover_received": ("Expert", "You have a shift handover", "Open Issues to read and acknowledge it.", True),
     "qualification_reviewed": ("Expert", "Your qualifications were reviewed", "Status: {detail}", True),
 }  # fmt: skip
 
@@ -140,6 +143,7 @@ def _fill(text: str, values: dict[str, str]) -> str:
 
 # Staff hear about the parts of the dashboard their role lets them open.
 _ADMIN_NEEDS: dict[str, tuple[str, ...]] = {
+    "operational_alert": ("issues.view", "settings.view"),
     "support_message": ("support.view",),
     "order_new": ("orders.view",),
     "payment_received_admin": access.PRICES,
@@ -219,6 +223,8 @@ def _final_copy(db, order, actor):
         return
 
     db.flush()
+    if final_copy.ready(db, order) is None:
+        return  # Switched off for this client, so there is nothing to open yet.
     sent = final_copy.queue_email(db, order)
     send(db, [db.get(User, order.client_id)], "delivery_ready", reference=order.reference,
          href=f"/client/transcripts/{order.id}", actor_id=actor, mail=not sent)  # fmt: skip
@@ -261,15 +267,22 @@ def _task_event(audience, kind, href=None):
 
 
 def _on_released(db, entity_id, actor, meta):
-    from app.services.stages import quote_for
+    from app.services.stages import client_can_open, quote_for
 
     order = db.get(Order, entity_id)
     if order:
         quote = quote_for(db, order)
-        if quote is None or quote.payment_status == "paid":
+        db.flush()
+        if quote is None or quote.payment_status == "paid" or client_can_open(db, order):
             _final_copy(db, order, actor)
         else:
             _client(db, order, "payment_due", actor)
+
+
+def _on_download_changed(db, entity_id, actor, meta):
+    order = db.get(Order, entity_id)
+    if order and meta.get("opened"):
+        _final_copy(db, order, actor)
 
 
 def _on_stage(db, entity_id, actor, meta):
@@ -378,6 +391,7 @@ _HANDLERS = {
     "order.intake_approved": _order_event((_client, "order_in_production")),
     "delivery.pushed": _on_released,
     "order.stage_updated": _on_stage,
+    "delivery.download_changed": _on_download_changed,
     "revision.requested": _order_event((_admins, "revision_requested")),
     "redaction.requested": _order_event((_admins, "redaction_requested")),
     "payment.confirmed": _on_payment,
@@ -446,7 +460,10 @@ def run_reminders(db: Session, now: datetime | None = None) -> dict[str, int]:
         send(db, [db.get(User, order.client_id)], "quote_expiring", reference=order.reference,
              href=f"/client/orders/{order.id}", dedupe=f"quote:{quote.id}")  # fmt: skip
     db.commit()
-    return {"tasks": len(tasks), "quotes": sent}
+    from app.services import operational_alerts
+    alerts = operational_alerts.run(db, now)
+    db.commit()
+    return {"tasks": len(tasks), "quotes": sent, "alerts": alerts}
 
 
 def render_email(message: dict) -> tuple[str, str]:

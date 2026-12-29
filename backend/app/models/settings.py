@@ -1,8 +1,7 @@
 """Small set of admin-managed operational controls shared across the platform."""
 
-from typing import Any
-
 import uuid
+from typing import Any
 
 from sqlalchemy import JSON, ForeignKey, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column

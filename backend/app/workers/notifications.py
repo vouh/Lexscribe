@@ -49,3 +49,26 @@ def settle_orders() -> None:
 
     with get_sessionmaker()() as db:
         settle_due(db)
+
+
+@celery_app.task(name="assessments.expire", ignore_result=True)
+def expire_assessments():
+    from app.services.assessment_attempts import expire
+    with get_sessionmaker()() as db:
+        expire(db)
+
+
+@celery_app.task(name="privacy.retention", ignore_result=True)
+def retention_run():
+    from app.services.retention import purge
+    with get_sessionmaker()() as db:
+        purge(db)
+
+@celery_app.task(name="audit.archive", ignore_result=True)
+def archive_audit():
+    from app.core.config import get_settings
+    from app.services.audit_archive import archive
+    if not get_settings().audit_archive_bucket:
+        return
+    with get_sessionmaker()() as db:
+        archive(db)

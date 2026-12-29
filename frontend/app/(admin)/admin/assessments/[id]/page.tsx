@@ -156,6 +156,8 @@ function Builder({ set, questions, onReload }: { set: AssessmentSet; questions: 
               <AssessmentAudioInput setId={set.id} audioId={d.details.audio_id} onUploaded={(audio_id) => editQuestion(d.key, { details: { ...d.details, audio_id } })} onBusy={(value) => setUploading((current) => ({ ...current, [d.key]: value }))} />
               {d.details.task_mode === "proofread" && <label className="block">Transcript to proofread<textarea rows={8} value={d.details.starter_text} maxLength={50000} onChange={(e) => editQuestion(d.key, { details: { ...d.details, starter_text: e.target.value } })} className={`${inputClass} font-mono`} /></label>}
             </div>}
+            <label className="mt-3 flex items-center gap-2 text-xs"><input type="checkbox" checked={!!d.details.critical} onChange={e=>editQuestion(d.key,{details:{...d.details,critical:e.target.checked}})}/>Critical question</label>
+            {isAudio&&<label className="mt-3 block text-xs">Practical mode<select value={d.details.practical_mode??'manual'} onChange={e=>editQuestion(d.key,{details:{...d.details,practical_mode:e.target.value as 'manual'|'assisted'}})} className={inputClass}><option value="manual">Manual</option><option value="assisted">Assisted</option></select></label>}
             {!isMcq && <label className="mt-4 block">Marking guide / reference answer (admin only)<textarea rows={4} maxLength={50000} value={d.details.reference_answer} onChange={(e) => editQuestion(d.key, { details: { ...d.details, reference_answer: e.target.value } })} className={inputClass} /></label>}
             {isMcq && <fieldset className="mt-3 space-y-2">
               <legend className="mb-1">Answers. Select the correct one.</legend>

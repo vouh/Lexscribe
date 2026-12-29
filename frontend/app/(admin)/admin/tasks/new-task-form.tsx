@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/primitives";
 import { InlineError } from "@/components/ui/states";
 import type { AdminTask, ManagedUser } from "@/lib/api/admin";
 import { api } from "@/lib/api/client";
-import { acceptedFiles, putUpload, uploadMime, type UploadKind } from "@/lib/api/production";
+import { acceptedFiles, putSignedUpload, uploadMime, type UploadKind } from "@/lib/api/production";
 import type { CaseType, ClearanceLevel, DeliveryTier, TemplateOptions, TranscriptType } from "@/lib/api/worker-types";
 import { words } from "@/lib/order-labels";
 import { lengthLabel } from "@/lib/recording-length";
@@ -116,6 +116,7 @@ export function NewTaskForm({
   const [ai, setAi] = useState(false);
   const [externalAi, setExternalAi] = useState(false);
   const [maxAiRuns, setMaxAiRuns] = useState(3);
+  const [redacted,setRedacted]=useState(false),[categories,setCategories]=useState<string[]>([]),[certification,setCertification]=useState(false),[assignmentReason,setAssignmentReason]=useState("");
   const [sensitive, setSensitive] = useState(false);
   const [clearance, setClearance] = useState<ClearanceLevel>("confidential");
   const [protect, setProtect] = useState(false);
@@ -291,7 +292,10 @@ export function NewTaskForm({
         verbatim_mode: verbatim,
         timestamp_mode: timestamps,
         timestamp_interval_seconds: interval,
-        certification_required: false,
+        certification_required:format!=="plain_verbatim"&&certification,
+        redacted_copy_required:redacted,
+        redaction_categories:categories,
+        redaction_policy_approved:redacted&&categories.length>0,
         ai_authorized: ai,
         external_ai_authorized: ai && externalAi,
         max_ai_runs: maxAiRuns,
@@ -326,9 +330,9 @@ export function NewTaskForm({
             json("POST", { filename: row.file.name, mime_type: uploadMime(row.file), size_bytes: row.file.size, kind: row.kind }),
           );
           updateFile(row.key, { mediaId: signed.id, status: "Uploading" });
-          await putUpload(signed.url, signed.headers, row.file, (percent) => {
+          await putSignedUpload(id, signed, row.file, (percent) => {
             updateFile(row.key, { status: `Uploading ${percent}%` });
-          });
+          }, `/admin/task-drafts/${id}/uploads`);
           updateFile(row.key, { uploaded: true });
           row = filesRef.current.find((f) => f.key === row.key)!;
         }
@@ -353,6 +357,7 @@ export function NewTaskForm({
         worker_id: workerId || null,
         estimated_pay: Number(pay),
         pay_currency: currency.toUpperCase(),
+        override_reason:assignmentReason,
       }));
       draftRef.current = null;
       setHasDraft(false);
@@ -579,6 +584,9 @@ export function NewTaskForm({
               </select>
               <span className="mt-1 block text-xs font-normal text-muted">Certified records are currently unavailable.</span>
             </label>
+            {format!=="plain_verbatim"&&<label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={certification} onChange={e=>setCertification(e.target.checked)}/>Certification required</label>}
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={redacted} onChange={e=>setRedacted(e.target.checked)}/>Redacted copy</label>
+            {redacted&&<div className="flex flex-wrap gap-3">{['SSN','DL','PASSPORT','TAXID','FINANCIAL','DOB','ADDRESS','MINOR','OTHER'].map(c=><label key={c} className="flex items-center gap-1 text-xs"><input type="checkbox" checked={categories.includes(c)} onChange={e=>setCategories(e.target.checked?[...categories,c]:categories.filter(x=>x!==c))}/>{c}</label>)}</div>}
             <label className={label}>AI draft
               <select className={field} value={ai ? "yes" : "no"} onChange={(e) => {
                 setAi(e.target.value === "yes"); if (e.target.value !== "yes") setExternalAi(false);
@@ -666,6 +674,7 @@ export function NewTaskForm({
         {!options && error && <Button type="button" variant="secondary" onClick={() => setLoadAttempt((n) => n + 1)}>Reload clients</Button>}
         <OrderStepsFooter step={step} busy={busy} disabled={!options} submitLabel={busy ? "Creating…" : hasDraft ? "Retry creating task" : "Add task"}
           onBack={() => { setError(null); setStep(step - 1); }}>
+          {workerId&&<input aria-label="Assignment reason" placeholder="Assignment reason if workload or skill warnings apply" value={assignmentReason} onChange={e=>setAssignmentReason(e.target.value)} className={field}/>}
           {hasDraft && !busy && <Button type="button" variant="secondary" onClick={() => void discardDraft()}>Discard saved draft</Button>}
         </OrderStepsFooter>
       </form>

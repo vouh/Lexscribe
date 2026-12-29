@@ -19,6 +19,8 @@ def test_finance_totals_periods_and_access(client, db):
         q = Quote(order_id=row.id, amount=Decimal(price), breakdown={}, payment_status=status,
                   **{"expires_at": now + timedelta(days=1), "payment_plan": "split", **quote})
         db.add(q)
+        if q.expires_at > now:
+            q.accepted_at = now  # This helper represents agreed invoices, not pending quotations.
         db.flush()
         row.accepted_quote_id = q.id
         for n, days in enumerate(payments):

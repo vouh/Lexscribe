@@ -53,6 +53,9 @@ def stripe_events(
 @router.get("/orders/{order_id}", dependencies=[require_permission("orders.view")])
 def order_detail(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dict:
     order = operations.order_detail(db, intake.owned_order(db, admin, order_id))
+    if not access.can(db, admin, "orders.files"):
+        from app.security.case_files import strip
+        strip(order)
     return order if access.can(db, admin, *access.PRICES) else access.hide_order_prices(order)
 
 
@@ -160,3 +163,16 @@ def save_notification_template(kind: str, body: NotificationTemplateIn, admin: C
 @router.delete("/notification-templates/{kind}", dependencies=[require_permission("settings.edit")])
 def restore_notification_template(kind: str, admin: CurrentAdmin, db: DbSession):
     return notify.save_template(db, admin, kind, None)
+
+
+class DocumentRatesIn(BaseModel):
+    proofreading_per_page: Decimal | None = Field(default=None, ge=0, le=100000, decimal_places=4)
+    redaction_per_page: Decimal | None = Field(default=None, ge=0, le=100000, decimal_places=4)
+
+@router.get("/commercial-settings/document-rates", dependencies=[require_permission("finance.view")])
+def document_rates(_: CurrentAdmin, db: DbSession):
+    return commercial_settings.supplement_rates(db)
+
+@router.put("/commercial-settings/document-rates", dependencies=[require_permission("finance.edit")])
+def save_document_rates(body: DocumentRatesIn, admin: CurrentAdmin, db: DbSession):
+    return commercial_settings.set_supplement_rates(db, admin, body.model_dump(mode="json"))

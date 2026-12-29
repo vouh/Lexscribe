@@ -217,7 +217,7 @@ def test_a_worker_can_be_given_staff_access_and_lose_it_again(client, db, boss):
 
 def test_transcripts_stay_closed_to_staff_without_tasks_or_qa(client, db, boss):
     task = make_assignment(db, make_worker(db), make_order(db), status=AssignmentStatus.IN_PROGRESS)
-    finance, qa = staff_with(client, db, boss, "finance.view"), staff_with(client, db, boss, "qa.view")
+    finance, qa = staff_with(client, db, boss, "finance.view"), staff_with(client, db, boss, "qa.view", "orders.files")
     for path in (f"/api/v1/work/{task.id}", f"/api/v1/worker/assignments/{task.id}/workspace", f"/api/v1/client/orders/{task.order_id}"):
         assert client.get(path, headers=token_for(finance)).status_code in (403, 404), path
         assert client.get(path, headers=token_for(qa)).status_code == 200, path
@@ -233,8 +233,8 @@ def test_client_prices_are_left_out_without_a_price_permission(client, db, boss)
     db.add(Quote(order_id=order.id, amount=75, currency="USD", payment_status="paid", breakdown={"reviewed": True},
                  expires_at=datetime.now(UTC) + timedelta(days=1)))  # fmt: skip
     db.commit()
-    plain = staff_with(client, db, boss, "orders.view", "tasks.view", "dashboard.view")
-    priced = staff_with(client, db, boss, "orders.view", "tasks.view", "finance.view", "dashboard.view")
+    plain = staff_with(client, db, boss, "orders.view", "orders.files", "tasks.view", "dashboard.view")
+    priced = staff_with(client, db, boss, "orders.view", "orders.files", "tasks.view", "finance.view", "dashboard.view")
 
     def seen(user):
         def get(path):
@@ -251,7 +251,7 @@ def test_client_prices_are_left_out_without_a_price_permission(client, db, boss)
 
 def test_approving_and_sending_are_separate_permissions(client, db, boss):
     task = make_assignment(db, make_worker(db), make_order(db), status=AssignmentStatus.IN_PROGRESS)
-    qa, editor = staff_with(client, db, boss, "qa.approve"), staff_with(client, db, boss, "tasks.edit")
+    qa, editor = staff_with(client, db, boss, "qa.approve", "orders.files"), staff_with(client, db, boss, "tasks.edit", "orders.files")
     path = f"/api/v1/admin/tasks/{task.id}"
     sent = client.post(f"{path}/finalize", json={"approve": True, "push": True}, headers=token_for(qa))
     assert sent.status_code == 403 and "sending" in sent.json()["detail"]
@@ -281,7 +281,7 @@ def test_full_admins_also_get_permissions_added_later(db):
     db.delete(db.get(Permission, "audit.view"))
     db.commit()
     roles.sync(db)
-    held = lambda role: set(db.scalars(select(AccessRolePermission.permission_id).where(AccessRolePermission.role_id == role.id)))  # noqa: E731
+    held = lambda role: set(db.scalars(select(AccessRolePermission.permission_id).where(AccessRolePermission.role_id == role.id)))
     assert held(full) == access.KNOWN and held(part) == {"qa.view"}
 
 

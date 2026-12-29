@@ -10,7 +10,7 @@ export type Brief = {
   finished: { format: DocumentFormat; name: string; size_bytes: number; uploaded_at: string | null }[];
   can_edit: boolean;
 };
-export type StartOptions = { role: "transcriber" | "proofreader"; document_work: boolean; workers: { id: string; name: string }[]; not_eligible: number };
+export type StartOptions = { role: "transcriber" | "proofreader"; document_work: boolean; workers: { id: string; name: string; warnings?:string[]; workload?:number; skill_level?:string }[]; not_eligible: number };
 
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
@@ -22,6 +22,6 @@ export const workApi = {
   remove: (taskId: string, format: DocumentFormat) => api<Brief>(`/work/${taskId}/finished/${format}`, { method: "DELETE" }),
   submit: (taskId: string) => api<Brief>(`/work/${taskId}/submit`, json("POST", { checked: true })),
   startOptions: (orderId: string) => api<StartOptions>(`/admin/orders/${orderId}/start`),
-  start: (orderId: string, body: { due_at: string; worker_id: string | null; estimated_pay: string; pay_currency: string }) =>
+  start: (orderId: string, body: { due_at: string; worker_id: string | null; estimated_pay: string; pay_currency: string; override_reason?:string }) =>
     api<{ task_id: string }>(`/admin/orders/${orderId}/start`, json("POST", body)),
 };

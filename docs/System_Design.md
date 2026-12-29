@@ -6,6 +6,23 @@ This is an internal project document. It preserves the original sections, includ
 
 AI and other internal implementation details must never be mentioned to clients, on the public site, or in the client dashboard.
 
+## Implementation update, 2026-12-29
+
+The eight phases in [Core_Implementation_Plan.md](Core_Implementation_Plan.md) are built. Where older sections below differ, this list is current.
+
+| Area | Main modules | Tables |
+|---|---|---|
+| Monthly settlement | `services/settlement.py`, `api/v1/settlement.py` | `settlement_batches`, `settlement_lines` |
+| Leads | `services/leads.py`, `api/v1/leads.py` | `leads`, `lead_events`, `lead_followups`, `lead_intake_tokens` |
+| Social operations | `api/v1/social.py` | `content_items`, `rota_shifts`, `research_entries` |
+| Order controls | `services/order_controls.py`, `payments/extra_pages.py`, `services/multipart.py` | `order_controls`, `processing_terms`, `page_charges` |
+| Certification | `services/certification.py` | `certifier_credentials`, `certificate_wordings`, `transcript_certificates` |
+| Qualification | `services/qualification.py`, `services/assessment_attempts.py`, `services/preshift.py` | `assessment_attempts`, `qualification_records`, `resource_acknowledgements`, `module_completions`, `assessment_audiences` |
+| Issues and routing | `api/v1/issues.py`, `services/operational_alerts.py`, `services/routing.py` | `operational_issues`, `shift_handovers` |
+| Launch controls | `security/case_files.py`, `services/retention.py`, `services/audit_archive.py`, `monitoring.py` | `retention_rules`, `legal_holds`, `retention_runs`, `audit_archives`, `audit_archive_items` |
+
+`audit_log` refuses updates and deletes in the database. Staff need `orders.files` as well as the page's own permission to open recordings, transcripts, protected identities, glossaries and transcript previews. Expert pay tiers, `payment_tiers` and `rate_table_entries` were removed in migration 0049.
+
 ## Documentation
 
 - [LexScribe Product Requirements](Product_Requirements.md)

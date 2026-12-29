@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, JSON, String, Uuid
+from sqlalchemy import JSON, BigInteger, Boolean, ForeignKey, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .base import Base, IdMixin, TimestampMixin, enum_column
@@ -23,6 +23,7 @@ class Order(IdMixin, TimestampMixin, Base):
 
     reference: Mapped[str] = mapped_column(String(30), unique=True)  # e.g. LS-2026-1047
     client_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id"))
+    lead_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("leads.id"), index=True)
     matter_name: Mapped[str | None] = mapped_column(String(300))
     transcript_type: Mapped[TranscriptType] = mapped_column(enum_column(TranscriptType))
     case_type: Mapped[CaseType] = mapped_column(enum_column(CaseType))
@@ -53,6 +54,8 @@ class Order(IdMixin, TimestampMixin, Base):
     # Stage an admin picked, and the status and payment it was picked for (services/stages.py).
     stage_override: Mapped[str | None] = mapped_column(String(20))
     stage_override_for: Mapped[str | None] = mapped_column(String(80))
+    # auto: once it is paid. on: also before it is paid. off: hidden from the client (services/stages.py).
+    client_download: Mapped[str] = mapped_column(String(10), default="auto", server_default="auto")
     accepted_quote_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
     commercial_gate_required: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # Admin-configurable AI re-run budget for this order (worker dashboard decision 17).

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Check, Plus, Star, Trash2, X } from "lucide-react";
+import { Check, Plus, Trash2, X } from "lucide-react";
 import { Button, Card, CardTitle } from "@/components/ui/primitives";
 import { errorMessage, workerApi } from "@/lib/api/worker";
 import { verificationMeta } from "@/lib/worker-labels";
@@ -35,24 +35,6 @@ function ProfileShell({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
           { label: "Status", value: <span className={profile.verification_status === "verified" ? "text-green" : "text-muted"}>{verificationMeta[profile.verification_status]?.label ?? profile.verification_status}</span> },
           { label: "Certification", value: profile.csr_eligible ? "CSR eligible" : "Not CSR" },
         ]} />
-
-      <div className="mt-8 flex flex-wrap items-center gap-4 rounded-card border border-line/60 bg-surface px-6 py-5 shadow-card">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber/15 text-amber">
-          <Star size={18} />
-        </span>
-        <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-muted">Quality</p>
-          <p className="mt-0.5 text-sm font-bold text-navy">
-            <QualityBadge quality={profile.quality} />
-            {profile.quality.index !== null && (
-              <span className="font-normal text-muted"> · index {profile.quality.index}</span>
-            )}
-          </p>
-        </div>
-        <p className="ml-auto text-sm text-muted">
-          Assessment {profile.assessment_current ? "current" : "expired / missing"}
-        </p>
-      </div>
 
       <div className="mt-8">
         <ProfileForm

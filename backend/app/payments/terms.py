@@ -3,6 +3,14 @@
 from decimal import Decimal
 
 
+def document_kind(q):
+    if q.payment_status == "paid":
+        return "receipt"
+    if getattr(q, "accepted_at", None) is None and q.payment_status in {"unpaid", "superseded"}:
+        return "quotation"
+    return "invoice"
+
+
 def quote_cents(q, stage):
     total = int(q.amount * 100)
     return (total + 1) // 2 if stage == "deposit" else total // 2 if stage == "balance" else total
@@ -23,6 +31,8 @@ def next_payment(q, order_stage):
         # Finished work with nothing paid yet is charged in full.
         stage = "deposit" if q.payment_plan == "split" and not finished else "full"
         payable = True
+    if document_kind(q) == "quotation":
+        payable = False
     return {
         "stage": stage,
         "amount": _money(q, stage),

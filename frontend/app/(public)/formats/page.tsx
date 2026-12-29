@@ -57,7 +57,7 @@ export default function FormatsPage() {
         </div>
         <div className="ls-panel">
           <h2>Unsigned reference delivery</h2>
-          <p>We deliver a correctly formatted, unsigned transcript that your own reporter can review and certify.</p>
+          <p>We deliver a correctly formatted, unsigned transcript that your own reporter can review and certify. Certification can be requested on court orders.</p>
           <Link href="/delivery" className="ls-more"><PublicIcon name="delivery" className="size-4" /> View delivery options</Link>
         </div>
       </section>

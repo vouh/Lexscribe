@@ -74,7 +74,7 @@ def _hold_over(record: PayrollRecord, now: datetime) -> bool:
 
 def credits(db, worker_id: uuid.UUID | None = None) -> dict:
     """What has been added to balances for each payroll record."""
-    query = select(WalletTransaction.payroll_record_id, func.sum(WalletTransaction.amount)).where(
+    query = select(WalletTransaction.payroll_record_id, func.sum(func.coalesce(WalletTransaction.source_amount, WalletTransaction.amount))).where(
         WalletTransaction.tx_type == WalletTxType.PAYROLL_CREDIT, WalletTransaction.payroll_record_id.is_not(None)
     )
     if worker_id:
@@ -149,6 +149,10 @@ def accounts(db, worker_id: uuid.UUID | None = None) -> dict[tuple[uuid.UUID, st
             account.paid -= amount  # Payments are stored as negative amounts.
         elif kind != WalletTxType.PAYROLL_CREDIT:
             account.corrections += amount
+    converted = select(WalletTransaction).where(WalletTransaction.tx_type == WalletTxType.PAYROLL_CREDIT, WalletTransaction.source_currency.is_not(None))
+    for tx in db.scalars(mine(converted, WalletTransaction.worker_id)):
+        found[tx.worker_id, tx.source_currency].on_balance -= money(tx.source_amount)
+        found[tx.worker_id, tx.currency].on_balance += money(tx.amount)
     if scope and scope.historical:
         # Today's stored wallet is not the historical ledger balance. Reconstruct
         # the latter from the dated entries selected above; never overwrite a wallet.

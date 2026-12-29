@@ -34,7 +34,7 @@ def test_work_is_blocked_until_the_pass_mark_is_reached(client, db):
     offered = make_assignment(db, worker, make_order(db), status=AssignmentStatus.OFFERED)
     finished = make_assignment(db, worker, make_order(db), status=AssignmentStatus.COMPLETED)
     db.commit()
-    sid, settings = build(client, admin, is_compulsory=True)
+    sid, _settings = build(client, admin, is_compulsory=True)
 
     assert any("UFM rules" in reason for reason in call(client, worker, "GET", "/worker/overview")["blockers"])
     assert call(client, worker, "GET", "/worker/assessments/available")[0]["is_compulsory"] is True
@@ -53,7 +53,7 @@ def test_work_is_blocked_until_the_pass_mark_is_reached(client, db):
 
 def test_only_active_compulsory_assessments_block_and_admin_can_switch_it(client, db):
     admin, worker = make_worker(db, role=UserRole.ADMIN), make_worker(db)
-    blockers = lambda: call(client, worker, "GET", "/worker/overview")["blockers"]  # noqa: E731
+    blockers = lambda: call(client, worker, "GET", "/worker/overview")["blockers"]
     sid, settings = build(client, admin, max_attempts=1, allow_retakes=False)
     assert blockers() == []
     assert call(client, admin, "PATCH", f"/admin/assessments/{sid}", {**settings, "is_compulsory": True})["is_compulsory"]

@@ -362,7 +362,7 @@ Read [Stripe signed webhooks](https://docs.stripe.com/webhooks), [fulfillment](h
 
 ### Business setup
 
-1. Open Admin → Payment Tiers and configure a positive client base rate. Task pay is separately entered by the admin.
+1. Open Transcription Engine → Client price and configure a positive client base rate. Task pay is separately entered by the admin.
 2. Open Admin → Resources and publish the business-approved confidentiality agreement with category `nda`. Workers read and sign its exact version on `/worker/agreement`.
 3. Open Admin → Assessments → Generate format onboarding. Review the generated draft and publish it. Configure/publish the pre-shift assessment. Generation reuses the same bank for unchanged rule content.
 4. Review workers' Texas jurisdiction, transcript formats, clearance, skills and verification status. NDA, onboarding and pre-shift requirements still apply after administrator qualification.
@@ -903,7 +903,7 @@ Developer 2 owns the **Central Platform Core (FastAPI)**, PostgreSQL schema and 
 - `docker-compose.yml`
 - `frontend/app/(worker)/` — Worker Dashboard pages (queue, workspace, QA feedback, glossary, earnings, profile, assessments, leaderboard, work history)
 - `frontend/features/editor/` — Tiptap/ProseMirror editor, synchronized audio/video player, inline sensitive-data tag UI
-- **Dev 2 admin additions (approved):** `frontend/app/(admin)/admin/assessments/`, `.../command/`, `.../leaderboard/`, `.../work-history/`, `.../wallets/`, `.../payment-tiers/` — assessment + finance modules ported from Workforce Allocation Platform. Leave unrelated Dev 1 admin/client/public work alone.
+- **Dev 2 admin additions (approved):** `frontend/app/(admin)/admin/assessments/`, `.../command/`, `.../leaderboard/`, `.../work-history/`, `.../wallets/` — assessment + finance modules ported from Workforce Allocation Platform. Leave unrelated Dev 1 admin/client/public work alone.
 
 #### Boundaries & Governance
 - **Do not** build or modify pages inside `frontend/app/(public)/` or `frontend/app/(client)/` without a reviewed PR with Dev 1 (Ndung'u).
@@ -941,10 +941,14 @@ Developer 2 owns the **Central Platform Core (FastAPI)**, PostgreSQL schema and 
 #### 2.3b Auth email (Resend, Cognito/Auth0-compatible)
 - `POST /api/v1/public/password-recovery` and `/password-reset` via Redis tokens + Resend (no Supabase)
 - OTP challenge/verify for login MFA patterns; frontend `/reset-password` and SplitLoginCard forgot flow
+- Sign-in is our own email and password, plus "Sign in with Google" when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set (a Google Cloud OAuth client, not the Gemini key). Register `<APP_BASE_URL>/login/google` there as a redirect address. Google only proves the email: approval, roles and the emailed code for staff still apply (`security/auth/google.py`, migration 0036)
+- Wrong passwords are limited to 5 in 15 minutes for one address on one account, 30 per account and 100 per address (`security/auth/attempts.py`)
+- A new password ends every other session. On a site whose `APP_BASE_URL` is not localhost, cookies are HTTPS-only and codes are never written to the log, whatever `ENVIRONMENT` says
+- `ENVIRONMENT=production` also works with password sign-in. `JWT_SECRET` must then be 32 characters or more, and simulated payments stop
 
 #### 2.3c Worker finance (WAP port — no RDP)
-- Profile payout fields: country, phone, residence, pay_tier, payout_currency, mobile money
-- Payment tiers + rate table (`/admin/payment-tiers`)
+- Profile payout fields: country, phone, residence, payout_currency, mobile money
+- Expert pay is set on each task. Pay tiers and their rate table were removed in migration 0049
 - Wallets + ledger (`/worker/wallet`, `/admin/wallets`); push payable `payroll_records` → wallet credits
 
 #### 2.4 Admin Backend & Engines
@@ -1094,12 +1098,12 @@ docker compose -f docker-compose.prod.yml exec -T db pg_dump -U lexscribe -d lex
 ```
 
 ### Notes
-- `ENVIRONMENT` must stay `development` until an identity provider (`AUTH_JWKS_URL`) is configured, because
-  local email+password sign-in is disabled in any other environment.
+- Use `ENVIRONMENT=production` on the live server. Password sign-in works there, and the API refuses to start with a weak
+  `JWT_SECRET`. The deployment example lists every setting.
 - `API_DOMAIN` is compiled into the frontend (`NEXT_PUBLIC_API_URL`). After changing it, rebuild `web`.
 - Demo audio is served from `backend/fixtures/audio` via `/dev/media` until R2 is configured.
 
-To add: R2 bucket config, scheduled DB/R2 backups and restore drills.
+Scheduled backups: `COMPOSE_PROFILES=backups` starts the `backup` service. Once a day it sends an encrypted database dump and a copy of the private files to a separate restic repository. Create the repository once with `restic init`, and keep its password outside the server: without it the backups cannot be opened. To test a restore, set `RESTORE_CHECK_PGHOST` to a different PostgreSQL host and run `restore_check.py` in that container. It restores into a throwaway database and never touches the live one.
 
 ---
 
@@ -1215,3 +1219,35 @@ Apply to site stores a month in this browser, not in global server settings. The
 Date reports use the applied month as their outer range. Task/order lists use creation or recorded activity timestamps within that month; associated older parents remain available. Other dated records have an end-of-month cutoff; notification, chat, enquiry, invoice, audit and assessment-result lists use their corresponding monthly timestamps. Current authentication, MFA, permissions and operational configuration remain live for access safety. A month selection never changes permissions, grants access to another person's records or changes the server clock. Calendar preview deliberately bypasses the applied scope, so it can show a different month without applying it.
 
 Historical limitation: this feature is a view of dated records, not a reconstructed month-end database snapshot. Existing mutable rows such as an edited order status/name, pay agreement or account profile retain their currently stored values. Timestamps and audit events cannot recover overwritten content or hard-deleted rows. The historical banner explicitly says this. Exact past-state replay requires retained versioned snapshots/backups and a separate temporal-storage implementation; it must not be advertised as already available.
+
+
+### Quotation acceptance and short billing references
+
+The client Invoices page holds the entire billing cycle. An admin-reviewed unpaid price without accepted_at is a Quotation, with an explicit Accept quotation action. POST /client/orders/{order_id}/accept-quotation requires the exact quote_id, verifies ownership and the current quotation, rejects expired/replaced quotes, and locks the order/quote while recording acceptance. A successful retry returns the same acceptance and does not duplicate its audit event. Acceptance creates no payment, changes no production status and authorizes no charge. Current payment verification remains the prerequisite to production for commercially gated orders.
+
+After acceptance, the same document is an Invoice with the configured payment plan (50% before work and 50% when ready by default). Checkout refuses an unaccepted quotation even if called directly. Opening checkout no longer records acceptance. Unaccepted quotations are proposals rather than billed debt in Finance. Deposit confirmation and final-balance confirmation continue through the existing verified payment paths; a confirmed final balance unlocks released work automatically. A paid document is a Receipt. The saved PDF design is preserved while its document label, terms and PDF metadata follow the billing state. Accepted unpaid invoices remain payable after their original quotation validity date.
+
+Migration 0038 assigns every quotation a unique six-character billing_code, also backfilling existing records. The format is L plus five characters from 23456789ABCDEFGHJKLMNPQRSTUVWXYZ; a transactional database sequence allocates identifiers without random collisions or ambiguous 0/O and 1/I characters. The reference stays fixed across quotation, invoice and receipt; a replacement quotation has its own reference. Internal UUIDs/order references remain unchanged. This code identifies a record and is not a password or access token.
+
+The short code is printed in billing PDFs and email, included in payment metadata, and searchable in Orders and Invoices. Invoice search recognizes a replaced quotation's code and returns the current billing record for the same order. Searches, order files and payment details retain existing ownership/role and applied-month controls. Existing tests exercise acceptance, stale/foreign/expired rejection, idempotence, no charge on acceptance, payment rounding, receipts, short-code lookup and the final-payment download gate.
+
+
+### Core implementation phases, 2026-12-29
+
+All eight phases of [Core_Implementation_Plan.md](Core_Implementation_Plan.md) are built (migrations 0039 to 0049). Where to find them:
+
+| Feature | Screen |
+|---|---|
+| Monthly settlement | Finance, Payroll, Monthly settlement; experts see statements on Earnings |
+| Leads, follow-up queue, duplicates, sign-up links | Leads |
+| Content approval, research, rota, acquisition | Social operations; experts see their shifts on Overview |
+| Court details, page cap, redaction, certification, countries | Production details on the admin order page |
+| Processing terms, credentials, certificate wording, qualification, retention, legal holds | Production settings |
+| Proofreading and redaction page rates | Transcription Engine, Client price |
+| Incidents, appeals, handovers | Issues, in all three dashboards |
+
+Not active until someone supplies it: certificate wording for each type, processing terms with permitted countries, a Sentry address, a backup repository, and a locked audit bucket. Production settings, Launch shows which are missing. Retention only lists what it would delete.
+
+After deploying, run the migrations and restart the API, the worker and the scheduler together: 0049 removes a column that older code still reads.
+
+`.github/workflows/ci.yml` runs the backend tests and lint, and the frontend lint and build, on each push.

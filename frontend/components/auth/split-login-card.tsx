@@ -1,6 +1,7 @@
 "use client";
+import { intakeReferral } from "@/lib/intake-referral";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Eye, EyeOff, Scale, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/lib/api/client";
@@ -23,6 +24,8 @@ type RegisterFields = {
 /** Sign-up runs in four steps: verify the email first, then details, then password. */
 type RegisterStep = 1 | 2 | 3 | 4;
 const REGISTER_STEPS = ["Email", "Verify", "Details", "Password"] as const;
+/** Where to go after Google, kept in this tab while the person is away. */
+export const GOOGLE_NEXT = "lexscribe.google-next";
 const CODE_PATTERN = /^\d{6}$/;
 
 /** Readable message from an API failure ({detail} body) or a thrown Error. */
@@ -50,8 +53,8 @@ type SplitLoginCardProps = {
    * `stacked` — single white card with navy chevron footer (public site login/forgot modal only).
    */
   variant?: "side" | "stacked";
-  /** Show the "Continue with Google" button (used on the public site modal). */
-  showGoogle?: boolean;
+  /** Sign-up that starts after Google already proved the email: only the details and a password are left. */
+  verified?: { email: string; full_name: string; email_proof: string };
   /** Optional close handler when rendered inside a modal overlay. */
   onClose?: () => void;
   /** Called with the entered email when the user signs in (accepts any credentials for now). */
@@ -80,7 +83,7 @@ async function sendResetEmail(email: string) {
 export function SplitLoginCard({
   panelLabel = "STAFF LOGIN",
   variant = "side",
-  showGoogle = false,
+  verified,
   onClose,
   onSuccess,
   onSignIn,
@@ -91,10 +94,10 @@ export function SplitLoginCard({
 }: SplitLoginCardProps) {
   const stacked = variant === "stacked";
   const canSelfRegister = Boolean(allowSelfRegister && onRegister);
-  const [mode, setMode] = useState<Mode>("signin");
+  const [mode, setMode] = useState<Mode>(verified ? "register" : "signin");
 
   // Sign-in form
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(verified?.email ?? "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [signInError, setSignInError] = useState<string | null>(null);
@@ -104,14 +107,14 @@ export function SplitLoginCard({
   const [signInCode, setSignInCode] = useState("");
 
   // Register form (username compulsory — used in "Good morning …")
-  const [fullName, setFullName] = useState("");
+  const [fullName, setFullName] = useState(verified?.full_name ?? "");
   const [username, setUsername] = useState("");
   const [requestedRole, setRequestedRole] =
     useState<RegisterFields["role"]>("client");
   const [pendingMessage, setPendingMessage] = useState("");
-  const [regStep, setRegStep] = useState<RegisterStep>(1);
+  const [regStep, setRegStep] = useState<RegisterStep>(verified ? 3 : 1);
   const [code, setCode] = useState("");
-  const [emailProof, setEmailProof] = useState("");
+  const [emailProof, setEmailProof] = useState(verified?.email_proof ?? "");
   const [codeNotice, setCodeNotice] = useState<string | null>(null);
 
   // Reset-password form
@@ -119,6 +122,29 @@ export function SplitLoginCard({
   const [resetError, setResetError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [sentTo, setSentTo] = useState("");
+
+  // The button shows only when the server has Google set up.
+  const [showGoogle, setShowGoogle] = useState(false);
+  useEffect(() => {
+    intakeReferral();
+    if (!onSignIn) return;
+    publicApi
+      .signInOptions()
+      .then((options) => setShowGoogle(options.google))
+      .catch(() => {});
+    // Only once: the parent passes a new onSignIn on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const openGoogle = () =>
+    runStep(async () => {
+      const { url } = await publicApi.googleStart();
+      // Google sends the person back to /login/google, which reads this.
+      const next = new URLSearchParams(window.location.search).get("next");
+      if (next) window.sessionStorage.setItem(GOOGLE_NEXT, next);
+      else window.sessionStorage.removeItem(GOOGLE_NEXT);
+      window.location.assign(url);
+    }, "We could not open Google. Please try again.");
 
   const openForgot = () => {
     setResetEmail(email.trim());
@@ -136,6 +162,8 @@ export function SplitLoginCard({
   };
 
   const backToSignIn = () => {
+    // After Google this card is only for signing up, so the parent opens the real sign-in page.
+    if (verified) return onSuccess(email);
     setResetError(null);
     setSignInError(null);
     setMode("signin");
@@ -535,8 +563,9 @@ export function SplitLoginCard({
 
                     <button
                       type="button"
-                      onClick={() => onSuccess("google-user@lexscribe.com")}
-                      className="flex w-full items-center justify-center gap-3 rounded-pill border border-line bg-surface px-5 py-2.5 text-xs font-semibold text-navy shadow-sm transition-colors hover:bg-cream"
+                      disabled={signingIn}
+                      onClick={() => void openGoogle()}
+                      className="flex w-full items-center justify-center gap-3 rounded-pill border border-line bg-surface px-5 py-2.5 text-xs font-semibold text-navy shadow-sm transition-colors hover:bg-cream disabled:opacity-60"
                     >
                       <svg className="size-4" viewBox="0 0 24 24" aria-hidden>
                         <path
@@ -837,7 +866,7 @@ export function SplitLoginCard({
                   </button>
                 </div>
                 <p className="flex justify-center gap-4 text-center">
-                  {regStep > 2 && (
+                  {regStep > (verified ? 3 : 2) && (
                     <button
                       type="button"
                       onClick={() => {

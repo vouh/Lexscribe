@@ -186,7 +186,7 @@ def test_unpaid_requote_expires_old_checkout_and_preserves_quote_history(client,
 
 
 def test_discarding_unpaid_upload_retains_storage_evidence_and_allows_replacement(client, db):
-    customer, _admin, oid = setup_order(client, db)
+    customer, _admin, oid = setup_order(client, db, accept=False)
     scanned(db, oid)
     media = db.scalar(select(MediaFile).where(MediaFile.order_id == oid))
     key = media.r2_key
@@ -290,7 +290,7 @@ def body(**changes):
     return result
 
 
-def setup_order(client, db, **changes):
+def setup_order(client, db, *, accept=True, **changes):
     customer = make_worker(db, role=UserRole.CLIENT)
     admin = make_worker(db, role=UserRole.SUPER_ADMIN)
     db.add(OperationalSetting(key="client_rate_per_audio_minute", value="1.50", updated_by=admin.id))
@@ -300,6 +300,9 @@ def setup_order(client, db, **changes):
     # Payment tests start from an administrator-reviewed quote, never an estimate.
     quoted = client.post(f"/api/v1/admin/orders/{r.json()['id']}/quote", json={"amount": "15.00", "reason": "Reviewed test order"}, headers=token_for(admin))
     assert quoted.status_code == 200, quoted.text
+    if accept:
+        accepted = client.post(f"/api/v1/client/orders/{r.json()['id']}/accept-quotation", json={"quote_id": quoted.json()["id"]}, headers=token_for(customer))
+        assert accepted.status_code == 200, accepted.text
     return customer, admin, uuid.UUID(r.json()["id"])
 
 
@@ -535,11 +538,10 @@ def test_scanner_freezes_uploaded_key_and_never_trusts_client_scan_status(client
     assert m.scan_status == ScanStatus.CLEAN and "/original/" in m.r2_key and m.checksum == "verified-hash"
 
 
-def test_mandatory_intake_gates_and_certified_launch_rejected(client, db):
+def test_mandatory_intake_gates(client, db):
     customer = make_worker(db, role=UserRole.CLIENT)
     for changes in (
         {"confidentiality_accepted": False},
-        {"certification_required": True},
         {"verbatim_mode": "clean"},
         {"jurisdiction": "Florida"},
     ):
@@ -559,11 +561,11 @@ def test_character_masking_preserves_master_and_spacing():
 
 
 def test_expired_quote_cannot_be_accepted(client, db):
-    customer, _admin, oid = setup_order(client, db)
+    customer, _admin, oid = setup_order(client, db, accept=False)
     q = db.scalar(select(Quote))
     q.expires_at = datetime.now(UTC) - timedelta(seconds=1)
     db.commit()
-    r = client.post(f"/api/v1/client/orders/{oid}/checkout", headers=token_for(customer))
+    r = client.post(f"/api/v1/client/orders/{oid}/accept-quotation", headers=token_for(customer), json={"quote_id": str(q.id)})
     assert r.status_code == 409 and r.json()["code"] == "QUOTE_EXPIRED"
 
 

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ChevronDown } from "lucide-react";
+import { OrderControls } from "@/components/production/order-controls";
+import { ArrowLeft, ChevronDown, Receipt } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Badge, Button, Card } from "@/components/ui/primitives";
@@ -18,6 +19,9 @@ import { OrderStageControl } from "@/components/production/order-stage-control";
 import { PushToClient } from "@/components/production/push-to-client";
 import { StartWork } from "@/components/production/start-work";
 import { UploadedFiles } from "@/components/production/file-preview";
+import { ClientDownloadSwitch } from "@/components/production/client-download-switch";
+import { OrderInvoice } from "@/components/invoices/order-invoice";
+import { ApplyTemplate } from "@/components/formats/apply-template";
 import { DocumentViewer } from "@/components/documents/document-viewer";
 
 const PROTECTED_CASES = ["juvenile", "termination", "parental_rights"];
@@ -39,6 +43,7 @@ export default function AdminOrderPage() {
   const [failure, setFailure] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [viewing, setViewing] = useState(false);
+  const [invoicing, setInvoicing] = useState(false);
 
   async function act(work: () => Promise<unknown>, done = "") {
     setBusy(true); setFailure(null); setNotice("");
@@ -82,7 +87,11 @@ export default function AdminOrderPage() {
         <div className="min-w-0">
           <h1 className="mt-1 break-words font-display text-xl font-semibold text-navy">{order.matter_name || "Order"}</h1>
         </div>
-        <Badge tone={stage.tone}>{stage.label}</Badge>
+        <div className="flex flex-wrap items-center gap-3">
+          <Badge tone={stage.tone}>{stage.label}</Badge>
+          {!internal && can("finance.view") && <Button className="px-4 py-2" onClick={() => setInvoicing(true)}><Receipt className="size-4" aria-hidden />Invoice</Button>}
+          {!internal && can("orders.send") && <ClientDownloadSwitch orderId={order.id} mode={order.client_download} onChanged={reload} />}
+        </div>
       </div>
       <dl className="grid grid-cols-2 gap-x-5 gap-y-3 border-t border-line-neutral pt-4 text-sm text-navy sm:grid-cols-4">
         {[["Owner", order.client.name], ["Ordered", dateOnly(order.created_at)], ["Format", FORMAT_LABEL[order.transcript_type] ?? words(order.transcript_type)], ["Turnaround", words(order.delivery_tier)]].map(([label, value]) =>
@@ -100,7 +109,7 @@ export default function AdminOrderPage() {
         {!internal && can(...PRICES) && <div><dt className="text-xs text-muted">Margin</dt><dd className="mt-1 font-semibold tabular-nums">{order.margin.margin !== null ? money(order.margin.margin, currency) : "—"}</dd></div>}
       </dl>
       {!internal && can("orders.edit") && <div className="mt-3 border-t border-line-neutral">
-        <Fold title="Update stage"><OrderStageControl compact orderId={order.id} stage={order.stage} payment={order.quote?.payment_status} onChanged={reload} /></Fold>
+        <Fold title="Update stage"><OrderStageControl compact orderId={order.id} stage={order.stage} payment={order.quote?.payment_status} onChanged={reload} invoiceSent={order.invoice_sent} onInvoice={can("finance.view") ? () => setInvoicing(true) : undefined} /></Fold>
       </div>}
       {inIntake && !internal && can("orders.quote") && <div className="border-t border-line-neutral">
         <Fold title={order.quote ? "Change quote" : "Issue quote"} open={!order.quote}>
@@ -132,8 +141,8 @@ export default function AdminOrderPage() {
       <div className="min-w-0 space-y-4">
         {latest && <Card className="space-y-3 p-4">
           <h2 className="font-semibold text-navy">Transcript</h2>
-          {internal ? <Button variant="secondary" onClick={() => setViewing(true)}>View document</Button> :
-            <PushToClient compact orderId={order.id} reference={order.reference} title={order.matter_name} latest={latest} payment={order.quote?.payment_status} onChanged={reload} />}
+          {internal ? <div className="flex flex-wrap gap-3"><Button variant="secondary" onClick={() => setViewing(true)}>View document</Button><ApplyTemplate orderId={order.id} onApplied={reload} /></div> :
+            <PushToClient compact orderId={order.id} reference={order.reference} title={order.matter_name} latest={latest} payment={order.quote?.payment_status} download={order.client_download} canOpen={order.client_can_open} invoiceSent={order.invoice_sent} onChanged={reload} />}
           {older.length > 0 && <Fold title="Previous versions"><ul className="space-y-2 text-sm text-navy">
             {older.map((d) => <li key={d.id} className="flex flex-wrap justify-between gap-3">
               <span>Version {d.version} · {dateOnly(d.created_at)}</span><span className="flex gap-3">{d.formats.map((f) =>
@@ -154,7 +163,7 @@ export default function AdminOrderPage() {
             const initials = person.worker.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("");
             return <li key={`${person.task_id}-${person.worker_id}`} className="grid grid-cols-[minmax(12rem,2fr)_minmax(8rem,1fr)_minmax(5rem,0.75fr)_minmax(8rem,1fr)_auto] items-center gap-5 py-3 first:pt-0 last:pb-0">
               <div className="flex min-w-0 items-center gap-3">
-                <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-navy text-xs font-semibold text-on-navy">{initials}</span>
+                <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-navy-2 text-xs font-semibold text-on-navy">{initials}</span>
                 <p className="truncate text-sm font-semibold text-navy" title={person.worker}>{person.worker}</p>
               </div>
               <p className="text-sm text-muted">{taskType(person.role)}</p>
@@ -176,6 +185,8 @@ export default function AdminOrderPage() {
       </Fold>}
       {answered.length > 0 && <Fold title="Past corrections"><ul className="space-y-3 text-sm text-navy">{answered.map((r) => <li key={r.id}><p className="break-words">{r.reason}</p><p className="mt-1 text-xs text-muted">{words(r.status)} · {dateTime(r.created_at)}{r.decision_notes ? ` · ${r.decision_notes}` : ""}</p></li>)}</ul></Fold>}
     </Card>}
+    {invoicing && <OrderInvoice orderId={order.id} onClose={() => setInvoicing(false)} onChanged={reload} />}
     {viewing && latest && <DocumentViewer orderId={order.id} reference={order.reference} title={order.matter_name} delivery={latest} onClose={() => setViewing(false)} />}
+  <OrderControls orderId={orderId} onSaved={reload} />
   </div>;
 }

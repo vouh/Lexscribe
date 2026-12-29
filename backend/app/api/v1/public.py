@@ -1,6 +1,6 @@
 """Public surface: password recovery and OTP (no auth required)."""
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -10,6 +10,9 @@ from app.models.enums import UserRole
 from app.repositories import users as users_repo
 from app.schemas.public import (
     ChangePasswordIn,
+    GoogleCodeIn,
+    GoogleFinishIn,
+    GoogleOut,
     LoginIn,
     OtpChallengeIn,
     OtpVerifyIn,
@@ -24,7 +27,7 @@ from app.schemas.public import (
     SessionOut,
     UsernameCheckIn,
 )
-from app.security.auth import email_proof, local, otp
+from app.security.auth import email_proof, google, local, otp
 from app.security.auth import recovery as password_recovery
 from app.security.auth.passwords import hash_password, verify_password
 from app.security.rbac import DbSession, SignedInUser
@@ -58,30 +61,80 @@ def _session(db: Session, user: User) -> SessionOut:
     )
 
 
+GOOGLE_COOKIE = "ls_google"
+GOOGLE_PATH = "/api/v1/public/google"
+
+
+def _set_cookie(response: Response, name: str, value: str, max_age: int, path: str = "/") -> None:
+    response.set_cookie(name, value, max_age=max_age, httponly=True, samesite="lax", secure=not get_settings().is_local, path=path)
+
+
 def _set_session_cookie(response: Response, token: str, max_age: int) -> None:
-    s = get_settings()
-    response.set_cookie(
-        s.session_cookie_name,
-        token,
-        max_age=max_age,
-        httponly=True,
-        samesite="lax",
-        secure=s.environment != "development",
-        path="/",
-    )
+    _set_cookie(response, get_settings().session_cookie_name, token, max_age)
 
 
 @router.post("/login", response_model=SessionOut)
-def login(body: LoginIn, response: Response, db: DbSession) -> SessionOut:
-    """Development sign-in: sets the httpOnly session cookie the API reads on every request."""
-    user, token, max_age = local.sign_in(db, body.email, body.password, body.code)
+def login(body: LoginIn, request: Request, response: Response, db: DbSession) -> SessionOut:
+    """Sets the httpOnly session cookie the API reads on every request."""
+    address = request.client.host if request.client else "unknown"
+    user, token, max_age = local.sign_in(db, body.email, body.password, body.code, address)
     _set_session_cookie(response, token, max_age)
     return _session(db, user)
 
 
+@router.get("/sign-in-options")
+def sign_in_options() -> dict:
+    return {"google": google.available()}
+
+
+@router.post("/google/start")
+def google_start(response: Response) -> dict:
+    """Google's sign-in page. The browser goes there and returns to /login/google."""
+    url, note = google.start()
+    _set_cookie(response, GOOGLE_COOKIE, note, google.MINUTES * 60, GOOGLE_PATH)
+    return {"url": url}
+
+
+def _google_signed_in(db: Session, response: Response, user: User, google_id: str) -> GoogleOut:
+    google.connect(db, user, google_id)
+    _set_session_cookie(response, *local.issue_token(user))
+    response.delete_cookie(GOOGLE_COOKIE, path=GOOGLE_PATH)
+    return GoogleOut(status="signed_in", session=_session(db, user))
+
+
+@router.post("/google/finish", response_model=GoogleOut)
+def google_finish(body: GoogleFinishIn, request: Request, response: Response, db: DbSession) -> GoogleOut:
+    person = google.identity(body.code, body.state, request.cookies.get(GOOGLE_COOKIE))
+    user = google.find_account(db, person)
+    if user is None:
+        # Google already proved the address, so sign-up can skip its emailed code. Approval still applies.
+        response.delete_cookie(GOOGLE_COOKIE, path=GOOGLE_PATH)
+        proof = email_proof.issue(person["email"]) if person["trusted"] else None
+        return GoogleOut(status="no_account", email=person["email"], full_name=person["name"], email_proof=proof)
+    if google.needs_code(user, person):
+        local.send_code(user)
+        _set_cookie(response, GOOGLE_COOKIE, google.hold(user, person), google.MINUTES * 60, GOOGLE_PATH)
+        return GoogleOut(status="code_required", email=user.email)
+    return _google_signed_in(db, response, user, person["id"])
+
+
+@router.post("/google/code", response_model=GoogleOut)
+def google_code(body: GoogleCodeIn, request: Request, response: Response, db: DbSession) -> GoogleOut:
+    """The emailed code after Google, or a fresh one when none is given."""
+    user, google_id = google.held(db, request.cookies.get(GOOGLE_COOKIE))
+    if not body.code:
+        local.send_code(user)
+        return GoogleOut(status="code_required", email=user.email)
+    local.check_code(user, body.code)
+    return _google_signed_in(db, response, user, google_id)
+
+
 @router.post("/register/start", response_model=RegisterStartOut)
-def register_start(body: RegisterStartIn, db: DbSession) -> RegisterStartOut:
+def register_start(body: RegisterStartIn, request: Request, db: DbSession) -> RegisterStartOut:
     """Sign-up step 1: email a 6-digit code to the address being registered."""
+    from app.security.auth import attempts
+    attempts.rate("registration-address", request.client.host if request.client else "unknown", limit=20)
+    attempts.rate("registration-email", body.email, limit=5)
     email = body.email.strip().lower()
     if users_repo.by_email(db, email):
         raise Conflict("An account with that email already exists. Sign in instead.", code="EMAIL_TAKEN")
@@ -112,6 +165,9 @@ def register_username(body: UsernameCheckIn, db: DbSession) -> dict:
 @router.post("/register", response_model=RegisterOut, status_code=201)
 def register(body: RegisterIn, db: DbSession) -> RegisterOut:
     """Self-registration (WAP-style): PENDING until an admin approves. No session cookie."""
+    if body.intake_token and body.role == "client":
+        from app.services import leads
+        leads.validate_registration_token(db, body.intake_token)
     user = local.register(
         db,
         email=body.email,
@@ -121,6 +177,9 @@ def register(body: RegisterIn, db: DbSession) -> RegisterOut:
         role=body.role,
         email_proof=body.email_proof,
     )
+    if body.intake_token and body.role == "client":
+        from app.services import leads
+        leads.attach(db, user, body.intake_token)
     notify.send(db, notify.admins(db, "account_pending"), "account_pending", detail=body.role, href="/admin/settings?tab=users&status=pending")
     db.commit()
     return RegisterOut(
@@ -144,8 +203,11 @@ def logout(response: Response) -> dict:
 
 
 @router.post("/password-recovery")
-def request_password_recovery(body: PasswordRecoveryIn, db: DbSession) -> dict:
+def request_password_recovery(body: PasswordRecoveryIn, request: Request, db: DbSession) -> dict:
     """Always returns ok — does not reveal whether the email exists."""
+    from app.security.auth import attempts
+    attempts.rate("password-recovery-address", request.client.host if request.client else "unknown", limit=20)
+    attempts.rate("password-recovery-email", body.email, limit=5)
     user = users_repo.by_email(db, body.email)
     if user:
         password_recovery.issue_recovery(email=user.email, display_name=user.full_name)
@@ -165,8 +227,8 @@ def reset_password(body: PasswordResetIn) -> dict:
 
 
 @router.post("/change-password")
-def change_password(body: ChangePasswordIn, user: SignedInUser, db: DbSession) -> dict:
-    """Signed-in password change (forced after admin invite / temporary password)."""
+def change_password(body: ChangePasswordIn, response: Response, user: SignedInUser, db: DbSession) -> dict:
+    """Signed-in password change (forced after admin invite / temporary password). Signs out every other device."""
     if not verify_password(body.current_password, user.password_hash):
         from app.core.errors import Forbidden
 
@@ -176,6 +238,8 @@ def change_password(body: ChangePasswordIn, user: SignedInUser, db: DbSession) -
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False
     db.commit()
+    if not get_settings().auth_jwks_url:
+        _set_session_cookie(response, *local.issue_token(user))
     return {"ok": True}
 
 

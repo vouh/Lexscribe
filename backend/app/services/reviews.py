@@ -135,6 +135,10 @@ def submit_review(db: Session, reviewer: User, assignment_id: uuid.UUID, body: Q
         entity_id=reviewed.id,
         meta={"outcome": outcome.value, "score": score, "critical_errors": body.critical_errors},
     )
+    if outcome == QaOutcome.PASS and mine.order.certification_required:
+        db.flush()
+        from app.services.certification import ensure_task
+        ensure_task(db, mine.order)
     db.commit()
     db.refresh(review)
     return _out(review)

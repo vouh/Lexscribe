@@ -2,13 +2,29 @@
 
 from fastapi import APIRouter
 
-from . import account, admin, admin_tasks, analytics, client, contact, operations, production, public, worker
-from . import support
-from . import qa_analysis
-from . import assessment_practical
-from . import invoices
-from . import work
-from . import access
+from . import (
+    access,
+    account,
+    admin,
+    admin_tasks,
+    analytics,
+    assessment_practical,
+    client,
+    contact,
+    invoices,
+    leads,
+    operations,
+    order_controls,
+    production,
+    public,
+    qa_analysis,
+    settlement,
+    social,
+    support,
+    transcript_formats,
+    work,
+    worker,
+)
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(public.router)
@@ -27,3 +43,26 @@ router.include_router(assessment_practical.router)
 router.include_router(invoices.router)
 router.include_router(work.router)
 router.include_router(access.router)
+router.include_router(settlement.router)
+router.include_router(transcript_formats.router)
+router.include_router(leads.router)
+
+router.include_router(social.router)
+
+router.include_router(order_controls.router)
+
+from . import certification
+
+router.include_router(certification.router)
+
+from . import training
+
+router.include_router(training.router)
+
+from . import issues
+
+router.include_router(issues.router)
+
+from . import launch
+
+router.include_router(launch.router)

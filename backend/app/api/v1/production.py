@@ -405,6 +405,17 @@ def pay(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
     return checkout(db, user, order_id)
 
 
+class QuotationAcceptance(BaseModel):
+    quote_id: uuid.UUID
+
+
+@router.post("/client/orders/{order_id}/accept-quotation")
+def accept_quotation(order_id: uuid.UUID, body: QuotationAcceptance, user: CurrentUser, db: DbSession):
+    require_buyer(db, user, order_id)
+    q = intake.accept_quote(db, user, order_id, body.quote_id)
+    return intake.quote_out(q, next_payment(q, stages.current(db, intake.owned_order(db, user, order_id), q)))
+
+
 @router.post("/client/orders/{order_id}/confirm-payment")
 def check_payment(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
     require_payer(db, user, order_id)
@@ -464,6 +475,18 @@ def invoice(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
     }
 
 
+@router.get("/client/orders/{order_id}/invoice/pdf")
+def invoice_file(order_id: uuid.UUID, user: CurrentUser, db: DbSession):
+    from app.api.v1.invoices import pdf_response
+    from app.services import invoices
+
+    order = intake.owned_order(db, user, order_id, needs=("finance.view", "orders.quote"))
+    q = invoices.current(db, order)
+    if not intake.reviewed_quote(q):
+        raise NotFound("No quote has been issued")
+    return pdf_response(*invoices.pdf(db, order, q))
+
+
 def _open_version(db, user, order_id, version_id):
     """A version this person may open: admins any, clients only what was pushed to them and is finalised."""
     order = intake.owned_order(db, user, order_id)
@@ -473,7 +496,7 @@ def _open_version(db, user, order_id, version_id):
     if user.role == UserRole.CLIENT and version.pushed_at is None:
         raise NotFound("Delivery not found")
     if user.role == UserRole.CLIENT and not stages.client_can_open(db, order):
-        raise Conflict("You can download this once the order is finalised.", code="NOT_FINALISED")
+        raise Conflict("This transcript is not open for download yet.", code="NOT_FINALISED")
     return order, version
 
 
@@ -605,6 +628,15 @@ class StageIn(BaseModel):
     stage: Literal["pending", "review", "accepted", "in_progress", "qa", "completed", "awaiting_payment", "finalised"]
 
 
+class DownloadIn(BaseModel):
+    mode: Literal["auto", "on", "off"]
+
+
+@router.put("/admin/orders/{order_id}/client-download", status_code=204, dependencies=[require_permission("orders.send")])
+def set_client_download(order_id: uuid.UUID, body: DownloadIn, admin: CurrentAdmin, db: DbSession):
+    stages.set_download(db, admin, intake.owned_order(db, admin, order_id, lock=True), body.mode)
+
+
 @router.put("/admin/orders/{order_id}/stage", dependencies=[require_permission("orders.edit")])
 def set_order_stage(order_id: uuid.UUID, body: StageIn, admin: CurrentAdmin, db: DbSession):
     order = intake.owned_order(db, admin, order_id, lock=True)
@@ -645,3 +677,16 @@ def release_retention(admin: CurrentAdmin, db: DbSession):
     from app.services.wallets import release_retention
 
     return release_retention(db, admin)
+
+
+@router.get("/client/orders/{order_id}/uploads/{media_id}/parts/{number}")
+def upload_part(order_id: uuid.UUID, media_id: uuid.UUID, number: int, user: CurrentUser, db: DbSession):
+    require_buyer(db,user,order_id)
+    from app.services import multipart
+    return multipart.part(db,intake.owned_order(db,user,order_id),media_id,number)
+
+
+@router.get("/admin/production-experts", dependencies=[require_permission("orders.edit"),require_permission("orders.files")])
+def production_experts(_: CurrentAdmin, db: DbSession):
+    from app.models import User, WorkerProfile
+    return [{"id":str(u.id),"name":u.full_name} for u in db.scalars(select(User).join(WorkerProfile,WorkerProfile.user_id==User.id).where(User.status==UserStatus.ACTIVE).order_by(User.full_name))]

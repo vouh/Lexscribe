@@ -19,9 +19,9 @@ from app.schemas.worker import (
     MediaOut,
     SegmentCreate,
     SegmentCreated,
-    SegmentSplit,
     SegmentOut,
     SegmentPatch,
+    SegmentSplit,
     SpeakerIn,
     SpeakerOut,
     WorkspaceOut,
@@ -36,9 +36,8 @@ def workspace(db: Session, worker: User, assignment_id: uuid.UUID) -> WorkspaceO
     a = assignments.get_scoped(db, worker, assignment_id)
     assignments.require_content_access(a)
     # Opening unfinished work waits for compulsory assessments. Saving does not, so an open editor never loses text.
-    if a.worker_id == worker.id and a.status in EDITABLE_ASSIGNMENT_STATUSES:
-        if reasons := eligibility.compulsory_blockers(db, worker):
-            raise EligibilityError(reasons)
+    if a.worker_id == worker.id and a.status in EDITABLE_ASSIGNMENT_STATUSES and (reasons := eligibility.compulsory_blockers(db, worker)):
+        raise EligibilityError(reasons)
     speakers = transcripts_repo.speakers_for_order(db, a.order_id)
     segments = transcripts_repo.segments_for_order(db, a.order_id)
     audit.record(db, actor_id=worker.id, action="transcript.opened", entity_type="assignment", entity_id=a.id)
@@ -52,7 +51,7 @@ def workspace(db: Session, worker: User, assignment_id: uuid.UUID) -> WorkspaceO
     profile["template"] = resolve_template(order)
     return WorkspaceOut(
         assignment=assignments.to_out(db, [a])[0],
-        editable=a.status in EDITABLE_ASSIGNMENT_STATUSES,
+        editable=a.status in EDITABLE_ASSIGNMENT_STATUSES and a.role.value != "certifier",
         confidence_threshold=get_settings().ai_confidence_threshold,
         speakers=[SpeakerOut.model_validate(s) for s in speakers],
         segments=[SegmentOut.model_validate(s) for s in segments],

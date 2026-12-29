@@ -77,6 +77,7 @@ def test_order_waits_for_admin_quote_and_legacy_estimate_cannot_be_paid(client, 
     invoice = client.get(url + "/invoice", headers=token_for(customer)).json()
     assert invoice["quote"]["amount"] == "80.00"
     assert invoice["quote"]["next_payment"]["amount"] == "40.00"
+    assert client.post(url + "/accept-quotation", headers=token_for(customer), json={"quote_id": invoice["quote"]["id"]}).status_code == 200
     assert client.post(url + "/simulate-payment", headers=token_for(customer)).status_code == 204
     paid = client.get(url, headers=token_for(customer)).json()["quote"]
     assert paid["payment_status"] == "deposit_paid"

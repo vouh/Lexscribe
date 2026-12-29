@@ -18,7 +18,6 @@ from app.models.enums import (
     AssignmentStatus,
     CaseType,
     DeliveryTier,
-    PaymentTierUnit,
     TranscriptType,
     VerbatimMode,
 )
@@ -52,7 +51,6 @@ from app.services import (
     commercial_settings,
     leaderboard,
     pay_engine,
-    payment_tiers,
     tasks,
     transcripts,
     wallets,
@@ -104,6 +102,7 @@ class TaskCreateIn(BaseModel):
 
 
 class TaskAssignIn(BaseModel):
+    override_reason: str | None = Field(default=None, max_length=2000)
     worker_id: uuid.UUID
 
 
@@ -274,7 +273,7 @@ def task_people(task_id: uuid.UUID, _: CurrentAdmin, db: DbSession) -> dict:
 
 @router.post("/tasks/{task_id}/assign", dependencies=[require_permission("tasks.assign")])
 def assign_task(task_id: uuid.UUID, body: TaskAssignIn, admin: CurrentAdmin, db: DbSession) -> dict:
-    return _task_out(tasks.assign_task(db, admin, task_id, body.worker_id), db, access.can(db, admin, *access.PRICES))
+    return _task_out(tasks.assign_task(db, admin, task_id, body.worker_id, body.override_reason), db, access.can(db, admin, *access.PRICES))
 
 
 @router.post("/tasks/{task_id}/open", dependencies=[require_permission("tasks.assign")])
@@ -418,7 +417,7 @@ def assessment_scores(_: CurrentAdmin, db: DbSession) -> list[GradeLedgerRow]:
 def patch_assessment_score(
     result_id: uuid.UUID, body: ScorePatchIn, _: CurrentAdmin, db: DbSession
 ) -> McqResultOut:
-    return assessments.patch_score(db, result_id, body.score_pct)
+    return assessments.patch_score(db, result_id, body.score_pct, admin=_)
 
 
 @router.patch("/assessments/{set_id}", response_model=AssessmentSetOut, dependencies=[require_permission("assessments.edit")])
@@ -475,63 +474,6 @@ def get_command_intel(_: CurrentAdmin, db: DbSession) -> dict:
 @router.get("/work-history", dependencies=[require_permission("history.view")])
 def admin_work_history(_: CurrentAdmin, db: DbSession, limit: int = 100, offset: int = 0) -> list[dict]:
     return work_history.list_for_admin(db, limit=limit, offset=offset)
-
-
-# ---- Payment tiers ----
-
-
-class TierCreateIn(BaseModel):
-    name: str
-    currency: str = "USD"
-    rate: Decimal
-    unit: PaymentTierUnit = PaymentTierUnit.PER_TASK
-    description: str | None = None
-
-
-class TierUpdateIn(BaseModel):
-    name: str | None = None
-    currency: str | None = None
-    rate: Decimal | None = None
-    unit: PaymentTierUnit | None = None
-    is_active: bool | None = None
-    description: str | None = None
-
-
-class TierAssignIn(BaseModel):
-    worker_ids: list[uuid.UUID]
-
-
-@router.get("/payment-tiers", dependencies=[require_permission("finance.view")])
-def list_payment_tiers(_: CurrentAdmin, db: DbSession, active_only: bool = False) -> list[dict]:
-    return payment_tiers.list_tiers(db, active_only=active_only)
-
-
-@router.post("/payment-tiers", status_code=201, dependencies=[require_permission("finance.edit")])
-def create_payment_tier(body: TierCreateIn, admin: CurrentAdmin, db: DbSession) -> dict:
-    return payment_tiers.create_tier(
-        db,
-        admin=admin,
-        name=body.name,
-        currency=body.currency,
-        rate=body.rate,
-        unit=body.unit,
-        description=body.description,
-    )
-
-
-@router.patch("/payment-tiers/{tier_id}", dependencies=[require_permission("finance.edit")])
-def update_payment_tier(tier_id: uuid.UUID, body: TierUpdateIn, admin: CurrentAdmin, db: DbSession) -> dict:
-    return payment_tiers.update_tier(db, tier_id, admin=admin, **body.model_dump(exclude_unset=True))
-
-
-@router.post("/payment-tiers/{tier_id}/assign", dependencies=[require_permission("finance.edit")])
-def assign_payment_tier(tier_id: uuid.UUID, body: TierAssignIn, _: CurrentAdmin, db: DbSession) -> dict:
-    return payment_tiers.assign_workers(db, tier_id, body.worker_ids)
-
-
-@router.post("/payment-tiers/unassign", dependencies=[require_permission("finance.edit")])
-def unassign_payment_tier(body: TierAssignIn, _: CurrentAdmin, db: DbSession) -> dict:
-    return payment_tiers.unassign_workers(db, body.worker_ids)
 
 
 # ---- Wallets / finance ----
@@ -685,6 +627,13 @@ def resource_upload_complete(note_id: uuid.UUID, admin: CurrentAdmin, db: DbSess
     from app.services import resources
 
     return resources.finish_upload(db, admin, note_id)
+
+
+@router.get("/resources/{note_id}/view", dependencies=[require_permission("resources.view")])
+def resource_view(note_id: uuid.UUID, admin: CurrentAdmin, db: DbSession, download: bool = False):
+    from app.services import resources
+
+    return resources.open_file(db, admin, note_id, download=download)
 
 
 @router.get("/resources/{note_id}/file", dependencies=[require_permission("resources.view")])

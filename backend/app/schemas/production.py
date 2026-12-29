@@ -10,6 +10,8 @@ from app.models.enums import CaseType, DeliveryTier, TranscriptType, VerbatimMod
 
 
 class IntakeIn(BaseModel):
+    intake_token: str | None = Field(default=None, max_length=100)
+    processing_terms_version: str | None = Field(default=None, max_length=40)
     # Name, email and billing contact fall back to the signed-in client's account.
     client_name: str = Field(default="", max_length=200)
     firm: str = Field(default="", max_length=200)
@@ -61,8 +63,8 @@ class IntakeIn(BaseModel):
     def validate_gates(self):
         from app.rules.templates import validate_options
 
-        if self.certification_required:
-            raise ValueError("Only unsigned reference delivery is available at launch")
+        if self.certification_required and self.transcript_type == TranscriptType.PLAIN_VERBATIM:
+            raise ValueError("Plain verbatim cannot be certified")
         if not self.confidentiality_accepted:
             raise ValueError("Accept the confidentiality and data-handling terms")
         if self.transcript_type != TranscriptType.PLAIN_VERBATIM and self.verbatim_mode != VerbatimMode.TRUE:

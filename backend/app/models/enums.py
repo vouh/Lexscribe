@@ -174,11 +174,3 @@ class WalletTxType(StrEnum):
     PAYROLL_CREDIT = "payroll_credit"
     ADJUSTMENT = "adjustment"
     PAYOUT = "payout"
-
-
-class PaymentTierUnit(StrEnum):
-    PER_HOUR = "per_hour"
-    PER_DAY = "per_day"
-    PER_WEEK = "per_week"
-    PER_MONTH = "per_month"
-    PER_TASK = "per_task"

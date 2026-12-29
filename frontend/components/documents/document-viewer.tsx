@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Download, X } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import { InlineError } from "@/components/ui/states";
@@ -71,7 +71,7 @@ export function LocalDocument({ file, tall = false }: { file: File; tall?: boole
 }
 
 /** Read a finished transcript exactly as the client gets it, as PDF or Word, then download it. */
-export function DocumentViewer({ orderId, reference, title, delivery, onClose }: { orderId: string; reference: string; title: string; delivery: Pick<Delivery, "id" | "version" | "formats">; onClose: () => void }) {
+export function DocumentViewer({ orderId, reference, title, delivery, action, onClose }: { orderId: string; reference: string; title: string; delivery: Pick<Delivery, "id" | "version" | "formats">; /** Shown beside the download button. */ action?: ReactNode; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const pages = useRef<HTMLDivElement>(null);
   const [format, setFormat] = useState<Format>(delivery.formats[0] ?? "pdf");
@@ -117,6 +117,7 @@ export function DocumentViewer({ orderId, reference, title, delivery, onClose }:
                   className={cn("rounded-btn px-3 py-1.5 text-xs font-semibold", format === f ? "bg-navy text-surface" : "text-muted hover:text-navy")}>{NAMES[f]}</button>
               ))}
             </div>
+            {action}
             <Button className="px-3 py-2 text-xs" disabled={downloading} onClick={() => void download()}><Download className="size-4" aria-hidden />{downloading ? "Downloading…" : `Download ${NAMES[format]}`}</Button>
             <button type="button" aria-label="Close document" onClick={onClose} className="rounded-btn p-2 text-muted hover:bg-cream"><X className="size-5" /></button>
           </div>

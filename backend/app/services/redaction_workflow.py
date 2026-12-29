@@ -37,9 +37,16 @@ def source_hash(order, segments, speakers, glossary=()):
 
 
 def current_hash(db, order):
-    return source_hash(order, transcripts_repo.segments_for_order(db, order.id),
+    value = source_hash(order, transcripts_repo.segments_for_order(db, order.id),
                        transcripts_repo.speakers_for_order(db, order.id),
                        transcripts_repo.glossary_for_order(db, order.id))
+    from app.models import OrderControl, OrderIntake
+    controls = db.get(OrderControl,order.id)
+    if controls and controls.confirmed_at:
+        record = db.scalar(select(OrderIntake).where(OrderIntake.order_id==order.id))
+        reviewed = {key: (record.details or {}).get(key) for key in ("court","county","cause_number","speaker_names","language","exhibit_handling","multi_volume","filed_public")} if record else {}
+        value = hashlib.sha256((value+json.dumps(reviewed,sort_keys=True,default=str)).encode()).hexdigest()
+    return value
 
 
 def _speaker_map(db: Session, order_id: uuid.UUID) -> dict:

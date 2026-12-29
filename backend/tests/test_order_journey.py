@@ -125,6 +125,8 @@ def place(site, **changes):
 def quote_and_pay(site, oid):
     if site.order(oid)["quote"] is None:
         site.call(site.admin, "POST", f"/admin/orders/{oid}/quote", json={"amount": "40", "reason": "Agreed price"})
+    quote_id = site.order(oid)["quote"]["id"]
+    site.call(site.customer, "POST", f"/client/orders/{oid}/accept-quotation", json={"quote_id": quote_id})
     site.call(site.customer, "POST", f"/client/orders/{oid}/simulate-payment", 204)
 
 

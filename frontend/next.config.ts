@@ -23,7 +23,6 @@ const nextConfig: NextConfig = {
       ["/worker/work-history", "/worker/submitted"],
       ["/admin/payroll", "/admin/finance?tab=payroll"],
       ["/admin/wallets", "/admin/finance?tab=payouts"],
-      ["/admin/payment-tiers", "/admin/finance?tab=pricing"],
     ].map(([source, destination]) => ({ source, destination, permanent: false }));
   },
   turbopack: {

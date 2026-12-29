@@ -1,9 +1,11 @@
+import { intakeReferral } from "@/lib/intake-referral";
 import { api, API_URL } from "./client";
 import { monthHeaders } from "@/lib/site-month-state";
 
 export type Quote = {
   /** `amount` is null for staff whose role does not show client prices. */
   id: string; amount: string | null; currency: string; expires_at: string; accepted_at: string | null; payment_status: string;
+  billing_code?: string; document_type?: "quotation" | "invoice" | "receipt"; expired?: boolean;
   /** What the client pays next; null when nothing is owed. `later` is what remains after it. */
   next_payment: { stage: "deposit" | "balance" | "full"; amount: string; later: string | null; payable: boolean } | null;
   payment_plan: "full" | "split"; breakdown: Record<string, unknown>;
@@ -11,11 +13,12 @@ export type Quote = {
 export type Intake = Record<string, string | number | boolean | null | unknown[] | Record<string, unknown>>;
 export type Volume = { number: number; first_page: number; last_page: number };
 export type Attachment = { id: string; name: string; size_bytes: number };
-export type Delivery = { id: string; version: number; created_at: string; redacted: boolean; volumes: Volume[]; attachments: Attachment[]; formats: ("pdf" | "docx")[]; pushed_at: string | null; emailed_at: string | null };
+export type Delivery = { id: string; version: number; created_at: string; redacted: boolean; volumes: Volume[]; attachments: Attachment[]; formats: ("pdf" | "docx")[]; template?: string | null; pushed_at: string | null; emailed_at: string | null };
 export type Order = {
+  billing_codes?: string[];
   id: string; reference: string; matter_name: string; status: string; stage: string; created_at: string;
   transcript_type: string; delivery_tier: string;
-  commercial_gate_required: boolean; quote: Quote | null; intake?: Intake | null;
+  client_can_open?:boolean; commercial_gate_required: boolean; quote: Quote | null; intake?: Intake | null;
   media: { id: string; kind: string; mime_type: string; scan_status: string; duration_seconds: number | null; size_bytes: number }[];
   deliveries?: Delivery[];
   timeline?: { label: string; at: string }[];
@@ -27,7 +30,7 @@ export type Estimate = {
 };
 export type Invoice = { reference: string; order_name?: string; client: string; receipt: boolean; quote: Quote; invoice_number?: string; description?: string | null; issued_at?: string };
 export type UploadKind = "recording" | "reference" | "transcript";
-export type SignedOrderUpload = { id: string; url: string; headers: Record<string, string> };
+export type SignedOrderUpload = { multipart?: boolean; part_size?: number; parts?: number; id: string; url: string; headers: Record<string, string> };
 
 export const acceptedFiles = (kind: UploadKind) => kind === "recording" ? ".mp3,.wav,.m4a,.ogg,.webm,.mp4" : ".pdf,.docx";
 
@@ -47,7 +50,7 @@ export function uploadMime(file: File): string {
 }
 
 /** fetch() can't report upload progress, so the file itself goes through XMLHttpRequest. */
-export function putUpload(url: string, headers: Record<string, string>, file: File, onProgress: (percent: number) => void) {
+export function putUpload(url: string, headers: Record<string, string>, file: Blob, onProgress: (percent: number) => void) {
   return new Promise<void>((resolve, reject) => {
     const failed = () => reject(new Error("The upload failed. Check your connection and try again."));
     const request = new XMLHttpRequest();
@@ -60,12 +63,32 @@ export function putUpload(url: string, headers: Record<string, string>, file: Fi
   });
 }
 
+export async function putSignedUpload(id: string, signed: SignedOrderUpload, file: File, onProgress: (percent: number) => void, prefix = `/client/orders/${id}/uploads`) {
+    if (signed.multipart && signed.part_size && signed.parts) {
+      for (let part = 1; part <= signed.parts; part++) {
+        const start = (part - 1) * signed.part_size;
+        let failure: unknown;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          try {
+            const { url } = await api<{ url: string }>(`${prefix}/${signed.id}/parts/${part}`);
+            const chunk = file.slice(start, Math.min(start + signed.part_size, file.size));
+            await putUpload(url, {}, chunk, pct => onProgress(Math.round((start + chunk.size * pct / 100) / file.size * 100)));
+            failure = undefined; break;
+          } catch (error) { failure = error; }
+        }
+        if (failure) throw failure;
+      }
+    } else await putUpload(signed.url, signed.headers, file, onProgress);
+}
+
 export const productionApi = {
   orders: () => api<Order[]>("/client/orders"),
   order: (id: string) => api<Order>(`/client/orders/${id}`),
+  invoiceFile: (id: string) => openDocument(`/client/orders/${id}/invoice/pdf`, "invoice.pdf"),
   estimate: (body: Intake) => api<Estimate>("/public/estimate", { method: "POST", ...json(body) }),
-  create: (body: Intake) => api<Order>("/client/orders", { method: "POST", ...json(body) }),
+  create: (body: Intake) => api<Order>("/client/orders", { method: "POST", ...json({ ...body, intake_token: intakeReferral() }) }),
   checkout: (id: string) => api<{ url: string }>(`/client/orders/${id}/checkout`, { method: "POST" }),
+  acceptQuotation: (id: string, quoteId: string) => api<Quote>(`/client/orders/${id}/accept-quotation`, { method: "POST", ...json({ quote_id: quoteId }) }),
   /** Asks the server to check with Stripe. */
   confirmPayment: (id: string) => api<{ status: "paid" | "processing" | "unpaid" }>(`/client/orders/${id}/confirm-payment`, { method: "POST" }),
   simulatePayment: (id: string) => api(`/client/orders/${id}/simulate-payment`, { method: "POST" }),
@@ -79,7 +102,7 @@ export const productionApi = {
     { method: "POST", ...json({ filename: file.name, mime_type: uploadMime(file), size_bytes: file.size, kind }) }),
   upload: async (id: string, file: File, kind: UploadKind, onProgress: (percent: number) => void) => {
     const signed = await productionApi.startUpload(id, file, kind);
-    await putUpload(signed.url, signed.headers, file, onProgress);
+    await putSignedUpload(id, signed, file, onProgress);
     return productionApi.verifyUpload(id, signed.id);
   },
 };
@@ -88,10 +111,14 @@ export const productionApi = {
 export async function downloadFile(path: string, fallbackName: string) {
   const response = await fetch(`${API_URL}/api/v1${path}`, { credentials: "include", headers: monthHeaders(path) });
   if (!response.ok) throw new Error("The download failed. Refresh the page and try again.");
-  const url = URL.createObjectURL(await response.blob());
+  saveFile(await response.blob(), response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ?? fallbackName);
+}
+
+export function saveFile(data: Blob, name: string) {
+  const url = URL.createObjectURL(data);
   const link = document.createElement("a");
   link.href = url;
-  link.download = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] ?? fallbackName;
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
