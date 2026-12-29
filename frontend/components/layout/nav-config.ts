@@ -11,7 +11,7 @@ import {
   Inbox,
   type LucideIcon,
   Settings,
-  Trophy,
+  SlidersHorizontal,
   Users,
   Wallet,
   MessageSquareText,
@@ -58,7 +58,6 @@ export const navByRole: Record<Role, NavSection[]> = {
       title: "My Account",
       items: [
         { label: "Earnings", href: "/worker/earnings", icon: Wallet },
-        { label: "Leaderboard", href: "/worker/leaderboard", icon: Trophy },
       ],
     },
     {
@@ -101,7 +100,10 @@ export const navByRole: Record<Role, NavSection[]> = {
     },
     {
       title: "System",
-      items: [{ label: "Settings", href: "/admin/settings", icon: Settings, needs: ["users.view", "audit.view", "settings.view", ROLES_PAGE] }],
+      items: [
+        { label: "Transcription Engine", href: "/admin/transcription-engine", icon: SlidersHorizontal, needs: ["finance.view", "settings.view"] },
+        { label: "Settings", href: "/admin/settings", icon: Settings, needs: ["users.view", "audit.view", "settings.view", ROLES_PAGE] },
+      ],
     },
   ],
   client: [

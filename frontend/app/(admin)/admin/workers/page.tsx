@@ -1,5 +1,7 @@
 "use client";
 
+import { FloatingSearch } from "@/components/ui/floating-search";
+
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { Star, Trophy, Users } from "lucide-react";
@@ -33,7 +35,7 @@ export default function WorkersPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <label className="block w-full max-w-md text-sm text-navy">Search workers<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} className={inputClass} /></label>
+        <FloatingSearch value={query} onChange={setQuery} label="Search workers" placeholder="Search workers" />
         <div className="flex flex-wrap gap-2">
           <Link href="/admin/workers/reviews" className="inline-flex items-center justify-center gap-2 rounded-btn border border-line bg-surface px-5 py-2.5 text-sm font-semibold text-navy hover:bg-cream"><Star className="size-4" aria-hidden />Reviews</Link>
           <Button onClick={() => setRanking(true)}><Trophy className="size-4" aria-hidden />Leaderboard</Button>

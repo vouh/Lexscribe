@@ -144,14 +144,19 @@ def start_upload(db, actor, note_id, body):
     name = PurePath(body.filename.replace("\\", "/")).name
     accepted = {
         ".pdf": "application/pdf",
+        ".doc": "application/msword",
         ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         ".png": "image/png",
         ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg",
         ".webp": "image/webp",
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".m4a": "audio/mp4",
+        ".ogg": "audio/ogg",
     }
     if accepted.get(PurePath(name).suffix.lower()) != body.mime_type:
-        raise DomainError("Choose a PDF, DOCX, PNG, JPEG or WebP file matching its file type")
+        raise DomainError("Choose a Word, PDF, image or audio file matching its file type")
     settings = get_settings()
     key = f"resources/{note.id}/quarantine/{uuid.uuid4().hex}{PurePath(name).suffix.lower()}"
     url = _r2_client().generate_presigned_url(

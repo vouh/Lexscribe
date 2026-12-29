@@ -1,7 +1,9 @@
 "use client";
 
+import { FloatingSearch } from "@/components/ui/floating-search";
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, MessageCircle, Plus, Search, Send, Trash2 } from "lucide-react";
+import { ArrowLeft, MessageCircle, Plus, Send, Trash2 } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-modal-provider";
 import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
 import { useSearchParams } from "next/navigation";
@@ -65,12 +67,7 @@ export function AdminSupport() {
           className="rounded-btn p-2 text-navy hover:bg-cream"><Plus className="size-4" /></button>}
       </div>
       {starting && <NewConversation onOpen={(id) => { select(id); setStarting(false); reload(); }} />}
-      <div className="relative m-3">
-        <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-muted" />
-        <input type="search" aria-label="Search conversations" placeholder="Search people..." value={query}
-          onChange={(event) => { setQuery(event.target.value); setPage(0); }}
-          className="w-full rounded-btn border border-line bg-cream py-2 pl-9 pr-3 text-sm text-navy" />
-      </div>
+      <div className="m-3"><FloatingSearch value={query} onChange={setQuery} label="Search conversations" placeholder="Search people" /></div>
       <InlineError message={failure} />
       {can("support.delete") && <div className="px-3 pb-2"><DeleteSelection ids={data?.items.map(item => item.id) ?? []} selected={checked} onChange={setChecked} onDelete={ids => void removeThreads(ids)} busy={deleting} /></div>}
       <div className="min-h-0 flex-1 overflow-y-auto">

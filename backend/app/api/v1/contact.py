@@ -131,7 +131,7 @@ def delete_contacts(body: DeleteIds, admin: CurrentAdmin, db: DbSession):
     if len(rows) != len(ids):
         raise HTTPException(404, "Message not found")
     for row in rows:
-        audit.record(db, actor_id=admin.id, action="contact.deleted", entity_type="contact_message", entity_id=row.id)
+        audit.record(db, actor_id=admin.id, action="contact.deleted", entity_type="contact_message", entity_id=row.id, meta={"name": row.name})
         db.delete(row)
     db.commit()
     return {"deleted": len(rows)}

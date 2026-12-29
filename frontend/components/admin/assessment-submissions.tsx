@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { practicalApi, type SubmissionDetail } from "@/lib/api/assessment-practical";
 import { useResource } from "@/lib/api/use-resource";
 import { ASSESSMENT_KINDS } from "@/lib/api/admin";
@@ -15,12 +16,11 @@ import { errorMessage } from "@/lib/api/worker";
 export function AssessmentSubmissions() {
   const { data, loading, error, reload } = useResource(practicalApi.scores);
   const [selected, setSelected] = useState<string | null>(null);
-  const [status, setStatus] = useState("");
+  const status = useSearchParams().get("status") ?? "";
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const rows = data.filter((row) => !status || row.status === status);
   return <div className="space-y-4">
-    <div className="flex justify-between gap-3"><select aria-label="Filter assessment results" value={status} onChange={(event) => setStatus(event.target.value)} className="rounded-btn border border-line bg-surface px-3 py-2 text-sm text-navy"><option value="">All results</option><option value="pending_review">Awaiting marking</option><option value="graded">Marked</option></select><Button variant="secondary" onClick={reload}>Refresh</Button></div>
     <Card>{!rows.length ? <p className="py-6 text-sm text-muted">No submissions</p> : <DataTable headers={["Assessment", "Worker", "Submitted", "Score", "Status", ""]}>
       {rows.map((row) => <tr key={row.result_id}>
         <td><span className="block font-semibold">{row.title}</span><span className="text-xs text-muted">{ASSESSMENT_KINDS[row.kind as keyof typeof ASSESSMENT_KINDS] ?? row.kind}</span></td>

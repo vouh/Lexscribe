@@ -1,5 +1,9 @@
 "use client";
 
+import { FloatingSearch } from "@/components/ui/floating-search";
+
+import { useFinancePeriod } from "./finance-period";
+
 import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { Eye, Plus, Receipt, Send } from "lucide-react";
@@ -18,7 +22,10 @@ const payment = (invoice: AdminInvoice) => invoice.expired ? "Expired" : PAYMENT
 export function InvoicesView() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
-  const [page, setPage] = useState(0);
+  const { query: period } = useFinancePeriod();
+  const [paging, setPaging] = useState({ period, page: 0 });
+  const page = paging.period === period ? paging.page : 0;
+  const setPage = (next: number | ((value: number) => number)) => setPaging({ period, page: typeof next === "function" ? next(page) : next });
   const [creating, setCreating] = useState(false);
   const [preview, setPreview] = useState<AdminInvoice | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -26,11 +33,16 @@ export function InvoicesView() {
   const [message, setMessage] = useState<string | null>(null);
   const requests = useRef(new Map<string, string>());
   const canEdit = useCan()("finance.edit");
-  const { data, error, loading, reload } = useResource(() => invoicesApi.list(search, status, page), [search, status, page]);
+  const { data, error, loading, reload } = useResource(() => invoicesApi.list(search, status, page, period), [search, status, page, period]);
+  const invoices = data?.items.filter(invoice => invoice.quote != null) ?? [];
 
   async function open(invoice: AdminInvoice) {
     setBusy(invoice.id); setFailure(null); setMessage(null);
-    try { setPreview(await invoicesApi.get(invoice.id)); }
+    try {
+      const current = await invoicesApi.get(invoice.id);
+      if (!current.quote) throw new Error("This order is awaiting a quote. Create an invoice first.");
+      setPreview(current);
+    }
     catch (cause) { setFailure(errorMessage(cause)); }
     finally { setBusy(null); }
   }
@@ -48,7 +60,7 @@ export function InvoicesView() {
 
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center gap-3">
-      <input type="search" aria-label="Search invoices" maxLength={200} placeholder="Search client or order…" value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} className={`${inputClass} min-w-48 flex-1`} />
+      <FloatingSearch value={search} onChange={value => { setSearch(value); setPage(0); }} label="Search invoices" placeholder="Client or order" />
       <select aria-label="Invoice payment status" value={status} onChange={event => { setStatus(event.target.value); setPage(0); }} className={`${inputClass} w-auto`}>
         <option value="all">All statuses</option><option value="unpaid">Unpaid</option><option value="deposit_paid">Deposit paid</option><option value="secured">Secured</option><option value="paid">Paid</option><option value="refunded">Refunded</option>
       </select>
@@ -56,8 +68,8 @@ export function InvoicesView() {
     </div>
     {!preview && <><InlineError message={failure} />{message && <p role="status" className="text-sm text-success-ink">{message}</p>}</>}
     {loading && !data ? <LoadingCard rows={5} /> : error || !data ? <ErrorCard error={error} onRetry={reload} /> : <Card>
-      {!data.items.length ? <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted"><Receipt className="size-4" />No invoices found.</div> : <DataTable headers={["Invoice / order", "Client", "Total", "Payment", "Email", "Date", ""]} minWidth={950}>
-        {data.items.map(invoice => <tr key={invoice.id}>
+      {!invoices.length ? <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted"><Receipt className="size-4" />No invoices found.</div> : <DataTable headers={["Invoice / order", "Client", "Total", "Payment", "Email", "Date", ""]} minWidth={950}>
+        {invoices.map(invoice => <tr key={invoice.id}>
           <td><span className="block max-w-64 truncate font-semibold" title={invoice.matter_name}>{invoice.matter_name || "Order"}</span><span className="text-[11px] text-muted">{invoice.number}</span></td>
           <td><span className="block">{invoice.client_name}</span><span className="text-[11px] text-muted">{invoice.client_email}</span></td>
           <td className="whitespace-nowrap font-semibold tabular-nums">{money(invoice.quote.amount, invoice.quote.currency)}</td>
@@ -72,7 +84,7 @@ export function InvoicesView() {
     {(page > 0 || data?.has_more) && <div className="flex justify-between"><Button variant="secondary" disabled={!page || loading} onClick={() => setPage(value => value - 1)}>Previous</Button><Button variant="secondary" disabled={!data?.has_more || loading} onClick={() => setPage(value => value + 1)}>Next</Button></div>}
 
     {creating && <CreateInvoice onClose={() => setCreating(false)} onCreated={invoice => { setCreating(false); setPreview(invoice); reload(); }} />}
-    {preview && <Modal title={preview.quote.payment_status === "paid" ? "Payment receipt" : "Invoice"} subtitle={preview.number} onClose={() => { if (!busy) setPreview(null); }}>
+    {preview?.quote && <Modal title={preview.quote.payment_status === "paid" ? "Payment receipt" : "Invoice"} subtitle={preview.number} onClose={() => { if (!busy) setPreview(null); }}>
       <div className="space-y-4 text-sm text-navy">
         <div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{preview.client_name}</p><p className="break-all text-xs text-muted">{preview.client_email}</p></div><Badge tone={preview.quote.payment_status === "paid" ? "success" : "warning"}>{payment(preview)}</Badge></div>
         <dl className="grid grid-cols-2 gap-3"><div><dt className="text-xs text-muted">Order</dt><dd>{preview.matter_name || "Order"}</dd></div><div><dt className="text-xs text-muted">Issued</dt><dd>{dateOnly(preview.created_at)}</dd></div></dl>

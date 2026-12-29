@@ -75,3 +75,13 @@ def test_edit_changes_worker_pay_but_never_the_client_price(client, db):
     # Sending the same pay back with another change is fine.
     ok = client.patch(f"{URL}/{task.id}", json={"estimated_pay": "60.00", "order": {"matter_name": "Again"}}, headers=token_for(admin))
     assert ok.status_code == 200
+
+
+def test_history_says_which_tasks_can_be_deleted(client, db):
+    admin, worker = make_worker(db, role=UserRole.ADMIN), make_worker(db)
+    started = make_assignment(db, worker, make_order(db, status=OrderStatus.DRAFT_IN_PROGRESS), status=AssignmentStatus.IN_PROGRESS)
+    finished = make_assignment(db, worker, make_order(db, status=OrderStatus.DELIVERED), status=AssignmentStatus.COMPLETED)
+    listed = lambda: {r["id"]: r["delete_blocker"] for r in client.get("/api/v1/admin/work-history", headers=token_for(admin)).json()}  # noqa: E731
+    assert listed() == {str(started.id): None, str(finished.id): "The work was already submitted"}
+    assert remove(client, admin, started).status_code == 200
+    assert list(listed()) == [str(finished.id)]

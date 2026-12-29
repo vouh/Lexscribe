@@ -258,7 +258,7 @@ def delete_tasks(db: Session, admin: User, ids: list[uuid.UUID]) -> dict:
             audit.record(db, actor_id=admin.id, action="task.claim_rejected", entity_type="assignment", entity_id=task.id,
                          meta={"worker_id": str(claim.worker_id)})
         audit.record(db, actor_id=admin.id, action="task.deleted", entity_type="assignment", entity_id=task.id,
-                     meta={"reference": task.order.reference, "role": task.role.value, "status": task.status.value,
+                     meta={"reference": task.order.reference, "task_name": task.order.matter_name, "role": task.role.value, "status": task.status.value,
                            "pay": f"{task.estimated_pay} {task.pay_currency}",
                            "worker_id": str(worker_id) if worker_id and task.status != AssignmentStatus.DECLINED else None})
         order = task.order

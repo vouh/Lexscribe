@@ -6,23 +6,15 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
-from app.models import Assignment, Order, PayrollRecord, User, WalletTransaction
-from app.models.enums import AssignmentStatus, OrderStatus, PayrollStatus, WalletTxType
+from app.models import Order, User, WalletTransaction
+from app.models.enums import OrderStatus, WalletTxType
 from app.models.production import StripeEvent
 from app.payments.checkout import is_test_payment
 from app.payments.terms import next_payment
-from app.services import intake, stages
+from app.services import intake, pay_engine, stages
 from app.services.operations import _DAILY_LIMIT, _aware, _payments
 
 ROWS = 200
-_APPROVED = (PayrollStatus.PAYABLE, PayrollStatus.HELD, PayrollStatus.PAID)
-_WORKING = (
-    AssignmentStatus.IN_PROGRESS,
-    AssignmentStatus.RETURNED,
-    AssignmentStatus.SUBMITTED_QA,
-    AssignmentStatus.COMPLETED,
-)
-
 
 def _amounts(totals: dict) -> list[dict]:
     """Currencies are listed side by side, never converted."""
@@ -56,24 +48,11 @@ def _uncollected(db, order, quote, received: Decimal, now: datetime) -> tuple[De
 
 def _worker_balances(db) -> tuple[dict, dict]:
     """Approved pay not sent yet, and agreed pay for work that is not approved yet. Both are as of now."""
-    balances: dict = defaultdict(Decimal)
-    coming: dict = defaultdict(Decimal)
-    recorded = set()
-    for r in db.scalars(select(PayrollRecord)):
-        recorded.add((r.order_id, r.worker_id, r.role))
-        amount = Decimal(str(r.calculated_amount))
-        if r.status in _APPROVED:
-            balances[r.worker_id, r.currency] += amount
-        else:
-            coming[r.currency] += amount
-    for tx in db.scalars(select(WalletTransaction).where(WalletTransaction.tx_type != WalletTxType.PAYROLL_CREDIT)):
-        balances[tx.worker_id, tx.currency] += tx.amount  # Payouts are stored as negative amounts.
     owed: dict = defaultdict(Decimal)
-    for (_worker, currency), amount in balances.items():
-        owed[currency] += max(Decimal(0), amount)
-    for task in db.scalars(select(Assignment).where(Assignment.status.in_(_WORKING), Assignment.worker_id.is_not(None))):
-        if (task.order_id, task.worker_id, task.role) not in recorded:
-            coming[task.pay_currency] += Decimal(str(task.estimated_pay or 0))
+    coming: dict = defaultdict(Decimal)
+    for (_worker, currency), account in pay_engine.accounts(db).items():
+        owed[currency] += max(Decimal(0), account.owed)
+        coming[currency] += account.in_progress + account.disputed
     return owed, coming
 
 

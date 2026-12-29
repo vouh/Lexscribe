@@ -1,7 +1,9 @@
 "use client";
 
+import { FloatingSearch } from "@/components/ui/floating-search";
+
 import { useState } from "react";
-import { BookOpen, Search } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import { EmptyState } from "@/components/ui/primitives";
 import { ErrorState, LoadingRows } from "@/components/ui/states";
 import { workerApi } from "@/lib/api/worker";
@@ -31,15 +33,7 @@ export function TermList({ assignmentId, onPick }: { assignmentId: string; onPic
 
   return (
     <>
-      <label className="mb-2 flex items-center gap-2 rounded-btn border border-line bg-surface px-2.5 py-1.5 text-sm">
-        <Search className="size-4 text-muted" />
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search terms"
-          className="w-full bg-transparent outline-none"
-        />
-      </label>
+      <FloatingSearch value={q} onChange={setQ} label="Search terms" placeholder="Search terms" />
       {rows.length === 0 ? (
         <p className="py-6 text-center text-sm text-muted">No terms match “{q}”.</p>
       ) : (

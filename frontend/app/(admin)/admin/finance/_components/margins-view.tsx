@@ -1,5 +1,7 @@
 "use client";
 
+import { useFinancePeriod } from "./finance-period";
+
 import Link from "next/link";
 import { Receipt } from "lucide-react";
 import { Card, EmptyState } from "@/components/ui/primitives";
@@ -10,7 +12,8 @@ import { useResource } from "@/lib/api/use-resource";
 import { money, ORDER_STATUS, PAYMENT_LABEL, words } from "@/lib/order-labels";
 
 export function MarginsView() {
-  const { data, error, loading, reload } = useResource(operationsApi.margins);
+  const { query } = useFinancePeriod();
+  const { data, error, loading, reload } = useResource(() => operationsApi.margins(query), [query]);
   if (loading && !data) return <LoadingCard rows={6} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   return (

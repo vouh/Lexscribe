@@ -1,24 +1,25 @@
 "use client";
 
 import { PageTabs } from "@/components/ui/page-tabs";
-import { FinanceOverview } from "./_components/finance-overview";
+import { redirect, useSearchParams } from "next/navigation";
+import { AwaitingCollection, ClientPayments, FinanceOverview } from "./_components/finance-overview";
 import { MarginsView } from "./_components/margins-view";
 import { PayrollView } from "./_components/payroll-view";
-import { PricingView } from "./_components/pricing-view";
-import { WalletsView } from "./_components/wallets-view";
 import { InvoicesView } from "./_components/invoices-view";
-import { StripeLogView } from "./_components/stripe-log-view";
+import { FinancePeriodFilter, FinancePeriodProvider } from "./_components/finance-period";
 
 const TABS = [
-  { key: "overview", label: "Overview", View: FinanceOverview },
+  { key: "overview", label: "Overview", View: FinanceOverview, InlineView: FinanceOverview },
   { key: "payments", label: "Orders & margins", View: MarginsView },
   { key: "invoices", label: "Invoices", View: InvoicesView },
-  { key: "stripe", label: "Stripe log", View: StripeLogView },
   { key: "payroll", label: "Payroll", View: PayrollView },
-  { key: "payouts", label: "Payouts", View: WalletsView },
-  { key: "pricing", label: "Pricing", View: PricingView },
+  { key: "awaiting", label: "Awaiting collection", View: AwaitingCollection, InlineView: AwaitingCollection },
+  { key: "client-payments", label: "Client payments", View: ClientPayments, InlineView: ClientPayments },
 ];
 
 export default function FinancePage() {
-  return <PageTabs label="Finance sections" tabs={TABS} />;
+  const tab = useSearchParams().get("tab");
+  if (tab === "pricing") redirect("/admin/transcription-engine?tab=pricing");
+  if (tab === "worker-payments" || tab === "payouts") redirect("/admin/finance?tab=payroll&view=payments");
+  return <FinancePeriodProvider><PageTabs label="Finance sections" tabs={TABS} aside={<FinancePeriodFilter />} /></FinancePeriodProvider>;
 }

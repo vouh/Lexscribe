@@ -1,5 +1,7 @@
 "use client";
 
+import { FloatingSearch } from "@/components/ui/floating-search";
+
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -35,7 +37,7 @@ export default function OrdersPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3 text-sm text-navy">
-        <label className="min-w-52 flex-1"><span className="sr-only">Search</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search orders" className={inputClass} /></label>
+        <FloatingSearch value={query} onChange={setQuery} label="Search orders" placeholder="Search orders" />
         <label><span className="sr-only">Stage</span><select value={stage} onChange={(e) => setStage(e.target.value)} className={inputClass}><option value="">All stages</option><option value="active">All being worked on</option>{STAGES.filter((s) => !["awaiting_payment", "finalised"].includes(s.key)).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
         <Button onClick={() => {
           const next = new URLSearchParams(params.toString());

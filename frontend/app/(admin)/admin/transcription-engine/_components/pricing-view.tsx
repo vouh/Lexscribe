@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import { Card, CardTitle, Button, Badge, EmptyState } from "@/components/ui/primitives";
 import { adminApi } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
@@ -19,13 +19,11 @@ export function PricingView() {
   const [unit, setUnit] = useState("per_task");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [clientRate, setClientRate] = useState("");
+  const [clientRateDraft, setClientRate] = useState<string | null>(null);
+  const clientRate = clientRateDraft ?? (pricing.data?.rate_per_audio_minute != null ? String(pricing.data.rate_per_audio_minute) : "");
   const [priceBusy, setPriceBusy] = useState(false);
   const [priceMessage, setPriceMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (pricing.data?.rate_per_audio_minute != null) setClientRate(String(pricing.data.rate_per_audio_minute));
-  }, [pricing.data?.rate_per_audio_minute]);
 
   async function saveClientRate(e: FormEvent) {
     e.preventDefault();
@@ -66,7 +64,6 @@ export function PricingView() {
     <>
       <Card className="mb-6">
         <CardTitle>Client price per audio minute</CardTitle>
-        <p className="mb-4 text-sm text-muted">This is the Texas launch quote rate. It is separate from worker pay, which admins enter on each task.</p>
         <form onSubmit={saveClientRate} className="flex flex-wrap items-end gap-3">
           <label className="min-w-48 text-sm font-medium text-navy">
             Rate (USD / audio minute)
@@ -97,7 +94,7 @@ export function PricingView() {
           ) : error || !data ? (
             <ErrorCard error={error} onRetry={reload} />
           ) : data.length === 0 ? (
-            <EmptyState icon={Tag} title="No tiers yet" description="Create Standard / Preferred / Specialist rates for transcription work." />
+            <EmptyState icon={Tag} title="No tiers yet" description="" />
           ) : (
             <ul className="divide-y divide-line-neutral">
               {data.map((t) => (

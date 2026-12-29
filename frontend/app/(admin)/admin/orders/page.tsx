@@ -1,5 +1,7 @@
 "use client";
 
+import { FloatingSearch } from "@/components/ui/floating-search";
+
 import Link from "next/link";
 import { useState } from "react";
 import { ClipboardList } from "lucide-react";
@@ -43,7 +45,7 @@ export default function AdminOrdersPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3">
         <label className="min-w-56 flex-1 text-sm text-navy">Search
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Order name, client or firm" className={inputClass} />
+          <FloatingSearch value={query} onChange={setQuery} label="Search orders" placeholder="Order name, client or firm" />
         </label>
         <label className="text-sm text-navy">Stage
           <select value={stage} onChange={(e) => setStage(e.target.value)} className={inputClass}>

@@ -168,3 +168,23 @@ def test_links_are_validated_and_admin_can_retarget_and_delete_resources(client,
     )
     assert client.delete(url, headers=token_for(admin)).status_code == 200
     assert client.get("/api/v1/worker/resources", headers=token_for(worker)).json() == []
+
+
+def test_word_and_audio_files_are_accepted_with_their_own_size_limits(client, db, monkeypatch):
+    admin = make_worker(db, role=UserRole.ADMIN)
+    note = create(client, admin)
+    monkeypatch.setattr(signing, "r2_configured", lambda: True)
+    monkeypatch.setattr(
+        signing, "_r2_client", lambda: SimpleNamespace(generate_presigned_url=lambda *a, **k: "signed")
+    )
+
+    def upload(name, mime, size):
+        body = {"filename": name, "mime_type": mime, "size_bytes": size}
+        return client.post(f"/api/v1/admin/resources/{note['id']}/upload", headers=token_for(admin), json=body).status_code
+
+    assert upload("guide.doc", "application/msword", 10_000_000) == 200
+    for name, mime in (("a.mp3", "audio/mpeg"), ("a.wav", "audio/wav"), ("a.m4a", "audio/mp4"), ("a.ogg", "audio/ogg")):
+        assert upload(name, mime, 50_000_000) == 200
+    assert upload("a.mp3", "audio/mpeg", 50_000_001) == 422
+    assert upload("guide.doc", "application/msword", 10_000_001) == 422
+    assert upload("a.mp3", "application/pdf", 100) == 400

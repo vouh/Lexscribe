@@ -1,5 +1,7 @@
 "use client";
 
+import { FloatingSearch } from "@/components/ui/floating-search";
+
 import Link from "next/link";
 import { useState } from "react";
 import { ClipboardCheck } from "lucide-react";
@@ -21,11 +23,10 @@ export function QaTaskList() {
     && `${task.name} ${task.reference} ${task.worker ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end gap-3 text-sm text-navy">
-      <label className="min-w-48 flex-1">Search tasks<input type="search" className={inputClass} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Task or worker" /></label>
-      <label>Status<select className={inputClass} value={status} onChange={(event) => setStatus(event.target.value)}>
+      <FloatingSearch value={query} onChange={setQuery} label="Search tasks" placeholder="Task or worker" />
+      <label><span className="sr-only">Status</span><select className={`${inputClass} mt-0!`} value={status} onChange={(event) => setStatus(event.target.value)}>
         <option value="submitted_qa">Awaiting review</option><option value="returned">Needs changes</option><option value="completed">Reviewed</option><option value="">All</option>
       </select></label>
-      <button type="button" onClick={reload} className="rounded-btn border border-line bg-surface px-3 py-2">Refresh</button>
     </div>
     <Card>{!tasks.length ? <EmptyState icon={ClipboardCheck} title="No tasks to review" description="" /> :
       <DataTable headers={["Task", "Worker", "Submitted", "Quality", "Format check", "Status", ""]} minWidth={900}>

@@ -5,15 +5,13 @@ import uuid
 from fastapi import APIRouter
 from fastapi.responses import Response
 
-from app.schemas.production import RedactionDecision
-
 from app.schemas.assessments import (
     AvailableAssessmentOut,
     McqResultOut,
     McqSubmissionIn,
     QuestionForWorkerOut,
 )
-from app.schemas.leaderboard import LeaderboardRowOut
+from app.schemas.production import RedactionDecision
 from app.schemas.worker import (
     AssignmentOut,
     DeclineIn,
@@ -27,9 +25,9 @@ from app.schemas.worker import (
     QaReviewOut,
     SegmentCreate,
     SegmentCreated,
-    SegmentSplit,
     SegmentOut,
     SegmentPatch,
+    SegmentSplit,
     SpeakerIn,
     SpeakerOut,
     SpeakerUpdate,
@@ -46,7 +44,6 @@ from app.services import (
     assignments,
     earnings,
     glossary,
-    leaderboard,
     overview,
     profile,
     reviews,
@@ -62,6 +59,7 @@ router = APIRouter(prefix="/worker", tags=["worker"])
 @router.get("/assignments/{assignment_id}/references")
 def reference_files(assignment_id: uuid.UUID, worker: CurrentWorker, db: DbSession):
     from sqlalchemy import select
+
     from app.models import MediaFile
     from app.models.enums import MediaKind, ScanStatus
     from app.security.signing import presign_download
@@ -309,25 +307,6 @@ def submit_assessment(
 @router.get("/assessments/results/mine", response_model=list[McqResultOut])
 def my_assessment_results(worker: CurrentWorker, db: DbSession) -> list[McqResultOut]:
     return assessments.my_results(db, worker)
-
-
-# ---- Leaderboard ----
-
-
-@router.get("/leaderboard", response_model=list[LeaderboardRowOut])
-def get_leaderboard(worker: CurrentWorker, db: DbSession) -> list[LeaderboardRowOut]:
-    return [
-        LeaderboardRowOut.model_validate(r)
-        for r in leaderboard.build(db, viewer=worker)
-    ]
-
-
-@router.get("/leaderboard/me", response_model=LeaderboardRowOut | None)
-def get_my_rank(worker: CurrentWorker, db: DbSession) -> LeaderboardRowOut | None:
-    r = leaderboard.me(db, worker)
-    if not r:
-        return None
-    return LeaderboardRowOut.model_validate(r)
 
 
 # ---- Work history (transcription assignments — not RDP sessions) ----

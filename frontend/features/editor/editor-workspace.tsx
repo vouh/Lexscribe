@@ -618,7 +618,6 @@ function ReferenceFiles({assignmentId}:{assignmentId:string}) {
     <summary className="cursor-pointer font-semibold">Reference documents</summary>
     {data.map((f,i)=>f.url&&<a key={f.id} href={f.url} target="_blank" rel="noreferrer" className="mt-2 block text-violet">
       Reference {i+1} · {f.mime_type.includes("pdf")?"PDF":"DOCX"}</a>)}
-    <button type="button" onClick={reload} className="mt-2 text-xs text-violet">Refresh download links</button>
   </details>;
 }
 
@@ -810,7 +809,7 @@ function CompleteReviewModal({
 
   return (
     <div
-      className="fixed inset-0 z-[100] grid place-items-center bg-black/60 p-3"
+      className="modal-backdrop fixed inset-0 z-[100] grid place-items-center p-3"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -915,14 +914,6 @@ function CompleteReviewModal({
                       ? "Building…"
                       : "Document preview"}
                 </p>
-                <button
-                  type="button"
-                  disabled={previewBusy}
-                  onClick={() => void loadDocumentPreview()}
-                  className="text-xs font-semibold text-violet hover:underline disabled:opacity-50"
-                >
-                  Refresh
-                </button>
               </div>
               <div className="flex flex-wrap gap-3 text-xs font-semibold text-violet">
                 {(["docx", "pdf"] as const).map((format) => <button key={format} type="button"
@@ -1100,7 +1091,7 @@ function EditorToolsPanel({
 
       {open && (
         <div
-          className="fixed inset-0 z-[100] grid place-items-center bg-black/60 p-4 backdrop-blur-sm"
+          className="modal-backdrop fixed inset-0 z-[100] grid place-items-center p-4"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setOpen(false);
           }}

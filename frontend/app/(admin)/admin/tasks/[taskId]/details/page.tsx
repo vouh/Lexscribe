@@ -81,7 +81,6 @@ export default function TaskDetailsPage() {
     <Card className="space-y-3 p-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="font-semibold text-navy">Audio</h2>
-        <button type="button" disabled={loading} onClick={reload} className="text-xs font-semibold text-violet disabled:opacity-50">Refresh audio</button>
       </div>
       {recordings.map((recording, i) => <Recording key={`${recording.id}-${recording.url}`} url={recording.available ? recording.url : null}
         video={recording.mime_type?.startsWith("video/") ?? false} label={recordings.length > 1 ? `Recording ${i + 1}` : "Recording"} />)}
@@ -113,6 +112,6 @@ function Recording({ url, video, label }: { url: string | null; video: boolean; 
     {src && !failed ? video ?
       <video controls preload="metadata" aria-label={label} src={src} onError={() => setFailed(true)} className="max-h-80 w-full rounded-btn bg-black" /> :
       <audio controls preload="metadata" aria-label={label} src={src} onError={() => setFailed(true)} className="h-10 w-full" /> :
-      <p role="status" className="text-sm text-muted">{failed ? "Audio could not load. Refresh audio to try again." : "No audio available."}</p>}
+      <p role="status" className="text-sm text-muted">{failed ? "Audio could not load." : "No audio available."}</p>}
   </div>;
 }

@@ -144,7 +144,7 @@ export function AssessmentsView() {
       )}
       <InlineError message={err} />
       <Card>
-        <CardTitle action={<Button variant="secondary" onClick={list.reload}>Refresh</Button>}>Assessments</CardTitle>
+        <CardTitle>Assessments</CardTitle>
         {list.data.length === 0 ? (
           <EmptyState
             icon={ClipboardCheck}

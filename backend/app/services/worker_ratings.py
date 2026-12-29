@@ -1,4 +1,4 @@
-"""Admin reviews of a worker: one to five stars and a comment. Never part of assessment or QA scores."""
+"""Admin reviews: one to five stars and a comment; included in admin worker rankings."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import aliased
@@ -29,7 +29,7 @@ def overview(db) -> list[dict]:
                 "created_at": rating.created_at,
             }
         )
-    workers = db.scalars(select(User).where(User.role.in_(RATED_ROLES)).order_by(User.full_name))
+    workers = db.scalars(select(User).where(User.role.in_(RATED_ROLES), User.status != UserStatus.DELETED).order_by(User.full_name))
     return [
         {
             "id": str(w.id),

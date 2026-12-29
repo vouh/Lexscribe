@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { ArcElement, BarController, BarElement, CategoryScale, Chart, DoughnutController, LinearScale, Tooltip, type ChartConfiguration } from "chart.js";
 import { Card } from "@/components/ui/primitives";
+import { TrendChart } from "@/components/ui/trend-chart";
 import type { FinanceSummary } from "@/lib/api/operations";
 import { money } from "@/lib/order-labels";
 
@@ -52,29 +53,6 @@ function Key({ items }: { items: { label: string; color: string; value?: string 
 const title = "text-sm font-semibold text-navy";
 const usd = (amounts: { currency: string; amount: string }[]) => Number(amounts.find((a) => a.currency === "USD")?.amount ?? 0);
 
-const cashFlow = ({ timeline, unit }: FinanceSummary) => (color: Paint): ChartConfiguration => {
-  const long = timeline.length > 12;
-  const bar = { borderRadius: 4, maxBarThickness: 22, categoryPercentage: 0.7, barPercentage: 0.9 };
-  return {
-    type: "bar",
-    data: {
-      labels: timeline.map((t) => dateName(t.date, unit === "day" ? { month: "short", day: "numeric" } : long ? { month: "short", year: "2-digit" } : { month: "short" })),
-      datasets: [
-        { label: "Collected from clients", data: timeline.map((t) => Number(t.received)), backgroundColor: color("chart-5"), ...bar },
-        { label: "Paid to workers", data: timeline.map((t) => Number(t.paid_out)), backgroundColor: color("chart-2"), ...bar },
-      ],
-    },
-    options: {
-      interaction: { intersect: false, mode: "index" },
-      plugins: { tooltip: { callbacks: { label: (item) => ` ${item.dataset.label}: ${money(item.parsed.y ?? 0)}` } } },
-      scales: {
-        x: { grid: { display: false }, border: { display: false }, ticks: { color: color("muted"), maxRotation: 0, autoSkipPadding: 12 } },
-        y: { beginAtZero: true, suggestedMax: 10, border: { display: false }, grid: { color: color("line-neutral") }, ticks: { color: color("muted"), maxTicksLimit: 5, callback: (value) => shortMoney(Number(value)) } },
-      },
-    },
-  };
-};
-
 const collection = (parts: { label: string; color: string; amount: number }[]) => (color: Paint): ChartConfiguration<"doughnut"> => ({
   type: "doughnut",
   data: { labels: parts.map((p) => p.label), datasets: [{ data: parts.map((p) => p.amount), backgroundColor: parts.map((p) => color(p.color)), borderColor: color("surface"), borderWidth: 2 }] },
@@ -95,7 +73,19 @@ const workerPay = (bars: { label: string; amount: number }[]) => (color: Paint):
 });
 
 export function FinanceCharts({ data }: { data: FinanceSummary }) {
-  const { clients, workers, timeline } = data;
+  const { clients, workers, timeline, unit } = data;
+  const long = timeline.length > 12;
+  const time = {
+    labels: timeline.map(row => dateName(row.date, unit === "day" ? { month: "short", day: "numeric", year: "numeric" } : { month: "long", year: "numeric" })),
+    axisLabels: timeline.map(row => dateName(row.date, unit === "day" ? { month: "short", day: "numeric" } : long ? { month: "short", year: "2-digit" } : { month: "short" })),
+  };
+  const growth = timeline.reduce<{ collected: number; paid: number }[]>((points, row) => {
+    const previous = points.at(-1) ?? { collected: 0, paid: 0 };
+    return [...points, {
+      collected: (Math.round(previous.collected * 100) + Math.round(Number(row.received) * 100)) / 100,
+      paid: (Math.round(previous.paid * 100) + Math.round(Number(row.paid_out) * 100)) / 100,
+    }];
+  }, []);
   const parts = [
     { label: "Collected", color: "chart-5", amount: Number(clients.billed_collected) },
     { label: "Can be paid now", color: "chart-1", amount: Number(clients.due_now) },
@@ -108,23 +98,31 @@ export function FinanceCharts({ data }: { data: FinanceSummary }) {
   ];
   const billed = Number(clients.billed);
   const share = billed ? Math.round((Number(clients.billed_collected) / billed) * 100) : 0;
-  const moved = timeline.some((t) => Number(t.received) || Number(t.paid_out));
   const other = [...workers.paid, ...workers.owed, ...workers.in_progress].some((a) => a.currency !== "USD");
 
   return (
     <div className="space-y-4">
-      <Card className="min-w-0">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className={title}>Money in and out</h2>
-          <div className="[&_ul]:flex [&_ul]:flex-wrap [&_ul]:gap-4 [&_ul]:space-y-0"><Key items={[{ label: "Collected from clients", color: "chart-5" }, { label: "Paid to workers", color: "chart-2" }]} /></div>
-        </div>
-        <Graph className="h-64" build={cashFlow(data)} label={`Money in and out. ${timeline.filter((t) => Number(t.received) || Number(t.paid_out)).map((t) => `${t.date}: ${money(t.received)} in, ${money(t.paid_out)} out`).join("; ") || "Nothing yet"}`} />
-        {!moved && <p className="mt-2 text-xs text-muted">No payments in this period.</p>}
-      </Card>
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="min-w-0 lg:col-span-2">
+          <h2 className={`${title} mb-4`}>Collections growth</h2>
+          <TrendChart label="Collections growth within the selected period" {...time}
+            series={[
+              { label: "Total collected", tone: "text-violet", values: growth.map(row => row.collected) },
+              { label: `Collected that ${unit}`, tone: "text-green", values: timeline.map(row => Number(row.received)) },
+            ]} format={value => money(value)} axis={shortMoney} height={245} />
+        </Card>
+        <Card className="min-w-0">
+          <h2 className={`${title} mb-4`}>Worker payments</h2>
+          <TrendChart label="Worker payments within the selected period" {...time}
+            series={[
+              { label: "Total paid", tone: "text-violet", values: growth.map(row => row.paid) },
+              { label: `Paid that ${unit}`, tone: "text-green", values: timeline.map(row => Number(row.paid_out)) },
+            ]} format={value => money(value)} axis={shortMoney} height={245} />
+        </Card>
+      </div>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card className="min-w-0">
-          <h2 className={title}>How much we have collected</h2>
-          <p className="mb-4 text-xs text-muted">Orders placed in this period</p>
+          <h2 className={`${title} mb-4`}>Collections</h2>
           {billed ? <div className="flex flex-wrap items-center gap-6">
             <div className="relative size-40 shrink-0">
               <Graph className="size-40" build={collection(parts)} label={parts.map((p) => `${p.label}: ${money(p.amount)}`).join(", ")} />
@@ -134,8 +132,7 @@ export function FinanceCharts({ data }: { data: FinanceSummary }) {
           </div> : <p className="py-10 text-center text-sm text-muted">No priced orders in this period.</p>}
         </Card>
         <Card className="min-w-0">
-          <h2 className={title}>Worker pay</h2>
-          <p className="mb-4 text-xs text-muted">Paid in this period. The other two are as of today.</p>
+          <h2 className={`${title} mb-4`}>Worker pay</h2>
           <Graph className="h-40" build={workerPay(bars)} label={bars.map((b) => `${b.label}: ${money(b.amount)}`).join(", ")} />
         </Card>
       </div>

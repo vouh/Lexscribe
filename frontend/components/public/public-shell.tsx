@@ -139,7 +139,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
           role="dialog"
           aria-modal="true"
           aria-label="Sign in to LexScribe Solutions"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setLoginOpen(false);
           }}

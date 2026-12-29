@@ -1,11 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import { ArrowRight, Clock3, FileAudio, ShieldCheck, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/primitives";
-import { Modal } from "@/components/ui/modal";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { formatCurrency, formatDuration } from "@/lib/utils";
 import { workerApi } from "@/lib/api/worker";
@@ -13,9 +11,8 @@ import { caseTypeLabel, dueFmt, statusMeta, taskType, transcriptTypeLabel } from
 import { useResource } from "@/lib/api/use-resource";
 import { OverviewCharts } from "./overview-charts";
 
-function Stat({ icon: Icon, label, value, note, href, attentionCount = 0, onAttention }: {
+function Stat({ icon: Icon, label, value, note, href }: {
   icon: LucideIcon; label: string; value: string; note: string; href?: string;
-  attentionCount?: number; onAttention?: () => void;
 }) {
   const content = <div className="flex items-center justify-between gap-2">
     <span className="flex min-w-0 items-center gap-2 text-xs text-muted"><Icon className="size-3.5 shrink-0" aria-hidden /><span>{label}</span></span>
@@ -25,35 +22,24 @@ function Stat({ icon: Icon, label, value, note, href, attentionCount = 0, onAtte
   return <div className="relative min-w-0">
     {href ? <Link href={href} title={note} className={`${cls} transition-colors hover:border-violet/40 focus-visible:outline-violet`}>{content}</Link>
       : <div className={cls} title={note}>{content}</div>}
-    {attentionCount > 0 && <button type="button" onClick={onAttention}
-      aria-label={`${attentionCount} ${attentionCount === 1 ? "requirement needs" : "requirements need"} attention before taking new work`}
-      title="View requirements" className="absolute -right-1.5 -top-1.5 grid min-h-5 min-w-5 place-items-center rounded-full bg-red-600 px-1 text-[10px] font-bold text-white ring-2 ring-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet">{attentionCount}</button>}
   </div>;
 }
 
 export function OverviewView() {
-  const { data, error, loading, reload } = useResource(() => workerApi.overview());
-  const [showRequirements, setShowRequirements] = useState(false);
+  const { data, error, loading, reload } = useResource(() => workerApi.overview(), [], 10_000);
   if (loading && !data) return <LoadingCard rows={5} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
 
   const tasks = data.recent_completed_tasks ?? [];
-  const hasAssessment = data.blockers.some(blocker => /assessment|test/i.test(blocker));
 
   return <div className="space-y-4">
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Stat icon={FileAudio} label="Active tasks" value={String(data.active_jobs)} note={`${data.offers} available to start`} href="/worker/tasks"
-        attentionCount={data.blockers.length} onAttention={() => setShowRequirements(true)} />
+      <Stat icon={FileAudio} label="Active tasks" value={String(data.active_jobs)} note={`${data.offers} available to start`} href="/worker/tasks" />
       <Stat icon={Clock3} label="Audio · 7 days" value={formatDuration(data.audio_seconds_7d)} note="Audio submitted in the last 7 days" />
       <Stat icon={ShieldCheck} label="Quality" value={data.quality.index === null ? "—" : String(data.quality.index)} note={data.quality.index === null ? "No scored tasks yet" : `${data.quality.tier} · ${data.quality.scored_jobs} scored tasks`} href="/worker/reviews" />
       <Stat icon={Wallet} label="Earned · month" value={formatCurrency(data.earnings_this_month, data.earnings_currency)} note={`This month's earnings · ${data.earnings_currency}`} href="/worker/earnings" />
     </div>
 
-    {showRequirements && data.blockers.length > 0 && <Modal title="Before taking new work" onClose={() => setShowRequirements(false)}>
-      <ul className="list-disc space-y-2 pl-4 text-sm text-navy-soft">{data.blockers.map(blocker => <li key={blocker}>{blocker}</li>)}</ul>
-      <div className="mt-4 flex justify-end"><Link href={hasAssessment ? "/worker/assessments" : "/worker/profile"}
-        className="inline-flex items-center gap-1 rounded-btn bg-navy px-3 py-2 text-xs font-semibold text-bg">{hasAssessment ? "Go to assessments" : "My profile"}<ArrowRight className="size-3" /></Link></div>
-    </Modal>}
 
     <OverviewCharts daily={data.daily_output} counts={data.status_counts} />
 

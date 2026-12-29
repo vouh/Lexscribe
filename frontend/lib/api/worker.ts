@@ -10,7 +10,6 @@ import type {
   AvailableAssessment,
   Earnings,
   GlossaryTerm,
-  LeaderboardRow,
   McqResult,
   Overview,
   Profile,
@@ -107,8 +106,6 @@ export const workerApi = {
     api<McqResult>(`/worker/assessments/${setId}/submit`, { method: "POST", ...json({ answers }) }),
   assessmentResultsMine: () => api<McqResult[]>("/worker/assessments/results/mine"),
 
-  leaderboard: () => api<LeaderboardRow[]>("/worker/leaderboard"),
-  leaderboardMe: () => api<LeaderboardRow | null>("/worker/leaderboard/me"),
 
 
   wallet: () => api<Wallet>("/worker/wallet"),

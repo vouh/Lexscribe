@@ -18,7 +18,7 @@ export type InvoiceInput = {
 };
 
 export const invoicesApi = {
-  list: (search: string, status: string, page: number) => api<{ items: AdminInvoice[]; has_more: boolean }>(`/admin/invoices?${new URLSearchParams({ q: search, status, offset: String(page * 50) })}`),
+  list: (search: string, status: string, page: number, period = "") => api<{ items: AdminInvoice[]; has_more: boolean }>(`/admin/invoices?${new URLSearchParams({ q: search, status, offset: String(page * 50) })}&${period}`),
   options: () => api<InvoiceOptions>("/admin/invoices/options"),
   get: (id: string) => api<AdminInvoice>(`/admin/invoices/${id}`),
   create: async (body: InvoiceInput) => {

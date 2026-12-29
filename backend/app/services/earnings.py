@@ -2,13 +2,14 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import PayrollRecord, User, WalletTransaction
-from app.models.enums import PayrollStatus, WalletTxType
 from app.repositories import reviews as reviews_repo
 from app.schemas.worker import EarningOut, EarningsOut, EarningsSummary
+from app.services import pay_engine
+from app.services.intake import money
 
 
 def _aware(dt: datetime) -> datetime:
@@ -21,7 +22,7 @@ def month_start(now: datetime) -> datetime:
 
 def this_month_total(records: list[PayrollRecord], now: datetime) -> float:
     start = month_start(now)
-    return round(sum(float(r.calculated_amount) for r in records if _aware(r.created_at) >= start), 2)
+    return float(sum((money(r.calculated_amount) for r in records if _aware(r.created_at) >= start), pay_engine.ZERO))
 
 
 def records_for(db: Session, worker: User) -> list[PayrollRecord]:
@@ -29,62 +30,37 @@ def records_for(db: Session, worker: User) -> list[PayrollRecord]:
 
 
 def summary_for(records: list[PayrollRecord], currency: str, credits: dict | None = None) -> EarningsSummary:
-    totals = {s: 0.0 for s in PayrollStatus}
-    for r in records:
-        amount = float(r.calculated_amount)
-        credited = min(amount, float((credits or {}).get(r.id, 0))) if r.status != PayrollStatus.PAID else 0
-        totals[PayrollStatus.PAID] += credited
-        if r.status in (PayrollStatus.PAYABLE, PayrollStatus.HELD) and r.retained_amount:
-            # The 5% retention is held until retention_release_at; the rest is already payable.
-            totals[PayrollStatus.HELD] += float(r.retained_amount)
-            totals[PayrollStatus.PAYABLE] += max(0, amount - float(r.retained_amount) - credited)
-        else:
-            totals[r.status] += amount - credited
+    now = datetime.now(UTC)
+    jobs = [pay_engine.split(r, (credits or {}).get(r.id, 0), now) for r in records]
+
+    def total(*parts: str) -> float:
+        return float(sum((getattr(job, part) for job in jobs for part in parts), pay_engine.ZERO))
 
     return EarningsSummary(
         currency=currency,
-        pending=round(totals[PayrollStatus.PENDING] + totals[PayrollStatus.DISPUTED], 2),
-        held=round(totals[PayrollStatus.HELD], 2),
-        payable=round(totals[PayrollStatus.PAYABLE], 2),
-        paid=round(totals[PayrollStatus.PAID], 2),
-        this_month=this_month_total(records, datetime.now(UTC)),
+        pending=total("pending", "disputed"),
+        held=total("held"),
+        payable=total("ready"),
+        paid=total("on_balance"),
+        this_month=this_month_total(records, now),
     )
-
-
-def payout_totals(db: Session, worker: User, records: list[PayrollRecord], currency: str) -> dict[str, float]:
-    """Money actually sent to the worker, and approved money (held amounts included) not sent yet."""
-    moved = dict(
-        db.execute(
-            select(WalletTransaction.tx_type, func.sum(WalletTransaction.amount))
-            .where(WalletTransaction.worker_id == worker.id, WalletTransaction.currency == currency)
-            .group_by(WalletTransaction.tx_type)
-        ).all()
-    )
-    approved = sum(
-        float(r.calculated_amount)
-        for r in records
-        if r.currency == currency and r.status in (PayrollStatus.PAYABLE, PayrollStatus.HELD, PayrollStatus.PAID)
-    )
-    paid_out = -float(moved.get(WalletTxType.PAYOUT, 0))  # payouts are stored as negative amounts
-    pending = approved + float(moved.get(WalletTxType.ADJUSTMENT, 0)) - paid_out
-    return {"total_paid_out": round(paid_out, 2) + 0.0, "pending_payout": round(max(0, pending), 2)}
 
 
 def earnings_for(db: Session, worker: User) -> EarningsOut:
     records = records_for(db, worker)
-    credits = dict(
-        db.execute(
-            select(WalletTransaction.payroll_record_id, WalletTransaction.amount).where(
-                WalletTransaction.worker_id == worker.id,
-                WalletTransaction.tx_type == WalletTxType.PAYROLL_CREDIT,
-            )
-        ).all()
-    )
+    credits = pay_engine.credits(db, worker.id)
+    accounts = pay_engine.accounts(db, worker.id)
+
+    def sent_and_waiting(currency: str) -> dict[str, float]:
+        """Money actually sent to the worker, and approved money (held amounts included) not sent yet."""
+        account = accounts.get((worker.id, currency), pay_engine.Account())
+        return {"total_paid_out": float(account.paid), "pending_payout": float(max(pay_engine.ZERO, account.owed))}
+
     moved_in = set(db.scalars(select(WalletTransaction.currency).where(WalletTransaction.worker_id == worker.id)))
     currencies = sorted({r.currency for r in records} | moved_in or {"USD"}, key=lambda c: (c != "USD", c))
     summaries = [
         summary_for([r for r in records if r.currency == currency], currency, credits).model_copy(
-            update=payout_totals(db, worker, records, currency)
+            update=sent_and_waiting(currency)
         )
         for currency in currencies
     ]

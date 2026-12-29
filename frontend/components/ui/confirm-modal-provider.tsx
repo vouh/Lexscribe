@@ -1,7 +1,8 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { AlertTriangle, Trash2 } from "lucide-react";
+import { FeedbackDialog } from "@/components/ui/feedback-dialog";
 import { Button } from "@/components/ui/primitives";
 
 type ConfirmOptions = {
@@ -31,73 +32,15 @@ type ActiveConfirm = ConfirmOptions & {
 };
 
 function ConfirmDialog({ active, onClose }: { active: ActiveConfirm; onClose: (ok: boolean) => void }) {
-  useEffect(() => {
-    const btn = document.getElementById("app-confirm-action");
-    btn?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
-  const tone = active.tone ?? "danger";
-
-  return (
-    <div
-      className="fixed inset-0 z-[110] grid place-items-center bg-navy/55 p-4 backdrop-blur-sm"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose(false);
-      }}
-    >
-      <section
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="app-confirm-title"
-        aria-describedby="app-confirm-message"
-        className="w-full max-w-sm rounded-card border border-line/70 bg-surface p-5 shadow-2xl"
-      >
-        <div className="flex items-start justify-between gap-3">
-          <span
-            className={`grid size-10 shrink-0 place-items-center rounded-full ${
-              tone === "danger" ? "bg-error-tint text-error" : "bg-warning-tint text-warning-ink"
-            }`}
-          >
-            <AlertTriangle className="size-5" aria-hidden />
-          </span>
-          <button
-            type="button"
-            aria-label="Cancel"
-            onClick={() => onClose(false)}
-            className="rounded-full p-2 text-muted transition-colors hover:bg-cream hover:text-navy"
-          >
-            <X className="size-4" aria-hidden />
-          </button>
-        </div>
-
-        <h2 id="app-confirm-title" className="mt-4 font-display text-lg font-semibold text-navy">
-          {active.title ?? "Please confirm"}
-        </h2>
-        <p id="app-confirm-message" className="mt-2 text-sm leading-relaxed text-muted">
-          {active.message}
-        </p>
-
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={() => onClose(false)}>
-            {active.cancelLabel ?? "Cancel"}
-          </Button>
-          <Button
-            id="app-confirm-action"
-            type="button"
-            onClick={() => onClose(true)}
-            className={tone === "danger" ? "bg-terracotta text-white hover:bg-terracotta/90" : undefined}
-          >
-            {active.confirmLabel ?? "Delete"}
-          </Button>
-        </div>
-      </section>
-    </div>
-  );
+  const danger = (active.tone ?? "danger") === "danger";
+  const Icon = danger ? Trash2 : AlertTriangle;
+  return <FeedbackDialog title={active.title ?? "Please confirm"} message={active.message} tone={danger ? "danger" : "warning"} icon={<Icon className="size-4" aria-hidden />} onClose={() => onClose(false)}
+    actions={<>
+      <Button autoFocus type="button" variant="secondary" onClick={() => onClose(false)}>{active.cancelLabel ?? "Cancel"}</Button>
+      <Button id="app-confirm-action" type="button" onClick={() => onClose(true)} className={danger ? "bg-terracotta! text-white! hover:bg-terracotta/90!" : undefined}>
+        {active.confirmLabel ?? (danger ? "Delete" : "Continue")}
+      </Button>
+    </>} />;
 }
 
 export function ConfirmModalProvider({ children }: { children: ReactNode }) {

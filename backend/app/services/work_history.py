@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models import Assignment, Order, User
 from app.models.enums import AssignmentStatus
 from app.repositories import assignments as assignments_repo
+from app.services import tasks
 
 
 def list_for_worker(db: Session, worker: User, *, limit: int = 50, offset: int = 0) -> list[dict]:
@@ -27,7 +28,10 @@ def list_for_worker(db: Session, worker: User, *, limit: int = 50, offset: int =
 
 def list_for_admin(db: Session, *, limit: int = 100, offset: int = 0) -> list[dict]:
     rows = assignments_repo.history(db, limit=limit, offset=offset)
-    return [{**_row(a), "worker": a.worker.full_name if a.worker else None} for a in rows]
+    return [
+        {**_row(a), "worker": a.worker.full_name if a.worker else None, "delete_blocker": tasks.delete_blocker(db, a)}
+        for a in rows
+    ]
 
 
 def _row(a: Assignment) -> dict:

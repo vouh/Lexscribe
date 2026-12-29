@@ -1,8 +1,10 @@
 "use client";
 
+import { FloatingSearch } from "@/components/ui/floating-search";
+
 import { useState } from "react";
 import Link from "next/link";
-import { Pencil, Plus, Send, Search, Trash2 } from "lucide-react";
+import { Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { useConfirm } from "@/components/ui/confirm-modal-provider";
 import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
 import { Button, Card } from "@/components/ui/primitives";
@@ -74,11 +76,7 @@ export default function AdminTasksPage() {
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center gap-3 xl:flex-nowrap">
       <TaskTabs claims={tasks.reduce((total, task) => total + task.claim_count, 0)} />
-      <label className="relative min-w-48 flex-1">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
-        <input type="search" aria-label="Search tasks" placeholder="Search tasks or workers..." value={search}
-          onChange={(e) => setSearch(e.target.value)} className="w-full rounded-btn border border-line bg-surface py-2.5 pl-9 pr-3 text-sm text-navy" />
-      </label>
+      <FloatingSearch value={search} onChange={setSearch} label="Search tasks" placeholder="Task or worker" />
       <select aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
         className="rounded-btn border border-line bg-surface px-3 py-2.5 text-sm text-navy">
         <option value="all">All statuses</option>

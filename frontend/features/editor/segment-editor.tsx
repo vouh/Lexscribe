@@ -430,7 +430,7 @@ export const SegmentEditor = memo(function SegmentEditor({
         }}
       />
       {splitOpen && <div role="dialog" aria-modal="true" aria-label="Split segment"
-        className="fixed inset-0 z-[110] grid place-items-center bg-navy/55 p-4">
+        className="modal-backdrop fixed inset-0 z-[110] grid place-items-center p-4">
         <form className="w-full max-w-sm space-y-3 rounded-card bg-surface p-5 text-navy shadow-lg"
           onSubmit={async (e) => {
             e.preventDefault();
@@ -458,7 +458,7 @@ export const SegmentEditor = memo(function SegmentEditor({
 
       {tagModalOpen && (
         <div
-          className="fixed inset-0 z-[110] grid place-items-center bg-navy/55 p-4 backdrop-blur-sm"
+          className="modal-backdrop fixed inset-0 z-[110] grid place-items-center p-4"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setTagModalOpen(false);
           }}

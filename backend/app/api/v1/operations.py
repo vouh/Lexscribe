@@ -1,17 +1,16 @@
 """Administrator operations: overview, order detail, margins, audit, exports, pricing rules and templates."""
 
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
-from zoneinfo import ZoneInfo
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app import audit
-from app.core.errors import DomainError
+from app.api.periods import Period
 from app.models.enums import DeliveryTier, TranscriptType
 from app.payments.events import stripe_log
 from app.rules.loader import load_spec
@@ -28,32 +27,6 @@ def _csv(text: str, name: str) -> Response:
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "private, no-store"},
     )
-
-
-def _period(
-    start: Annotated[date | None, Query(ge=_FIRST_DAY)] = None,
-    end: Annotated[date | None, Query(ge=_FIRST_DAY)] = None,
-    tz: str = Query("UTC", max_length=64),
-    window: Literal["24h", "7d"] | None = None,
-) -> dict:
-    """The dates a figure covers: everything, whole local days, or the last 24 hours or 7 days."""
-    if window and (start is not None or end is not None):
-        raise DomainError("Choose a rolling period or custom dates, not both.")
-    if start and start > min(end or date.max, datetime.now(UTC).date() + timedelta(days=1)):
-        raise DomainError("The From date must be before the To date, and not in the future.")
-    try:
-        zone = ZoneInfo(tz)
-    except (KeyError, ValueError, OSError):
-        zone = UTC
-    return {
-        "start": start,
-        "end": end,
-        "tz": zone,
-        "window": timedelta(hours=24 if window == "24h" else 168) if window else None,
-    }
-
-
-Period = Annotated[dict, Depends(_period)]
 
 
 @router.get("/overview", dependencies=[require_permission("dashboard.view")])
@@ -84,8 +57,8 @@ def order_detail(order_id: uuid.UUID, admin: CurrentAdmin, db: DbSession) -> dic
 
 
 @router.get("/margins", dependencies=[require_permission("finance.view")])
-def margins(_: CurrentAdmin, db: DbSession) -> list[dict]:
-    return operations.margins(db)
+def margins(_: CurrentAdmin, db: DbSession, period: Period) -> list[dict]:
+    return operations.margins(db, **period)
 
 
 @router.get("/audit", dependencies=[require_permission("audit.view")])
@@ -120,17 +93,17 @@ def audit_csv(
 
 
 @router.get("/payroll", dependencies=[require_permission("finance.view")])
-def payroll(_: CurrentAdmin, db: DbSession) -> list[dict]:
-    return operations.payroll(db)
+def payroll(_: CurrentAdmin, db: DbSession, period: Period) -> list[dict]:
+    return operations.payroll(db, **period)
 
 
 @router.get("/payroll.csv", dependencies=[require_permission("finance.view")])
-def payroll_csv(admin: CurrentAdmin, db: DbSession) -> Response:
-    rows = operations.payroll(db)
+def payroll_csv(admin: CurrentAdmin, db: DbSession, period: Period) -> Response:
+    rows = operations.payroll(db, **period)
     audit.record(db, actor_id=admin.id, action="payroll.exported", entity_type="payroll_record", entity_id="export",
                  meta={"rows": len(rows)})  # fmt: skip
     db.commit()
-    columns = ["reference", "worker", "role", "currency", "amount", "retained", "release_at", "status", "paid_at"]
+    columns = ["reference", "worker", "role", "currency", "amount", "on_balance", "ready", "retained", "disputed", "release_at", "status", "paid_at"]
     return _csv(operations.to_csv(rows, columns), "lexscribe-payroll.csv")
 
 

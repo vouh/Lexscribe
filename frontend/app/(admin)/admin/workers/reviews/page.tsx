@@ -1,10 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, Star } from "lucide-react";
+import { Star } from "lucide-react";
 import { Button, Card, EmptyState } from "@/components/ui/primitives";
-import { DataTable, inputClass } from "@/components/ui/data-table";
+import { DataTable } from "@/components/ui/data-table";
 import { ErrorCard, LoadingCard } from "@/components/ui/states";
 import { adminApi, type WorkerReviews } from "@/lib/api/admin";
 import { useResource } from "@/lib/api/use-resource";
@@ -13,17 +12,13 @@ import { Stars, WorkerReviewDialog } from "../_components/worker-review-dialog";
 
 export default function WorkerReviewsPage() {
   const { data, error, loading, reload } = useResource(() => adminApi.workerReviews());
-  const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<WorkerReviews | null>(null);
   if (loading && !data) return <LoadingCard rows={6} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
-  const workers = data.filter((w) => `${w.name} ${w.email}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const workers = data;
 
   return (
     <div className="space-y-4">
-      <Link href="/admin/workers" className="inline-flex items-center gap-2 text-sm font-semibold text-violet hover:underline"><ArrowLeft className="size-4" aria-hidden />Back to workers</Link>
-      <h1 className="font-display text-2xl font-bold text-navy">Worker reviews</h1>
-      <label className="block w-full max-w-md text-sm text-navy">Search workers<input type="search" value={query} onChange={(e) => setQuery(e.target.value)} className={inputClass} /></label>
       <Card>
         {workers.length === 0 ? <EmptyState icon={Star} title="No workers found" description="" /> : (
           <DataTable headers={["Worker", "Role", "Rating", "Latest review", ""]} minWidth={760}>

@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { FloatingSearch } from "@/components/ui/floating-search";
+
+import { useRef, useState, type FormEvent } from "react";
 import { Eye, History } from "lucide-react";
 import { Button, Card, EmptyState } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
@@ -34,6 +36,8 @@ function filters(form: FormData): string {
 const shown = (value: string) => /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value) ? dateTime(value) : value;
 
 export function AuditView() {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [searchText, setSearchText] = useState("");
   const [opened, setOpened] = useState<AuditEntry | null>(null);
   const [query, setQuery] = useState("");
   const [offset, setOffset] = useState(0);
@@ -48,8 +52,8 @@ export function AuditView() {
 
   return (
     <Card>
-      <form onSubmit={search} className="mb-5 flex flex-wrap items-end gap-3 text-sm text-navy">
-        <label className="min-w-56 flex-1">Search<input name="q" type="search" placeholder="Order reference, person or action" className={inputClass} /></label>
+      <form ref={formRef} onSubmit={search} className="mb-5 flex flex-wrap items-end gap-3 text-sm text-navy">
+        <input name="q" type="hidden" value={searchText} /><FloatingSearch value={searchText} onChange={setSearchText} label="Search audit logs" placeholder="Order, person or action" onSubmit={() => formRef.current?.requestSubmit()} />
         <label>From<input name="from" type="date" className={inputClass} /></label>
         <label>To<input name="to" type="date" className={inputClass} /></label>
         <Button>Search</Button>
@@ -60,7 +64,7 @@ export function AuditView() {
         <EmptyState icon={History} title="No matching records" description="Change the search or dates." />
       ) : (
         <>
-          <DataTable headers={["Time", "Action", "Person", ""]} minWidth={560}>
+          <DataTable headers={["Time", "Action", "Done by", ""]} minWidth={560}>
             {data.items.map((entry) => (
               <tr key={entry.id}>
                 <td className="whitespace-nowrap">{dateTime(entry.created_at)}</td>

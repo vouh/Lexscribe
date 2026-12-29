@@ -11,7 +11,8 @@ from sqlalchemy import func, or_, select, true
 from app.models import Assignment, AuditLog, ContactMessage, Order, PayrollRecord, TaskClaim, User
 from app.models.enums import AssignmentRole, AssignmentStatus, OrderStatus, PayrollStatus, UserStatus
 from app.models.production import DeliveryVersion, PaymentEvent, Quote, RevisionRequest
-from app.services import audit_text, intake
+from app.services import audit_text, intake, pay_engine
+from app.services.date_range import DateRange
 
 _OPEN_TASKS = (AssignmentStatus.IN_PROGRESS, AssignmentStatus.RETURNED)
 _DAILY_LIMIT = 62  # Overview graphs show days up to about two months, then months.
@@ -38,7 +39,7 @@ def overview(db, start: date | None = None, end: date | None = None, tz: tzinfo 
         ("Task claims to approve", _count(db, Assignment, Assignment.status == AssignmentStatus.WAITING_APPROVAL), "/admin/tasks/claims"),
         ("Transcripts ready for release", pending_release, "/admin/tasks"),
         ("Revision requests", _count(db, RevisionRequest, RevisionRequest.status == "requested"), "/admin/orders"),
-        ("Accounts to approve", _count(db, User, User.status == UserStatus.PENDING), "/admin/settings?tab=users"),
+        ("Accounts to approve", _count(db, User, User.status == UserStatus.PENDING), "/admin/settings?tab=users&status=pending"),
         ("New enquiries", _count(db, ContactMessage, ContactMessage.status == "new"), "/admin/contact-messages"),
     ]  # fmt: skip
     due = db.scalars(
@@ -66,7 +67,7 @@ def overview(db, start: date | None = None, end: date | None = None, tz: tzinfo 
 
 
 _NEEDS_PERMISSION = {"/admin/orders": "orders.view", "/admin/tasks": "tasks.view", "/admin/tasks/claims": "tasks.view",
-                     "/admin/settings?tab=users": "users.view", "/admin/contact-messages": "enquiries.view"}  # fmt: skip
+                     "/admin/settings?tab=users&status=pending": "users.view", "/admin/contact-messages": "enquiries.view"}  # fmt: skip
 
 
 def for_staff(data: dict, permissions: set[str]) -> dict:
@@ -230,12 +231,12 @@ def _current_quote(db, order):
     return db.get(Quote, order.accepted_quote_id) if order.accepted_quote_id else intake.latest_quote(db, order.id)
 
 
-def margins(db) -> list[dict]:
+def margins(db, **period) -> list[dict]:
     tasks = defaultdict(list)
     for task in db.scalars(select(Assignment)):
         tasks[task.order_id].append(task)
     result = []
-    for order in db.scalars(select(Order).order_by(Order.created_at.desc()).limit(500)):
+    for order in db.scalars(select(Order).where(*DateRange(**period).conditions(Order.created_at)).order_by(Order.created_at.desc()).limit(500)):
         quote = _current_quote(db, order)
         if quote is None and not tasks[order.id]:
             continue
@@ -392,28 +393,8 @@ def audit_search(db, *, q="", since=None, until=None, offset=0, limit=50, plain=
     return {"total": total, "items": items}
 
 
-def payroll(db) -> list[dict]:
-    return [
-        {
-            "id": str(r.id),
-            "order_id": str(r.order_id),
-            "reference": r.order.reference,
-            "worker_id": str(r.worker_id),
-            "worker": name,
-            "role": r.role.value,
-            "currency": r.currency,
-            "amount": str(r.calculated_amount),
-            "retained": str(r.retained_amount),
-            "release_at": r.retention_release_at,
-            "status": r.status.value,
-            "paid_at": r.paid_at,
-        }
-        for r, name in db.execute(
-            select(PayrollRecord, User.full_name)
-            .join(User, User.id == PayrollRecord.worker_id)
-            .order_by(PayrollRecord.created_at.desc())
-        )
-    ]
+def payroll(db, **period) -> list[dict]:
+    return pay_engine.job_rows(db, db.scalars(select(PayrollRecord).where(*DateRange(**period).conditions(PayrollRecord.created_at)).order_by(PayrollRecord.created_at.desc())))
 
 
 def to_csv(rows: list[dict], columns: list[str]) -> str:

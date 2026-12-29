@@ -335,12 +335,16 @@ export type LeaderboardRow = {
   display_name: string;
   assessment_score: number | null;
   qa_index: number | null;
+  review_stars: number | null;
+  review_score: number | null;
   composite: number;
   rank: number;
   anonymized: boolean;
 };
 
 export type WorkHistoryRow = {
+  /** Admin list only: why this task must be kept, or null when it can be deleted. */
+  delete_blocker?: string | null;
   id: string;
   order_id: string;
   worker: string | null;

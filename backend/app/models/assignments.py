@@ -40,7 +40,7 @@ class Assignment(IdMixin, TimestampMixin, Base):
 
 
 class WorkerRating(IdMixin, TimestampMixin, Base):
-    """An admin's own review of a worker. Not used by assessments, QA scores or the leaderboard."""
+    """An admin's review of a worker, also used by the admin leaderboard."""
 
     __tablename__ = "worker_ratings"
 

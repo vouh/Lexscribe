@@ -282,7 +282,7 @@ export function SegmentTimingModal({
 
   return (
     <div
-      className="fixed inset-0 z-[110] grid place-items-center bg-navy/55 p-4 backdrop-blur-sm"
+      className="modal-backdrop fixed inset-0 z-[110] grid place-items-center p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

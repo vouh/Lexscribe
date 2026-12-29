@@ -10,6 +10,7 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from app.api.periods import Period
 from app.core.errors import Conflict, Forbidden
 from app.models.assessments import McqQuestion
 from app.models.enums import (
@@ -42,20 +43,21 @@ from app.schemas.deletion import DeleteIds
 from app.schemas.leaderboard import LeaderboardRowOut
 from app.schemas.resources import ResourceNoteIn, ResourceNotePatch, ResourceUploadIn
 from app.schemas.worker import GlossaryTermOut, OrderSummary, WorkspaceOut
-from app.security.rbac import CurrentAdmin, DbSession, require_permission
+from app.security.rbac import CurrentAdmin, CurrentSuperAdmin, DbSession, require_permission
 from app.services import (
+    access,
     ai_controls,
     assessments,
     command_intel,
     commercial_settings,
     leaderboard,
+    pay_engine,
     payment_tiers,
     tasks,
     transcripts,
     wallets,
     work_history,
 )
-from app.services import access
 from app.services import users as user_admin
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -537,18 +539,28 @@ def unassign_payment_tier(body: TierAssignIn, _: CurrentAdmin, db: DbSession) ->
 
 class WalletAdjustIn(BaseModel):
     worker_id: uuid.UUID
-    amount: Decimal
+    amount: Decimal = Field(max_digits=12, decimal_places=2)
     note: str | None = None
 
 
 class WalletPayoutIn(BaseModel):
     worker_id: uuid.UUID
-    amount: Decimal = Field(gt=0)
+    amount: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     note: str | None = None
 
 
 class PushPayableIn(BaseModel):
     worker_ids: list[uuid.UUID] | None = None
+
+
+@router.get("/worker-pay", dependencies=[require_permission("finance.view")])
+def worker_pay(_: CurrentAdmin, db: DbSession, period: Period) -> dict:
+    return pay_engine.overview(db, **period)
+
+
+@router.get("/worker-pay/{worker_id}", dependencies=[require_permission("finance.view")])
+def worker_pay_statement(worker_id: uuid.UUID, _: CurrentAdmin, db: DbSession, period: Period) -> dict:
+    return pay_engine.statement(db, worker_id, **period)
 
 
 @router.get("/wallets", dependencies=[require_permission("finance.view")])
@@ -596,6 +608,11 @@ def list_users(admin: CurrentAdmin, db: DbSession) -> list[ManagedUserOut]:
 @router.post("/users", response_model=ManagedUserCreateOut, status_code=201, dependencies=[require_permission("users.edit")])
 def create_user(body: ManagedUserIn, admin: CurrentAdmin, db: DbSession) -> ManagedUserCreateOut:
     return user_admin.create_user(db, admin, body)
+
+
+@router.post("/users/delete")
+def delete_users(body: DeleteIds, admin: CurrentSuperAdmin, db: DbSession) -> dict:
+    return user_admin.delete_users(db, admin, body.ids)
 
 
 @router.patch("/users/{user_id}", response_model=ManagedUserOut, dependencies=[require_permission("users.edit")])

@@ -129,6 +129,7 @@ ACTIONS = {
     "user.access_changed": "Changed account role and permissions",
     "user.approved": "Approved an account",
     "user.created": "Created an account",
+    "user.deleted": "Deleted an account",
     "user.invite_resent": "Sent a new setup link",
     "user.rejected": "Rejected an account",
     "user.updated": "Changed an account",
@@ -160,7 +161,7 @@ _PEOPLE = {"worker_id", "client_id", "member_ids", "members"}
 # Only worth a line when true.
 _ONLY_TRUE = {"redacted", "bespoke", "company_owned", "quote_review_required", "restored_default", "from_support"}
 # Text people typed is shown exactly as written.
-_TYPED = {"title", "term", "note", "notes", "reason", "comment", "email", "filename", "display_name", "label", "previous_text", "name", "q", "notice"}
+_TYPED = {"title", "term", "note", "notes", "reason", "comment", "email", "filename", "display_name", "label", "previous_text", "name", "username", "q", "notice"}
 _PAYMENT_PART = {"deposit": "First half", "balance": "Second half", "full": "Full amount"}
 _CODE = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
 
@@ -281,27 +282,50 @@ def explain(db, rows: list[AuditLog]) -> list[dict]:
 
     def about(row: AuditLog) -> dict | None:
         kind, key = row.entity_type, row.entity_id
+        meta = row.meta or {}
         if kind == "order" or kind in _ON_ORDER:
             record = found[kind].get(key) if kind != "order" else None
             order = orders.get(key if kind == "order" else str(record.order_id) if record else "")
             word = "Order" if kind == "order" else _ON_ORDER[kind][1]
-            value = f"{order.matter_name or 'Untitled'} ({order.reference})" if order else None
+            value = f"{order.matter_name or 'Untitled'} ({order.reference})" if order else meta.get("task_name") or meta.get("reference")
         elif kind in {"user", "worker_profile"}:
-            word, value = "Account", names.get(key)
+            word, value = "Account", meta.get("account_name") or meta.get("name") or names.get(key) or meta.get("username") or meta.get("email")
         elif kind in _ON_PERSON:
             record, word = found[kind].get(key), _ON_PERSON[kind][2]
             value = names.get(str(getattr(record, _ON_PERSON[kind][1]))) if record else None
         elif kind in _NAMED:
             record, word = found[kind].get(key), _NAMED[kind][2]
-            value = getattr(record, _NAMED[kind][1]) if record else None
+            value = getattr(record, _NAMED[kind][1]) if record else meta.get(_NAMED[kind][1])
         else:
             return None
         return {"label": word, "value": value} if value else None
 
     def action_label(row: AuditLog) -> str:
-        if row.action != "user.access_changed":
-            return label(row.action)
         meta = row.meta or {}
+        subject = about(row)
+        if row.action != "user.access_changed":
+            if row.entity_type in {"user", "worker_profile"}:
+                name = f"@{meta['username']}" if meta.get("username") else subject["value"] if subject else None
+                if name:
+                    account_actions = {
+                        "user.deleted": f"Deleted {name}'s account",
+                        "user.created": f"Created {name}'s account",
+                        "user.approved": f"Approved {name}'s account",
+                        "user.rejected": f"Rejected {name}'s account",
+                        "user.updated": f"Changed {name}'s account",
+                        "user.invite_resent": f"Sent a new setup link to {name}",
+                        "worker.qualification_reviewed": f"Checked {name}'s qualifications",
+                        "worker.rated": f"Rated {name}",
+                    }
+                    if row.action in account_actions:
+                        return account_actions[row.action]
+            result = label(row.action)
+            if subject:
+                result += f" — {subject['value']}"
+            worker = names.get(str(meta.get("worker_id", "")))
+            if worker and row.action in {"task.assigned", "task.claim_approved", "task.claim_rejected", "task.withdrawn", "task.returned"}:
+                result += f" · {worker}"
+            return result
         name = meta.get("account_name") or names.get(row.entity_id)
         if not name:
             return "Changed access for a removed account"

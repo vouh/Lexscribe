@@ -1,5 +1,13 @@
 @import "tailwindcss";
 
+/* Keep the surrounding page out of focus while a dialog is open. */
+dialog::backdrop,
+.modal-backdrop {
+  background-color: rgb(0 0 0 / 60%);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
 /*
  * LexScribe design tokens — source of truth: docs/System_Design.md#docs-design-design-system
  * Exposed to Tailwind as utilities (bg-navy, text-muted, rounded-card, shadow-card …).

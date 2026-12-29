@@ -46,4 +46,4 @@ def count_profiles(db: Session, status: VerificationStatus) -> int:
 
 
 def all_users(db: Session) -> Sequence[User]:
-    return db.scalars(select(User).order_by(User.created_at.desc())).all()
+    return db.scalars(select(User).where(User.status != UserStatus.DELETED).order_by(User.created_at.desc())).all()

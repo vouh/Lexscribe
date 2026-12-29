@@ -63,7 +63,7 @@ export function RolesView() {
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   return <div className="space-y-6">
     <AssignRole {...data} onSaved={reload} />
-    <RoleLibrary {...data} refreshing={loading} onChanged={reload} />
+    <RoleLibrary {...data} onChanged={reload} />
   </div>;
 }
 
@@ -167,7 +167,7 @@ function AssignRole({ permissions, roles, staff, onSaved }: Data & { onSaved: ()
   </section>;
 }
 
-function RoleLibrary({ permissions, roles, staff, refreshing, onChanged }: Data & { refreshing: boolean; onChanged: () => void }) {
+function RoleLibrary({ permissions, roles, staff, onChanged }: Data & { onChanged: () => void }) {
   const confirm = useConfirm();
   const manage = !!useSession()?.super_admin;
   const [editing, setEditing] = useState<AccessRole | "new" | null>(null);
@@ -204,7 +204,6 @@ function RoleLibrary({ permissions, roles, staff, refreshing, onChanged }: Data 
     <section className={cn(panel, "flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6")}>
       <h3 className="font-display text-lg text-navy">Role library</h3>
       <div className="flex gap-2">
-        <button type="button" onClick={onChanged} disabled={refreshing} className={ghostPill}>{refreshing ? "Refreshing…" : "Refresh"}</button>
         {manage && <button type="button" onClick={() => edit("new")} className={solidPill}><Plus className="size-4" aria-hidden />Add role</button>}
       </div>
     </section>

@@ -158,6 +158,7 @@ export const adminApi = {
     api<ManagedUserCreateResult>("/admin/users", { method: "POST", ...json(body) }),
   updateUser: (id: string, body: { role?: string; skills?: string[]; status?: string; ai_enabled?: boolean }) =>
     api<ManagedUser>(`/admin/users/${id}`, { method: "PATCH", ...json(body) }),
+  deleteUsers: (ids: string[]) => api<{ deleted: number }>("/admin/users/delete", { method: "POST", ...json({ ids }) }),
   approveUser: (id: string, role: string) =>
     api<ManagedUser>(`/admin/users/${id}/approve`, { method: "POST", ...json({ role }) }),
   rejectUser: (id: string) => api<{ ok: boolean; deleted: boolean }>(`/admin/users/${id}/reject`, { method: "POST" }),
@@ -251,14 +252,9 @@ export const adminApi = {
   unassignPaymentTier: (worker_ids: string[]) =>
     api(`/admin/payment-tiers/unassign`, { method: "POST", ...json({ worker_ids }) }),
 
-  wallets: () => api<AdminWallet[]>("/admin/wallets"),
-  walletTransactions: (workerId: string) => api(`/admin/wallets/${workerId}/transactions`),
-  walletAdjust: (body: { worker_id: string; amount: number; note?: string }) =>
-    api("/admin/wallets/adjustments", { method: "POST", ...json(body) }),
-  walletPayout: (body: { worker_id: string; amount: number; note?: string }) =>
-    api("/admin/wallets/payouts", { method: "POST", ...json(body) }),
-  pushPayable: (worker_ids?: string[]) =>
-    api("/admin/wallets/push-payable", { method: "POST", ...json({ worker_ids: worker_ids ?? null }) }),
+  walletAdjust: (body: WalletEntry) => api("/admin/wallets/adjustments", { method: "POST", ...json(body) }),
+  walletPayout: (body: WalletEntry) => api("/admin/wallets/payouts", { method: "POST", ...json(body) }),
+  pushPayable: (worker_ids: string[] | null = null) => api<{ credited: number; skipped: number; errors: string[] }>("/admin/wallets/push-payable", { method: "POST", ...json({ worker_ids }) }),
 
   resources: () => api<ResourceNote[]>("/admin/resources"),
   createResource: (body: {
@@ -273,6 +269,8 @@ export const adminApi = {
     api<ResourceNote>(`/admin/resources/${id}`, { method: "PATCH", ...json(body) }),
   deleteResource: (id: string) => api<{ ok: boolean }>(`/admin/resources/${id}`, { method: "DELETE" }),
 };
+
+type WalletEntry = { worker_id: string; amount: number; note?: string };
 
 export type ResourceNote = {
   id: string;
@@ -296,13 +294,3 @@ export type PaymentTier = {
   applies_to: string;
 };
 
-export type AdminWallet = {
-  id: string;
-  worker_id: string;
-  worker_name: string;
-  worker_email: string;
-  pay_tier: string;
-  balance: number;
-  currency: string;
-  updated_at: string | null;
-};

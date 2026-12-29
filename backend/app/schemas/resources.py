@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class ResourceNoteOut(BaseModel):
@@ -70,9 +70,20 @@ class ResourceUploadIn(BaseModel):
     filename: str = Field(min_length=1, max_length=200)
     mime_type: Literal[
         "application/pdf",
+        "application/msword",
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "image/png",
         "image/jpeg",
         "image/webp",
+        "audio/mpeg",
+        "audio/wav",
+        "audio/mp4",
+        "audio/ogg",
     ]
-    size_bytes: int = Field(gt=0, le=10_000_000)
+    size_bytes: int = Field(gt=0, le=50_000_000)
+
+    @model_validator(mode="after")
+    def documents_are_smaller(self):
+        if not self.mime_type.startswith("audio/") and self.size_bytes > 10_000_000:
+            raise ValueError("Documents and images can be up to 10 MB")
+        return self

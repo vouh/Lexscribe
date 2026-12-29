@@ -20,6 +20,8 @@ class UserStatus(StrEnum):
     ACTIVE = "active"
     PENDING = "pending"
     SUSPENDED = "suspended"
+    # Deleted for good, but the row stays because orders, pay or the audit log still name this person.
+    DELETED = "deleted"
 
 
 class TranscriptType(StrEnum):

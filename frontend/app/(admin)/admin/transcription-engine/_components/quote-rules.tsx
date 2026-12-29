@@ -38,7 +38,6 @@ export function QuoteRulesCard() {
   return (
     <Card className="mb-6">
       <CardTitle>Client quote rules</CardTitle>
-      <p className="mb-4 text-sm text-muted">Used by the public estimator and new orders. Quotes already issued keep their price.</p>
       <form onSubmit={save} onChange={() => setSaved(false)} className="space-y-5 text-sm text-navy">
         {GROUPS.map(([group, title, step]) => (
           <fieldset key={group}>

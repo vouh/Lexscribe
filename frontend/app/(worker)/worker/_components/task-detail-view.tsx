@@ -138,7 +138,7 @@ export function TaskDetailView({ taskId }: { taskId: string }) {
 
       {previewHtml && (
         <div
-          className="fixed inset-0 z-[100] grid place-items-center bg-navy/55 p-4 backdrop-blur-sm"
+          className="modal-backdrop fixed inset-0 z-[100] grid place-items-center p-4"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setPreviewHtml(null);
           }}

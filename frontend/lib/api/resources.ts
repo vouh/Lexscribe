@@ -9,13 +9,17 @@ export type ResourceNote = {
 export type ResourceInput = Pick<ResourceNote, "title" | "body" | "category" | "audience" | "link_url" | "sort_order" | "is_published">;
 const json = (body: unknown) => ({ body: JSON.stringify(body) });
 const types: Record<string, string> = {
-  pdf: "application/pdf", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  pdf: "application/pdf", doc: "application/msword", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp",
+  mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", ogg: "audio/ogg",
 };
+export const RESOURCE_FILE_ACCEPT = Object.keys(types).map((extension) => `.${extension}`).join(",");
 export function validateResourceFile(file: File) {
   const mime = types[file.name.split(".").pop()?.toLowerCase() ?? ""];
-  if (!mime) throw new Error("Choose a PDF, DOCX, PNG, JPEG or WebP file.");
-  if (!file.size || file.size > 10_000_000) throw new Error("Choose a file smaller than 10 MB.");
+  if (!mime) throw new Error("Choose a Word, PDF, image or audio (MP3, WAV, M4A, OGG) file.");
+  const limit = mime.startsWith("audio/") ? 50 : 10;
+  if (!file.size) throw new Error("This file is empty.");
+  if (file.size > limit * 1_000_000) throw new Error(`Choose a file of ${limit} MB or less.`);
   return mime;
 }
 export const resourcesApi = {

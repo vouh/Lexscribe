@@ -345,7 +345,7 @@ def test_audit_log_explains_entries_in_plain_words(client, db):
     db.commit()
     items = {row["action"]: row for row in get(client, admin, "/admin/audit").json()["items"]}
     task = items["task.updated"]
-    assert task["label"] == "Changed a task"
+    assert task["label"] == f"Changed a task — Smith v Jones ({order.reference})"
     assert task["about"] == {"label": "Order", "value": f"Smith v Jones ({order.reference})"}
     assert task["lines"] == [{"label": "Pay", "value": "6.00 USD → 10 USD"}, {"label": "Worker", "value": admin.full_name}]
     scan = items["media.scan_completed"]
@@ -355,6 +355,22 @@ def test_audit_log_explains_entries_in_plain_words(client, db):
     assert get(client, admin, "/admin/audit?q=changed a task").json()["total"] == 1
     assert get(client, admin, "/admin/audit?q=task.updated").json()["total"] == 1
     assert audit_text.label("something.new_here") == "Something new here"
+
+
+def test_audit_names_removed_entities_from_saved_details(db):
+    from app.models import AuditLog
+    from app.services import audit_text
+
+    cases = [
+        ("user.deleted", "user", {"username": "former_worker", "name": "Former Worker"}, "Deleted @former_worker's account"),
+        ("role.deleted", "access_role", {"name": "Operations Manager"}, "Deleted a role — Operations Manager"),
+        ("resource.deleted", "resource_note", {"title": "Formatting guide"}, "Deleted a resource — Formatting guide"),
+        ("contact.deleted", "contact_message", {"name": "Jane Doe"}, "Deleted an enquiry — Jane Doe"),
+        ("task.deleted", "assignment", {"task_name": "Civil deposition"}, "Deleted a task — Civil deposition"),
+    ]
+    for action, kind, meta, expected in cases:
+        row = AuditLog(action=action, entity_type=kind, entity_id=str(uuid.uuid4()), meta=meta)
+        assert audit_text.explain(db, [row])[0]["label"] == expected
 
 
 def test_quote_rules_change_estimates_but_not_issued_quotes(client, db):

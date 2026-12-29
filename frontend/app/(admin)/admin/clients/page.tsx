@@ -1,5 +1,7 @@
 "use client";
 
+import { FloatingSearch } from "@/components/ui/floating-search";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { adminApi, type ManagedUser } from "@/lib/api/admin";
@@ -29,8 +31,8 @@ export default function ClientsPage() {
     && `${user.full_name} ${user.username} ${user.email}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <div className="space-y-4">
     <div className="flex flex-wrap gap-3">
-      <label className="min-w-48 flex-1 text-sm text-navy">Search clients<input type="search" className={inputClass} value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <label className="text-sm text-navy">Status<select className={inputClass} value={status} onChange={(event) => setStatus(event.target.value)}>
+      <FloatingSearch value={query} onChange={setQuery} label="Search clients" placeholder="Search clients" />
+      <label className="text-sm text-navy"><span className="sr-only">Status</span><select className={`${inputClass} mt-0!`} value={status} onChange={(event) => setStatus(event.target.value)}>
         <option value="">All statuses</option><option value="active">Active</option><option value="pending">Pending</option><option value="suspended">Suspended</option>
       </select></label>
     </div>

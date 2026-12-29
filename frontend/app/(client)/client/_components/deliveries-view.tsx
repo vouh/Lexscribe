@@ -1,5 +1,7 @@
 "use client";
 
+import { FloatingSearch } from "@/components/ui/floating-search";
+
 import { useState } from "react";
 import { FileText } from "lucide-react";
 import { Card, EmptyState } from "@/components/ui/primitives";
@@ -27,7 +29,7 @@ export function DeliveriesView() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end gap-3 text-sm text-navy">
-        <label className="min-w-52 flex-1"><span className="sr-only">Search</span><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search transcripts" className={inputClass} /></label>
+        <FloatingSearch value={query} onChange={setQuery} label="Search transcripts" placeholder="Search transcripts" />
         <label><span className="sr-only">Status</span><select value={status} onChange={(e) => setStatus(e.target.value)} className={inputClass}><option value="">All statuses</option><option value="unpaid">Pending payment</option><option value="finalised">Finalised</option></select></label>
       </div>
       <Card>

@@ -53,20 +53,20 @@ export type AdminOrder = Omit<Order, "revisions"> & {
   margin: Margin;
   history: AuditRow[];
 };
+/** `retained` is the part still on hold. The four parts and anything not approved add up to `amount`. */
 export type PayrollRow = {
-  id: string; order_id: string; reference: string; worker_id: string; worker: string; role: string; currency: string; amount: string;
-  retained: string; release_at: string | null; status: string; paid_at: string | null;
+  id: string; order_id: string; reference: string; matter_name: string | null; worker_id: string; worker: string; role: string; currency: string;
+  amount: string; on_balance: string; ready: string; retained: string; disputed: string; release_at: string | null; status: string; paid_at: string | null;
 };
-export type StripeLog = {
-  /** Which Stripe key the server has. `off`: none, so clients cannot pay by card. */
-  mode: "off" | "test" | "live";
-  webhook_configured: boolean;
-  total: number;
-  items: {
-    id: string; at: string; event_id: string; outcome: "paid" | "failed" | "expired" | "refunded" | "problem"; stage: string | null;
-    amount: string; currency: string; payment_intent_id: string | null; reason: string | null; test: boolean;
-    order_id: string; reference: string; client: string;
-  }[];
+/** Worked out by the server's pay engine. `adds_up` is false when the stored balance and the records disagree. */
+export type PayAccount = {
+  currency: string; in_progress: string; disputed: string; held: string; ready: string; on_balance: string; corrections: string;
+  paid: string; balance: string; earned: string; owed: string; adds_up: boolean;
+};
+export type WorkerPay = PayAccount & { worker_id: string; worker: string; username: string; status: string; /** Their balance is kept in this currency. */ balance_currency: boolean };
+export type PayStatement = {
+  worker_id: string; worker: string; username: string; accounts: PayAccount[]; jobs: PayrollRow[];
+  ledger: { id: string; at: string; kind: string; currency: string; amount: string; balance: string; note: string | null }[];
 };
 export type QuoteRules = { tier_multipliers: Record<string, string>; surcharges: Record<string, string> };
 export type AccountProfile = { email: string; full_name: string; username: string; role: string; created_at: string };
@@ -99,11 +99,11 @@ export const operationsApi = {
   decideRevision: (id: string, approve: boolean, notes: string) =>
     api(`/admin/revisions/${id}/decide`, json("POST", { approve, notes })),
   finance: (query: string) => api<FinanceSummary>(`/admin/finance?${query}`),
-  stripeLog: (query: string) => api<StripeLog>(`/admin/stripe-events?${query}`),
-  margins: () => api<MarginRow[]>("/admin/margins"),
+  margins: (query = "") => api<MarginRow[]>(`/admin/margins?${query}`),
   audit: (query: string) => api<{ total: number; items: AuditEntry[] }>(`/admin/audit?${query}`),
-  payroll: () => api<PayrollRow[]>("/admin/payroll"),
-  releaseRetention: () => api("/admin/payroll/release-retention", json("POST")),
+  payroll: (query = "") => api<PayrollRow[]>(`/admin/payroll?${query}`),
+  workerPay: (query = "") => api<{ workers: WorkerPay[]; totals: PayAccount[] }>(`/admin/worker-pay?${query}`),
+  payStatement: (workerId: string, query = "") => api<PayStatement>(`/admin/worker-pay/${workerId}?${query}`),
   pricing: () => api<{ quote_rules: QuoteRules }>("/public/pricing"),
   saveQuoteRules: (rules: QuoteRules) => api("/admin/commercial-settings/quote-rules", json("PUT", rules)),
 };

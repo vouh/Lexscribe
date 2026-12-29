@@ -1,123 +1,180 @@
 "use client";
 
-import { useRef, useState, type FormEvent } from "react";
-import { BookOpen, Download, Pencil } from "lucide-react";
-import { useConfirm } from "@/components/ui/confirm-modal-provider";
-import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
-import { Badge, Button, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
-import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
-import { resourcesApi, validateResourceFile, type ResourceNote } from "@/lib/api/resources";
-import { useResource } from "@/lib/api/use-resource";
-import { useCan } from "@/lib/auth/access";
-import { errorMessage } from "@/lib/api/worker";
+import { FloatingSearch } from "@/components/ui/floating-search";
 
-const field = "w-full rounded-btn border border-line bg-surface px-3 py-2 text-sm text-navy";
+import { useState, type FormEvent } from "react";
+import { BookOpen, Download, Eye, Pencil, Plus, Trash2 } from "lucide-react";
+import { useConfirm } from "@/components/ui/confirm-modal-provider";
+import { DashboardModal } from "@/components/ui/dashboard-modal";
+import { DataTable, inputClass } from "@/components/ui/data-table";
+import { DeleteSelection, toggleSelected } from "@/components/ui/delete-selection";
+import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
+import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
+import { RESOURCE_FILE_ACCEPT, resourcesApi, validateResourceFile, type ResourceNote } from "@/lib/api/resources";
+import { useResource } from "@/lib/api/use-resource";
+import { errorMessage } from "@/lib/api/worker";
+import { useCan } from "@/lib/auth/access";
+
+type Audience = ResourceNote["audience"];
+const AUDIENCE: Record<Audience, string> = { client: "Clients", worker: "Workers" };
+const filterClass = "rounded-btn border border-line bg-surface px-3 py-2.5 text-sm text-navy";
+const iconButton = "inline-flex rounded-btn border border-line p-2 text-navy hover:bg-cream disabled:opacity-50";
+
+function fileKind(note: ResourceNote) {
+  const mime = note.attachment_mime ?? "";
+  if (!note.attachment_name) return "Text";
+  if (mime.startsWith("audio/")) return "Audio";
+  if (mime.startsWith("image/")) return "Image";
+  return mime === "application/pdf" ? "PDF" : "Word";
+}
+/** Readers only get a file once it has passed the virus scan. */
+const fileBlocked = (note: ResourceNote) => !!note.attachment_name && note.attachment_status !== "clean";
+const statusOf = (note: ResourceNote) => note.is_published ? fileBlocked(note) ? "File not ready" : "Published" : "Draft";
+
 export default function AdminResourcesPage() {
   const confirm = useConfirm();
   const can = useCan();
   const [canEdit, canDelete] = [can("resources.edit"), can("resources.delete")];
-  const [checked, setChecked] = useState<string[]>([]);
   const { data, error, loading, reload } = useResource(() => resourcesApi.list("admin"));
-  const [audience, setAudience] = useState<"client" | "worker">("client");
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [category, setCategory] = useState("guides");
-  const [link, setLink] = useState("");
-  const [publish, setPublish] = useState(true);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [sortOrder, setSortOrder] = useState(0);
+  const [search, setSearch] = useState("");
+  const [audience, setAudience] = useState("");
+  const [category, setCategory] = useState("");
+  const [status, setStatus] = useState("");
+  const [checked, setChecked] = useState<string[]>([]);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [form, setForm] = useState<ResourceNote | "new" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const all = data ?? [];
+  const needle = search.trim().toLowerCase();
+  const notes = all.filter((note) => (!audience || note.audience === audience) && (!category || note.category === category)
+    && (!status || statusOf(note) === status)
+    && (!needle || `${note.title} ${note.body} ${note.category} ${note.attachment_name ?? ""}`.toLowerCase().includes(needle)));
+  const open = all.find((note) => note.id === viewing);
+
+  async function act(work: () => Promise<unknown>, done?: string) {
+    setBusy(true); setFailure(null); setNotice(null);
+    try { await work(); if (done) setNotice(done); } catch (cause) { setFailure(errorMessage(cause)); } finally { setBusy(false); reload(); }
+  }
+  async function remove(ids: string[]) {
+    const one = ids.length === 1;
+    if (!await confirm({
+      title: one ? "Delete resource?" : `Delete ${ids.length} resources?`,
+      message: `${one ? `“${all.find((note) => note.id === ids[0])?.title}”` : "The selected resources"} will be removed for everyone. This can't be undone.`,
+      confirmLabel: "Delete", tone: "danger",
+    })) return;
+    await act(async () => { await resourcesApi.removeMany(ids); setChecked((now) => now.filter((id) => !ids.includes(id))); },
+      one ? "Resource deleted." : `${ids.length} resources deleted.`);
+  }
+
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center gap-3">
+      <FloatingSearch value={search} onChange={setSearch} label="Search resources" placeholder="Search resources" />
+      <select aria-label="Audience" value={audience} onChange={(e) => setAudience(e.target.value)} className={filterClass}>
+        <option value="">Clients and workers</option><option value="client">Clients</option><option value="worker">Workers</option>
+      </select>
+      <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} className={filterClass}>
+        <option value="">All categories</option>{[...new Set(all.map((note) => note.category))].sort().map((name) => <option key={name}>{name}</option>)}
+      </select>
+      <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className={filterClass}>
+        <option value="">All statuses</option>{["Published", "Draft", "File not ready"].map((name) => <option key={name}>{name}</option>)}
+      </select>
+      {canEdit && <Button onClick={() => { setFailure(null); setNotice(null); setForm("new"); }}><Plus className="size-4" aria-hidden />Add resource</Button>}
+    </div>
+    {!open && <InlineError message={failure} />}
+    {notice && <p role="status" className="rounded-btn bg-success-tint px-4 py-3 text-sm text-success-ink">{notice}</p>}
+    {loading && !data ? <LoadingCard rows={5} /> : error || !data ? <ErrorCard error={error} onRetry={reload} /> : <Card>
+      {!notes.length ? <EmptyState icon={BookOpen} title={all.length ? "No resources match your filters" : "No resources yet"} description="" /> : <>
+        {canDelete && <div className="mb-4"><DeleteSelection ids={notes.map((note) => note.id)} selected={checked} onChange={setChecked} onDelete={(ids) => void remove(ids)} busy={busy} /></div>}
+        <DataTable headers={[...(canDelete ? ["Select"] : []), "Title", "For", "Category", "Type", "Status", "Actions"]} minWidth={820}>
+          {notes.map((note) => <tr key={note.id}>
+            {canDelete && <td><input type="checkbox" aria-label={`Select ${note.title}`} checked={checked.includes(note.id)} disabled={busy} onChange={() => setChecked((now) => toggleSelected(now, note.id))} /></td>}
+            <td className="font-semibold">{note.title}</td>
+            <td>{AUDIENCE[note.audience]}</td>
+            <td className="capitalize">{note.category}</td>
+            <td>{fileKind(note)}</td>
+            <td><Badge tone={statusOf(note) === "Published" ? "success" : "neutral"}>{statusOf(note)}</Badge></td>
+            <td><div className="flex gap-2">
+              <button type="button" title="View" aria-label={`View ${note.title}`} onClick={() => { setFailure(null); setViewing(note.id); }} className={iconButton}><Eye className="size-4" aria-hidden /></button>
+              {canEdit && <button type="button" title="Edit" aria-label={`Edit ${note.title}`} disabled={busy} onClick={() => { setFailure(null); setNotice(null); setForm(note); }} className={iconButton}><Pencil className="size-4" aria-hidden /></button>}
+              {canDelete && <button type="button" title="Delete" aria-label={`Delete ${note.title}`} disabled={busy} onClick={() => void remove([note.id])} className={iconButton}><Trash2 className="size-4" aria-hidden /></button>}
+            </div></td>
+          </tr>)}
+        </DataTable></>}
+    </Card>}
+
+    {open && <DashboardModal title={open.title} onClose={() => setViewing(null)}>
+      <div className="space-y-4 text-sm">
+        <p className="text-muted">{AUDIENCE[open.audience]} · <span className="capitalize">{open.category}</span> · {statusOf(open)}</p>
+        <p className="whitespace-pre-wrap break-words leading-relaxed">{open.body}</p>
+        {open.link_url && <p className="break-all">Related link: <a href={open.link_url} target="_blank" rel="noopener noreferrer" className="font-semibold text-violet hover:underline">{open.link_url}</a></p>}
+        {open.attachment_name && <p className="break-words text-muted">File: {open.attachment_name}{open.attachment_status === "infected" ? " (failed the virus scan, so nobody can open it)" : fileBlocked(open) ? " (not checked for viruses yet)" : ""}</p>}
+        <InlineError message={failure} />
+        <div className="flex flex-wrap gap-2">
+          {open.attachment_status === "clean" && <Button variant="secondary" disabled={busy} onClick={() => void act(() => resourcesApi.download("admin", open.id))}><Download className="size-4" aria-hidden />Download file</Button>}
+          {canEdit && open.attachment_status === "pending" && <Button variant="secondary" disabled={busy} onClick={() => void act(() => resourcesApi.verify(open.id))}>Check file again</Button>}
+          {canEdit && <Button disabled={busy} onClick={() => { setViewing(null); setFailure(null); setNotice(null); setForm(open); }}><Pencil className="size-4" aria-hidden />Edit</Button>}
+        </div>
+      </div>
+    </DashboardModal>}
+    {form && <ResourceForm note={form === "new" ? null : form} audience={(audience || "client") as Audience} onChanged={reload} onClose={() => setForm(null)}
+      onSaved={(message) => { setForm(null); setNotice(message); reload(); }} />}
+  </div>;
+}
+
+function ResourceForm({ note, audience: startAudience, onClose, onSaved, onChanged }: {
+  note: ResourceNote | null; audience: Audience; onClose: () => void; onSaved: (message: string) => void; onChanged: () => void;
+}) {
+  // Set once a new resource is stored, so trying a failed upload again doesn't add it twice.
+  const [saved, setSaved] = useState(note);
+  const [audience, setAudience] = useState<Audience>(note?.audience ?? startAudience);
+  const [title, setTitle] = useState(note?.title ?? "");
+  const [body, setBody] = useState(note?.body ?? "");
+  const [category, setCategory] = useState(note?.category ?? "guides");
+  const [link, setLink] = useState(note?.link_url ?? "");
+  const [publish, setPublish] = useState(note?.is_published ?? true);
   const [file, setFile] = useState<File | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
-  function reset() {
-    setEditing(null); setTitle(""); setBody(""); setCategory("guides"); setLink(""); setPublish(true); setFile(null); setSortOrder(0);
-    if (fileInput.current) fileInput.current.value = "";
-  }
-  function edit(note: ResourceNote) {
-    setEditing(note.id); setAudience(note.audience); setTitle(note.title); setBody(note.body);
-    setCategory(note.category); setLink(note.link_url ?? ""); setPublish(note.is_published); setSortOrder(note.sort_order); setFile(null); setFailure(null);
-    if (fileInput.current) fileInput.current.value = "";
-  }
-  async function save(e: FormEvent) {
-    e.preventDefault(); setBusy(true); setFailure(null);
+  async function save(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setFailure(null);
     try {
-      if (file) validateResourceFile(file);
-      const input = { title: title.trim(), body: body.trim() || "Download the attached resource.", category: category.trim() || "general",
-        audience, link_url: link.trim() || null, is_published: file ? false : publish, sort_order: sortOrder };
-      const note = editing ? await resourcesApi.update(editing, input) : await resourcesApi.create(input);
-      setEditing(note.id);
+      const input = { title: title.trim(), body: body.trim() || "Download the attached file.", category, audience, link_url: link.trim() || null,
+        // A new resource stays a draft until its file has arrived and been checked.
+        is_published: file ? publish && !!saved?.is_published : publish, sort_order: saved?.sort_order ?? 0 };
+      const stored = saved ? await resourcesApi.update(saved.id, input) : await resourcesApi.create(input);
+      setSaved(stored);
       if (file) {
-        await resourcesApi.upload(note.id, file);
-        await resourcesApi.update(note.id, { is_published: publish });
+        await resourcesApi.upload(stored.id, file);
+        if (stored.is_published !== publish) await resourcesApi.update(stored.id, { is_published: publish });
       }
-      reset();
-    } catch (e) { setFailure(errorMessage(e)); } finally { setBusy(false); reload(); }
+      onSaved(note ? "Changes saved." : publish ? "Resource published." : "Draft saved.");
+    } catch (cause) { setFailure(errorMessage(cause)); setBusy(false); onChanged(); }
   }
-  async function act(work: () => Promise<unknown>) {
-    setBusy(true); setFailure(null);
-    try { await work(); } catch (e) { setFailure(errorMessage(e)); } finally { setBusy(false); reload(); }
-  }
-  async function remove(note: ResourceNote) {
-    if (!await confirm({ title: "Delete resource?", message: `Remove “${note.title}” from the library?`, confirmLabel: "Delete", cancelLabel: "Cancel", tone: "danger" })) return;
-    await act(() => resourcesApi.remove(note.id));
-    if (editing === note.id) reset();
-  }
-  async function removeMany(ids: string[]) {
-    if (!await confirm({ title: "Delete resources?", message: `Remove ${ids.length} selected resources from the library?`, confirmLabel: "Delete", tone: "danger" })) return;
-    await act(async () => { await resourcesApi.removeMany(ids); setChecked([]); if (editing && ids.includes(editing)) reset(); });
-  }
-  const notes = data?.filter(note => note.audience === audience) ?? [];
-  return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm text-muted">Publish guides and files to the client or worker dashboard.</p>
-      <select aria-label="Resource audience" value={audience} disabled={busy} onChange={e => { reset(); setAudience(e.target.value as typeof audience); }} className={field + " sm:w-auto"}>
-        <option value="client">Client resources</option><option value="worker">Worker resources</option>
-      </select>
-    </div>
-    <InlineError message={failure} />
-    <div className="grid gap-6 xl:grid-cols-[1.4fr_1fr]">
-      <Card><CardTitle>{audience === "client" ? "Client library" : "Worker library"}</CardTitle>
-        {canDelete && <div className="mb-3"><DeleteSelection ids={notes.map(note => note.id)} selected={checked} onChange={setChecked} onDelete={ids => void removeMany(ids)} busy={busy} /></div>}
-        {loading && !data ? <LoadingCard rows={3} /> : error || !data ? <ErrorCard error={error} onRetry={reload} /> : !notes.length
-          ? <EmptyState icon={BookOpen} title="No resources yet" description="Add a guide, document or useful link." />
-          : <ul className="divide-y divide-line-neutral">{notes.map(note => <li key={note.id} className="space-y-3 py-4">
-            {canDelete && <label className="flex items-center gap-2 text-xs text-muted"><input type="checkbox" aria-label={`Select ${note.title}`} checked={checked.includes(note.id)} disabled={busy} onChange={() => setChecked(value => toggleSelected(value, note.id))} />Select</label>}
-            <div className="flex items-start justify-between gap-3"><div><h2 className="font-semibold text-navy">{note.title}</h2>
-              <p className="mt-1 line-clamp-2 whitespace-pre-wrap text-sm text-muted">{note.body}</p>
-              <p className="mt-2 text-xs text-muted">{note.category}{note.attachment_name ? ` · ${note.attachment_name} · ${note.attachment_status}` : ""}</p></div>
-              <Badge tone={note.is_published && (!note.attachment_name || note.attachment_status === "clean") ? "success" : "neutral"}>
-                {note.attachment_status && note.attachment_status !== "clean" ? "Awaiting verified file" : note.is_published ? "Published" : "Draft"}
-              </Badge>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {canEdit && <><Button variant="ghost" disabled={busy} onClick={() => edit(note)}><Pencil className="size-3.5" />Edit</Button>
-              <Button variant="ghost" disabled={busy || (!!note.attachment_name && note.attachment_status !== "clean")}
-                onClick={() => void act(() => resourcesApi.update(note.id, { is_published: !note.is_published }))}>{note.is_published ? "Hide" : "Publish"}</Button></>}
-              {canEdit && note.attachment_status === "pending" && <Button variant="ghost" disabled={busy} onClick={() => void act(() => resourcesApi.verify(note.id))}>Retry verification</Button>}
-              {note.attachment_status === "clean" && <Button variant="ghost" disabled={busy} onClick={() => void act(() => resourcesApi.download("admin", note.id))}><Download className="size-3.5" />File</Button>}
-              {canDelete && <Button variant="ghost" disabled={busy} onClick={() => void remove(note)}>Delete</Button>}
-            </div>
-          </li>)}</ul>}
-      </Card>
-      {canEdit && <Card><CardTitle>{editing ? "Edit resource" : "Add resource"}</CardTitle>
-        <form onSubmit={save} className="space-y-3 text-sm text-navy">
-          <label className="block">Title<input value={title} onChange={e => setTitle(e.target.value)} required minLength={2} maxLength={200} className={field} /></label>
-          <label className="block">Description<textarea value={body} onChange={e => setBody(e.target.value)} required={!file} rows={4} className={field} /></label>
-          <label className="block">Category<select value={category} onChange={e => setCategory(e.target.value)} className={field}>
-            {[...new Set(["guides", "forms", "policy", "general", ...(audience === "worker" ? ["escalation", "nda"] : []), category])].map(c => <option key={c}>{c}</option>)}
-          </select></label>
-          <label className="block">Related link (optional)<input value={link} onChange={e => setLink(e.target.value)} className={field} placeholder="https://… or an internal page" /></label>
-          <label className="block">File (optional)<input ref={fileInput} type="file" accept=".pdf,.docx,.png,.jpg,.jpeg,.webp" className="mt-1 block w-full text-sm" onChange={e => {
-            const next = e.target.files?.[0] ?? null;
-            try { if (next) validateResourceFile(next); setFile(next); setFailure(null); } catch (error) { setFailure(errorMessage(error)); setFile(null); e.target.value = ""; }
-          }} /><span className="mt-1 block text-xs text-muted">PDF, DOCX or images · up to 10 MB</span></label>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={publish} onChange={e => setPublish(e.target.checked)} />Publish to {audience === "client" ? "clients" : "workers"}</label>
-          <div className="flex flex-wrap gap-2"><Button disabled={busy || title.trim().length < 2 || (!body.trim() && !file)}>{busy ? "Saving…" : "Save resource"}</Button>
-            {editing && <Button variant="secondary" type="button" disabled={busy} onClick={reset}>Cancel edit</Button>}</div>
-        </form>
-      </Card>}
-    </div>
-  </div>;
+
+  const categories = [...new Set(["guides", "forms", "policy", "general", ...(audience === "worker" ? ["escalation", "nda"] : []), category])];
+  return <DashboardModal title={note ? "Edit resource" : "Add resource"} onClose={() => { if (!busy) onClose(); }}>
+    <form onSubmit={save} className="space-y-4 text-sm">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block">For<select value={audience} onChange={(e) => setAudience(e.target.value as Audience)} className={inputClass}><option value="client">Clients</option><option value="worker">Workers</option></select></label>
+        <label className="block">Category<select value={category} onChange={(e) => setCategory(e.target.value)} className={inputClass}>{categories.map((name) => <option key={name}>{name}</option>)}</select></label>
+      </div>
+      <label className="block">Title<input value={title} onChange={(e) => setTitle(e.target.value)} required minLength={2} maxLength={200} className={inputClass} /></label>
+      <label className="block">Text<textarea value={body} onChange={(e) => setBody(e.target.value)} required={!file} rows={9} className={inputClass} /></label>
+      <label className="block">File (optional)<input type="file" accept={RESOURCE_FILE_ACCEPT} disabled={busy} className="mt-1 block w-full text-sm" onChange={(e) => {
+        const next = e.target.files?.[0] ?? null;
+        try { if (next) validateResourceFile(next); setFile(next); setFailure(null); } catch (cause) { setFailure(errorMessage(cause)); setFile(null); e.target.value = ""; }
+      }} /><span className="mt-1 block text-xs text-muted">{saved?.attachment_name ? `Current file: ${saved.attachment_name}. Choosing another replaces it. ` : ""}Word, PDF or image up to 10 MB, audio up to 50 MB</span></label>
+      <label className="block">Related link (optional)<input value={link} onChange={(e) => setLink(e.target.value)} maxLength={500} className={inputClass} placeholder="https://… or an internal page" /></label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} />Show this to {audience === "client" ? "clients" : "workers"}</label>
+      <InlineError message={failure} />
+      <div className="flex flex-wrap justify-end gap-2">
+        <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
+        <Button disabled={busy || title.trim().length < 2 || (!body.trim() && !file)}>{busy ? file ? "Uploading…" : "Saving…" : "Save"}</Button>
+      </div>
+    </form>
+  </DashboardModal>;
 }

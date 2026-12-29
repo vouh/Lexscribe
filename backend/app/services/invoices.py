@@ -16,6 +16,7 @@ from app.models.production import Quote
 from app.models.support import EmailOutbox
 from app.payments.terms import next_payment
 from app.services import intake, notify, stages
+from app.services.date_range import DateRange
 
 
 def current(db, order):
@@ -38,6 +39,8 @@ def _delivery(db, quote_id):
 
 
 def out(db, order, quote, client):
+    if not intake.reviewed_quote(quote):
+        raise Conflict("This order is awaiting a quote. Create an invoice first.")
     stage = stages.current(db, order, quote)
     return {"id": str(quote.id), "number": number(order, quote), "order_id": str(order.id),
             "reference": order.reference, "matter_name": order.matter_name,
@@ -61,9 +64,14 @@ def get(db, quote_id):
     return out(db, order, quote, db.get(User, order.client_id))
 
 
-def list_invoices(db, *, q="", status="all", offset=0, limit=50):
+def list_invoices(db, *, q="", status="all", offset=0, limit=50, **period):
     latest = select(Quote.id).where(Quote.order_id == Order.id).order_by(Quote.created_at.desc(), Quote.id.desc()).correlate(Order).limit(1).scalar_subquery()
     query = select(Order, Quote, User).join(Quote, Quote.id == func.coalesce(Order.accepted_quote_id, latest)).join(User, User.id == Order.client_id)
+    # Automatic estimates are not issued invoices and quote_out intentionally hides them.
+    # Filter before pagination so every returned row has usable billing details.
+    query = query.where(or_(Quote.breakdown["reviewed"].as_boolean().is_(True),
+                            Quote.payment_status.in_(["paid", "deposit_paid", "secured", "refunded"])))
+    query = query.where(*DateRange(**period).conditions(Quote.created_at))
     if q.strip():
         term = f"%{q.strip()}%"
         query = query.where(or_(Order.reference.ilike(term), Order.matter_name.ilike(term), User.full_name.ilike(term), User.email.ilike(term)))

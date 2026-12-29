@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import uuid
 
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, object_session
 
 from app import audit
 from app.core.errors import Conflict, DomainError, Forbidden, NotFound
-from app.models import User, WorkerProfile
-from app.models.enums import ADMIN_ROLES, WORKER_ROLES, UserRole, UserStatus
+from app.models import Assignment, Notification, Order, PayrollRecord, TaskClaim, User, Wallet, WorkerProfile
+from app.models.base import Base
+from app.models.enums import ADMIN_ROLES, WORKER_ROLES, AssignmentStatus, PayrollStatus, UserRole, UserStatus
+from app.models.support import SupportMessageHidden
 from app.repositories import users as users_repo
 from app.schemas.admin_users import (
     ApproveUserIn,
@@ -24,7 +27,7 @@ from app.schemas.admin_users import (
 )
 from app.security.auth.invite import deliver_account_invite, generate_placeholder_password, mint_invite_url
 from app.security.auth.passwords import hash_password
-from app.services import access, roles
+from app.services import access, intake, roles, stages
 
 # Who may assign which roles. Admins can create other admins and any operational role.
 # Only an existing super admin can grant super_admin. Certifier is retired: old accounts keep it, nobody new gets it.
@@ -151,7 +154,7 @@ def create_user(db: Session, actor: User, body: ManagedUserIn) -> ManagedUserCre
         action="user.created",
         entity_type="user",
         entity_id=user.id,
-        meta={"role": role.value, "email": email, "send_invite": send_invite},
+        meta={"role": role.value, "email": email, "send_invite": send_invite, "username": user.username, "account_name": user.full_name},
     )
     db.commit()
     db.refresh(user)
@@ -226,8 +229,8 @@ def update_user(db: Session, actor: User, user_id: uuid.UUID, body: ManagedUserP
         changes["skills"] = ", ".join(profile.skills) or "none"
     if body.status is not None:
         status = _status(body.status)
-        if status == UserStatus.PENDING:
-            raise DomainError("Cannot set status back to pending", code="INVALID_STATUS")
+        if status in (UserStatus.PENDING, UserStatus.DELETED):
+            raise DomainError(f"Cannot set status to {status.value}", code="INVALID_STATUS")
         if status != user.status:
             changes["status"] = f"{user.status.value} -> {status.value}"
             user.status = status
@@ -241,7 +244,8 @@ def update_user(db: Session, actor: User, user_id: uuid.UUID, body: ManagedUserP
         changes["ai_enabled"] = "enabled" if body.ai_enabled else "disabled"
 
     if changes:
-        audit.record(db, actor_id=actor.id, action="user.updated", entity_type="user", entity_id=user.id, meta=changes)
+        audit.record(db, actor_id=actor.id, action="user.updated", entity_type="user", entity_id=user.id,
+                     meta={**changes, "account_name": user.full_name})
         db.commit()
         db.refresh(user)
     return ManagedUserOut(**_out(user))
@@ -266,7 +270,7 @@ def approve_user(db: Session, actor: User, user_id: uuid.UUID, body: ApproveUser
         action="user.approved",
         entity_type="user",
         entity_id=user.id,
-        meta={"role": role.value},
+        meta={"role": role.value, "username": user.username, "account_name": user.full_name},
     )
     db.commit()
     db.refresh(user)
@@ -289,18 +293,91 @@ def reject_user(db: Session, actor: User, user_id: uuid.UUID) -> dict:
         action="user.rejected",
         entity_type="user",
         entity_id=user.id,
-        meta={"email": user.email},
+        meta={"email": user.email, "username": user.username, "account_name": user.full_name},
     )
     db.delete(user)
     db.commit()
     return {"ok": True, "deleted": True}
 
 
+def delete_blocker(db: Session, user: User) -> str | None:
+    """What has to be finished before this account can go, or None."""
+    finished = (AssignmentStatus.COMPLETED, AssignmentStatus.DECLINED)
+    if db.scalar(select(Assignment.id).where(Assignment.worker_id == user.id, Assignment.status.not_in(finished)).limit(1)):
+        return "they have an unfinished task. Take it back or give it to someone else first"
+    if db.scalar(select(TaskClaim.id).where(TaskClaim.worker_id == user.id, TaskClaim.status == "pending").limit(1)):
+        return "they asked to take a task. Answer that first"
+    owed = db.scalar(select(PayrollRecord.id).where(PayrollRecord.worker_id == user.id, PayrollRecord.status != PayrollStatus.PAID).limit(1))
+    if owed or db.scalar(select(Wallet.id).where(Wallet.worker_id == user.id, Wallet.balance != 0).limit(1)):
+        return "their pay isn't settled yet"
+    for order in db.scalars(select(Order).where(Order.client_id == user.id)):
+        if not intake.company_owned(db, order) and stages.current(db, order) != "finalised":
+            return f"order {order.reference} isn't finalised"
+    return None
+
+
+# Rows that belong to the account alone and go with it.
+_OWN_TABLES = {"user_access_roles", "worker_profiles", "notifications", SupportMessageHidden.__tablename__}
+
+
+def _has_records(db: Session, user: User) -> bool:
+    """Whether orders, work, pay, messages or the audit log still point at this person."""
+    for table in Base.metadata.sorted_tables:
+        if table.name in _OWN_TABLES:
+            continue
+        for column in table.columns:
+            if any(key.column.table.name == "users" for key in column.foreign_keys) and db.scalar(
+                select(column).where(column == user.id).limit(1)
+            ):
+                return True
+    return False
+
+
+def _remove(db: Session, user: User) -> None:
+    roles.clear(db, user)
+    db.execute(delete(Notification).where(Notification.user_id == user.id))
+    if not _has_records(db, user):
+        db.execute(delete(SupportMessageHidden).where(SupportMessageHidden.user_id == user.id))
+        if user.worker_profile is not None:
+            db.delete(user.worker_profile)
+            # Remove the profile first, then reload the relationship as empty.
+            # Otherwise deleting a loaded user tries to null the profile's primary key.
+            db.flush()
+            db.expire(user, ["worker_profile"])
+        db.delete(user)
+        return
+    # Past records keep the name. Signing in and contact details go, and the email and username can be used again.
+    user.status = UserStatus.DELETED
+    user.email = f"deleted-{user.id.hex}@deleted.invalid"
+    user.username = f"deleted-{user.id.hex}"
+    user.auth_provider_id = f"deleted:{user.id.hex}"
+    user.password_hash = None
+    if profile := user.worker_profile:
+        profile.phone = profile.residence = profile.mobile_money_name = profile.mobile_money_provider = None
+
+
+def delete_users(db: Session, actor: User, ids: list[uuid.UUID]) -> dict:
+    """Delete accounts for good. All of them go or none do."""
+    wanted = sorted(set(ids))
+    db.scalars(select(User).where(User.id.in_(wanted)).order_by(User.id).with_for_update()).all()
+    users = [_load_mutable(db, actor, user_id) for user_id in wanted]
+    kept = [f"@{user.username}: {reason}." for user in users if (reason := delete_blocker(db, user))]
+    if kept:
+        raise Conflict("Nothing was deleted. " + " ".join(kept), code="ACCOUNT_IN_USE")
+    for user in users:
+        audit.record(db, actor_id=actor.id, action="user.deleted", entity_type="user", entity_id=user.id,
+                     meta={"username": user.username, "name": user.full_name, "role": user.role.value})  # fmt: skip
+        _remove(db, user)
+        db.flush()
+    db.commit()
+    return {"deleted": len(users)}
+
+
 def _load_mutable(db: Session, actor: User, user_id: uuid.UUID) -> User:
     if actor.role not in ADMIN_ROLES:
         raise Forbidden("Only admins can manage accounts", code="ADMIN_REQUIRED")
     user = db.get(User, user_id)
-    if user is None:
+    if user is None or user.status == UserStatus.DELETED:
         raise NotFound("User not found")
     if user.id == actor.id:
         raise Forbidden("You cannot change your own role or status", code="SELF_CHANGE")

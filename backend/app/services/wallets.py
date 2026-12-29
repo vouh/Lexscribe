@@ -6,16 +6,17 @@ import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.errors import DomainError, NotFound
 from app.models import PayrollRecord, User, Wallet, WalletTransaction, WorkerProfile
 from app.models.enums import WORKER_ROLES, PayrollStatus, UserStatus, WalletTxType
+from app.services import pay_engine
 
 
 def get_or_create_wallet(db: Session, worker_id: uuid.UUID, currency: str = "USD") -> Wallet:
-    w = db.scalar(select(Wallet).where(Wallet.worker_id == worker_id).with_for_update())
+    w = db.scalar(select(Wallet).where(Wallet.worker_id == worker_id).with_for_update().execution_options(populate_existing=True))
     if w:
         return w
     profile = db.get(WorkerProfile, worker_id)
@@ -74,8 +75,12 @@ def me(db: Session, worker: User) -> dict:
 
 
 def list_all(db: Session) -> list[dict]:
+    # Anyone with money on their balance is listed, even when suspended, so they can still be paid.
+    unsettled = select(Wallet.worker_id).where(Wallet.balance != 0)
     workers = db.scalars(
-        select(User).where(User.role.in_(WORKER_ROLES), User.status == UserStatus.ACTIVE)
+        select(User)
+        .where(or_(and_(User.role.in_(WORKER_ROLES), User.status == UserStatus.ACTIVE), User.id.in_(unsettled)))
+        .order_by(User.full_name)
     ).all()
     out = []
     for u in workers:
@@ -129,21 +134,15 @@ def adjust(
 def credit_payroll_record(db: Session, *, admin: User | None, record_id: uuid.UUID) -> dict:
     """Push one payable payroll_record into the worker wallet (idempotent)."""
     r = db.scalar(
-        select(PayrollRecord).where(PayrollRecord.id == record_id).options(selectinload(PayrollRecord.order)).with_for_update()
-    )
+        select(PayrollRecord).where(PayrollRecord.id == record_id).options(selectinload(PayrollRecord.order))
+        .with_for_update().execution_options(populate_existing=True)
+    )  # fmt: skip
     if not r:
         raise NotFound("Payroll record not found")
     if r.status == PayrollStatus.PAID:
         return {"ok": True, "already_credited": True}
     if r.status not in (PayrollStatus.PAYABLE, PayrollStatus.HELD):
         raise DomainError(f"Record status {r.status} is not payable")
-
-    # Net to credit = calculated - retained still held, or full if payable without hold
-    amount = Decimal(str(r.calculated_amount))
-    if r.status == PayrollStatus.HELD and r.retained_amount:
-        amount = amount - Decimal(str(r.retained_amount))
-    if amount <= 0:
-        raise DomainError("Nothing to credit")
 
     existing = db.scalar(
         select(WalletTransaction).where(
@@ -152,10 +151,12 @@ def credit_payroll_record(db: Session, *, admin: User | None, record_id: uuid.UU
             WalletTransaction.tx_type == WalletTxType.PAYROLL_CREDIT,
         )
     )
-    previously_credited = Decimal(str(existing.amount)) if existing else Decimal("0")
-    amount -= previously_credited
+    job = pay_engine.split(r, existing.amount if existing else 0)
+    amount = job.ready
     if amount <= 0:
-        return {"ok": True, "already_credited": True, "transaction_id": str(existing.id)}
+        if existing or job.held:
+            return {"ok": True, "already_credited": True, "transaction_id": str(existing.id) if existing else None}
+        raise DomainError("Nothing to credit")
 
     w = get_or_create_wallet(db, r.worker_id)
     if w.currency != r.currency:
@@ -181,13 +182,8 @@ def credit_payroll_record(db: Session, *, admin: User | None, record_id: uuid.UU
     from app import audit
     audit.record(db, actor_id=admin.id if admin else None, action="payroll.wallet_credited",
                  entity_type="payroll_record", entity_id=r.id, meta={"amount": str(amount), "currency": r.currency})
-    # Mark paid when full amount (including released retention) is credited
-    if r.status == PayrollStatus.PAYABLE and not (r.retained_amount and float(r.retained_amount) > 0):
-        r.status = PayrollStatus.PAID
-        r.paid_at = datetime.now(UTC)
-    elif r.status == PayrollStatus.PAYABLE:
-        # Partial: payable portion pushed; leave status payable until retention released separately
-        pass
+    if not job.held:  # Everything agreed for this job is now on the balance.
+        r.status, r.retained_amount, r.paid_at = PayrollStatus.PAID, Decimal("0"), datetime.now(UTC)
     db.commit()
     return {"ok": True, "already_credited": False, "amount": float(amount), "wallet": wallet_out(w)}
 
@@ -206,23 +202,24 @@ def release_retention(db: Session, admin: User) -> dict:
 
 
 def push_payable(db: Session, *, admin: User, worker_ids: list[uuid.UUID] | None = None) -> dict:
-    """Credit all payable payroll_records (optionally filtered by worker)."""
-    q = select(PayrollRecord).where(PayrollRecord.status == PayrollStatus.PAYABLE)
-    if worker_ids:
+    """Add everything that can be paid now to balances: approved pay less any part still held, and holds that have ended."""
+    q = select(PayrollRecord).where(PayrollRecord.status.in_([PayrollStatus.PAYABLE, PayrollStatus.HELD]))
+    if worker_ids is not None:  # An empty list means nobody, not everybody.
         q = q.where(PayrollRecord.worker_id.in_(worker_ids))
-    records = db.scalars(q).all()
+    added = pay_engine.credits(db)
+    ready = [r.id for r in db.scalars(q) if pay_engine.split(r, added.get(r.id, 0)).ready > 0]
     credited = 0
     skipped = 0
     errors: list[str] = []
-    for r in records:
+    for record_id in ready:
         try:
-            result = credit_payroll_record(db, admin=admin, record_id=r.id)
+            result = credit_payroll_record(db, admin=admin, record_id=record_id)
             if result.get("already_credited"):
                 skipped += 1
             else:
                 credited += 1
         except DomainError as e:
-            errors.append(f"{r.id}: {e.message}")
+            errors.append(f"{record_id}: {e.message}")
     return {"credited": credited, "skipped": skipped, "errors": errors}
 
 

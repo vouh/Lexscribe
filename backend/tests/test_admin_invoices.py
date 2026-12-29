@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from sqlalchemy import func, select
@@ -127,3 +128,32 @@ def test_superadmin_can_be_billed_for_their_own_client_order(client, db):
     options = call(client, admin, "GET", "/admin/invoices/options")
     assert str(owner.id) in {person["id"] for person in options["clients"]}
     assert call(client, admin, "POST", "/admin/invoices", body, status=201)["client_id"] == str(owner.id)
+
+
+def test_unreviewed_estimates_are_not_invoices_and_do_not_break_pagination(client, db):
+    admin, _order, _customer, body = setup(db)
+    issued = call(client, admin, "POST", "/admin/invoices", body, status=201)
+    for breakdown in ({}, {"reviewed": False}, {"estimate": "automatic"}):
+        order = make_order(db, status=OrderStatus.ORDER_RECEIVED, matter_name="Awaiting quote")
+        draft = Quote(order_id=order.id, amount=Decimal("0.06"), currency="USD", breakdown=breakdown,
+                      expires_at=datetime.now(UTC) + timedelta(days=14), payment_status="unpaid")
+        db.add(draft)
+        db.commit()
+        call(client, admin, "GET", f"/admin/invoices/{draft.id}", status=409)
+    listed = call(client, admin, "GET", "/admin/invoices?limit=1")
+    assert [row["id"] for row in listed["items"]] == [issued["id"]]
+    assert listed["has_more"] is False
+    assert listed["items"][0]["quote"]["amount"] == "123.45"
+    assert call(client, admin, "GET", "/admin/invoices?q=Awaiting%20quote")["items"] == []
+
+
+@pytest.mark.parametrize("status", ["paid", "deposit_paid", "secured", "refunded"])
+def test_existing_payment_records_without_review_metadata_remain_visible(client, db, status):
+    admin, order, _customer, _body = setup(db)
+    quote = Quote(order_id=order.id, amount=Decimal("75.00"), currency="USD", breakdown={},
+                  expires_at=datetime.now(UTC) + timedelta(days=14), payment_status=status)
+    db.add(quote)
+    db.commit()
+    listed = call(client, admin, "GET", f"/admin/invoices?status={status}")
+    assert len(listed["items"]) == 1
+    assert listed["items"][0]["quote"]["payment_status"] == status

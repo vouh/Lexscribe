@@ -2,7 +2,6 @@
 
 import hashlib
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal
 
 from sqlalchemy import func, or_, select, true
 
@@ -20,6 +19,7 @@ from app.models.enums import (
 from app.models.production import DeliveryVersion, DeliveryVolume, FormatReport, RevisionRequest
 from app.repositories import transcripts as repo
 from app.repositories.orders import original_recordings
+from app.services import pay_engine
 from app.services.redaction_workflow import current_hash
 
 
@@ -243,7 +243,7 @@ def freeze(db, admin, order):
                     surcharge_amount=0,
                     share_pct=0,
                     calculated_amount=amount,
-                    retained_amount=Decimal(str(amount)) * Decimal(".05"),
+                    retained_amount=pay_engine.retention(amount),
                     retention_release_at=datetime.now(UTC) + timedelta(days=7),
                     status=PayrollStatus.HELD,
                 )

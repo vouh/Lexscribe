@@ -1,4 +1,4 @@
-"""Leaderboard contract shared by the worker and admin routers."""
+"""Admin-only worker rankings from recorded assessments and reviews."""
 
 import uuid
 
@@ -12,6 +12,8 @@ class LeaderboardRowOut(BaseModel):
     display_name: str
     assessment_score: float | None
     qa_index: float | None
+    review_stars: float | None = None
+    review_score: float | None = None
     composite: float
     rank: int
     anonymized: bool = False
