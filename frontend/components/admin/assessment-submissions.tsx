@@ -21,7 +21,7 @@ export function AssessmentSubmissions() {
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
   const rows = data.filter((row) => !status || row.status === status);
   return <div className="space-y-4">
-    <Card>{!rows.length ? <p className="py-6 text-sm text-muted">No submissions</p> : <DataTable headers={["Assessment", "Worker", "Submitted", "Score", "Status", ""]}>
+    <Card>{!rows.length ? <p className="py-6 text-sm text-muted">No submissions</p> : <DataTable headers={["Assessment", "Expert", "Submitted", "Score", "Status", ""]}>
       {rows.map((row) => <tr key={row.result_id}>
         <td><span className="block font-semibold">{row.title}</span><span className="text-xs text-muted">{ASSESSMENT_KINDS[row.kind as keyof typeof ASSESSMENT_KINDS] ?? row.kind}</span></td>
         <td>{row.worker_display_name}</td><td className="text-xs text-muted">{row.completed_at ? dateTime(row.completed_at) : "—"}</td>

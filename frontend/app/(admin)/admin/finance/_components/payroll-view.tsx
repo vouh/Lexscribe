@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { taskType } from "@/lib/worker-labels";
 import { WorkerPayments } from "./finance-overview";
 
-const VIEWS = [["workers", "Workers"], ["jobs", "Job pay"], ["payments", "Payments sent"]] as const;
+const VIEWS = [["workers", "Experts"], ["jobs", "Job pay"], ["payments", "Payments sent"]] as const;
 const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   pending: { label: "Not approved", tone: "neutral" },
   held: { label: "Approved, part held", tone: "info" },
@@ -72,7 +72,7 @@ function WorkersPay({ navigation }: { navigation: ReactNode }) {
     try {
       const { credited, errors } = await adminApi.pushPayable(toAdd);
       if (credited) setNotice(`Pay from ${credited} ${credited === 1 ? "job" : "jobs"} added to balances.`);
-      if (errors.length) setFailure(`${errors.length} ${errors.length === 1 ? "job was" : "jobs were"} not added, because the pay and the worker's balance are in different currencies.`);
+      if (errors.length) setFailure(`${errors.length} ${errors.length === 1 ? "job was" : "jobs were"} not added, because the pay and the expert's balance are in different currencies.`);
       reload();
     } catch (cause) { setFailure(errorMessage(cause)); } finally { setBusy(false); }
   }
@@ -83,7 +83,7 @@ function WorkersPay({ navigation }: { navigation: ReactNode }) {
   return <div className="space-y-4">
     <div className="flex flex-nowrap items-center gap-3 overflow-x-auto pb-1">
       <div className="mr-auto">{navigation}</div>
-      <FloatingSearch value={search} onChange={setSearch} label="Search workers" placeholder="Worker or order" />
+      <FloatingSearch value={search} onChange={setSearch} label="Search experts" placeholder="Expert or order" />
       <label className="flex shrink-0 items-center gap-2 whitespace-nowrap text-sm text-navy"><input type="checkbox" checked={owedOnly} onChange={(e) => setOwedOnly(e.target.checked)} />Only with money owed</label>
       {canPay && <Button className="shrink-0 whitespace-nowrap" disabled={busy || !ready.length} title={ready.length ? undefined : "No approved pay is waiting"} onClick={() => void addReadyPay()}>
         Add ready pay to balances{ready.length ? ` (${ready.map((total) => money(total.ready, total.currency)).join(" + ")})` : ""}</Button>}
@@ -92,8 +92,8 @@ function WorkersPay({ navigation }: { navigation: ReactNode }) {
     {!!wrong.length && <InlineError message={`These balances don't match their records and need checking before you pay: ${wrong.map((row) => row.worker).join(", ")}.`} />}
     {notice && <p role="status" className="rounded-btn bg-success-tint px-4 py-3 text-sm text-success-ink">{notice}</p>}
     <Card>
-      {!rows.length ? <EmptyState icon={Wallet} title={data.workers.length ? "No workers match" : "No workers yet"} description="" /> :
-        <DataTable headers={["Worker", "In progress", "Disputed", "On hold", "Ready", "Balance", "Owed", "Paid so far", "Actions"]} minWidth={980}>
+      {!rows.length ? <EmptyState icon={Wallet} title={data.workers.length ? "No experts match" : "No experts yet"} description="" /> :
+        <DataTable headers={["Expert", "In progress", "Disputed", "On hold", "Ready", "Balance", "Owed", "Paid so far", "Actions"]} minWidth={980}>
           {rows.map((row) => <tr key={`${row.worker_id}-${row.currency}`}>
             <td><span className="font-semibold">{row.worker}</span><span className="block whitespace-nowrap text-xs text-muted">@{row.username}{row.status !== "active" ? ` · ${row.status}` : ""}</span></td>
             {amounts(row)}
@@ -158,7 +158,7 @@ function Sum({ title, rows, total, currency }: { title: string; rows: [string, s
 }
 
 function JobsTable({ rows, worker = true }: { rows: PayrollRow[]; worker?: boolean }) {
-  return <DataTable headers={[...(worker ? ["Worker"] : []), "Order", "Task type", "Agreed pay", "On balance", "Ready to add", "On hold", "Disputed", "Hold ends", "Status"]} minWidth={1020}>
+  return <DataTable headers={[...(worker ? ["Expert"] : []), "Order", "Task type", "Agreed pay", "On balance", "Ready to add", "On hold", "Disputed", "Hold ends", "Status"]} minWidth={1020}>
     {rows.map((row) => <tr key={row.id}>
       {worker && <td className="font-semibold">{row.worker}</td>}
       <td><Link href={`/admin/orders/${row.order_id}`} className="font-semibold text-violet hover:underline">{row.matter_name || "View order"}</Link></td>
@@ -189,7 +189,7 @@ function JobPay({ navigation }: { navigation: ReactNode }) {
   return <div className="space-y-4">
     <div className="flex flex-nowrap items-center gap-3 overflow-x-auto pb-1">
       <div className="mr-auto">{navigation}</div>
-      <FloatingSearch value={search} onChange={setSearch} label="Search job pay" placeholder="Worker or order" />
+      <FloatingSearch value={search} onChange={setSearch} label="Search job pay" placeholder="Expert or order" />
       <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value)} className={filterClass}>
         <option value="">All statuses</option>{Object.entries(STATUS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
       </select>

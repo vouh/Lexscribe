@@ -1,14 +1,22 @@
 "use client";
 
-export type Period = { kind: "all" | "24h" | "week" | "month" | "custom"; from: string; to: string };
+import type { WorkingMonth } from "@/lib/api/analytics";
+import { monthLabel, useSiteMonth } from "@/lib/site-month";
+
+/** `month` is a working month set by an admin; `id` says which one. */
+export type Period = { kind: "all" | "24h" | "week" | "month" | "custom" | "working"; from: string; to: string; id?: string };
 export const ALL_TIME: Period = { kind: "all", from: "", to: "" };
 
 const KINDS: [Period["kind"], string][] = [["all", "All time"], ["24h", "Last 24 hours"], ["week", "Last 1 week"], ["month", "Last 1 month"], ["custom", "Custom dates"]];
 const FIRST_DAY = "2020-01-01";
 const field = "rounded-btn border border-line bg-surface px-3 py-1.5 text-sm text-navy";
 
+export const workingPeriod = (month: WorkingMonth): Period => ({ kind: "working", id: month.id, from: month.start, to: month.end });
+/** The working month that today falls in. */
+export const currentMonth = (months: WorkingMonth[]) => { const today = day(new Date()); return months.find((m) => m.start <= today && today <= m.end); };
+
 /** A date as YYYY-MM-DD in the viewer's own time zone. */
-const day = (date: Date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+export const day = (date: Date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 
 function monthAgo() {
   const now = new Date();
@@ -28,15 +36,20 @@ export function periodQuery(period: Period) {
     if (usable(period.from)) query.set("start", period.from);
     if (usable(period.to)) query.set("end", period.to);
   }
+  if (period.kind === "working") { query.set("start", period.from); query.set("end", period.to); }
   return query.toString();
 }
 
-export function PeriodFilter({ value, onChange }: { value: Period; onChange: (period: Period) => void }) {
+export function PeriodFilter({ value, onChange, months = [] }: { value: Period; onChange: (period: Period) => void; /** Working months to choose from. */ months?: WorkingMonth[] }) {
+  const { month, historical } = useSiteMonth();
   const today = day(new Date());
+  if (historical) return <span className={`${field} font-semibold`}>{monthLabel(month)}</span>;
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <select aria-label="Period" value={value.kind} onChange={(e) => onChange({ ...value, kind: e.target.value as Period["kind"] })} className={field}>
-        {KINDS.map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
+      <select aria-label="Period" value={value.kind === "working" ? value.id : value.kind}
+        onChange={(e) => { const month = months.find((m) => m.id === e.target.value); onChange(month ? workingPeriod(month) : { kind: e.target.value as Period["kind"], from: "", to: "" }); }} className={`${field} max-w-60`}>
+        {KINDS.map(([kind, label]) => <option key={kind} value={kind}>{kind === "all" && month ? "Whole working month" : label}</option>)}
+        {months.some((m) => m.start <= today) && <optgroup label="Calendar preview">{months.filter((m) => m.start <= today && m.id === month).map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</optgroup>}
       </select>
       {value.kind === "custom" && (
         <div className="flex flex-wrap items-center gap-3 text-sm text-muted">

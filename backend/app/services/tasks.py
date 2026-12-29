@@ -120,7 +120,7 @@ def create_task(
     if worker_id is not None:
         worker = db.get(User, worker_id)
         if not _receives_work(worker):
-            raise NotFound("Active worker not found")
+            raise NotFound("Active expert not found")
         reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=order, role=role, readiness=False)
         if reasons:
             raise EligibilityError(reasons)
@@ -169,7 +169,7 @@ def set_published(db: Session, admin: User, task_id: uuid.UUID, published: bool)
     return assignments_repo.get_task(db, task.id) or task
 
 
-_PAY_RECORDED = "The worker's pay for this task is already recorded, so it can't be changed here"
+_PAY_RECORDED = "The expert's pay for this task is already recorded, so it can't be changed here"
 
 
 def _pay_recorded(db: Session, task: Assignment) -> bool:
@@ -315,7 +315,7 @@ def _movable(db: Session, task_id: uuid.UUID) -> Assignment:
     if task is None:
         raise NotFound("Task not found")
     if task.status not in MOVABLE:
-        raise Conflict("This task was already submitted, returned for changes or closed, so it stays with its worker")
+        raise Conflict("This task was already submitted, returned for changes or closed, so it stays with its expert")
     return task
 
 
@@ -358,10 +358,10 @@ def _give(db: Session, admin: User, task: Assignment, worker_id: uuid.UUID, acti
 def assign_task(db: Session, admin: User, task_id: uuid.UUID, worker_id: uuid.UUID) -> Assignment:
     task = _movable(db, task_id)
     if task.worker_id == worker_id:
-        raise Conflict("This worker already has the task")
+        raise Conflict("This expert already has the task")
     worker = db.get(User, worker_id)
     if not _receives_work(worker):
-        raise NotFound("Active worker not found")
+        raise NotFound("Active expert not found")
     reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=task.order, role=task.role, readiness=False)
     if reasons:
         raise EligibilityError(reasons)
@@ -373,7 +373,7 @@ def open_task(db: Session, admin: User, task_id: uuid.UUID) -> Assignment:
     """Put the task on every worker's list for anyone eligible to claim."""
     task = _movable(db, task_id)
     if task.worker_id is None and task.published:
-        raise Conflict("This task is already open to all workers")
+        raise Conflict("This task is already open to all experts")
     _take_back(db, admin, task)
     task.published = True
     audit.record(db, actor_id=admin.id, action="task.opened", entity_type="assignment", entity_id=task.id)
@@ -392,7 +392,7 @@ def _pending_claim(db: Session, task_id: uuid.UUID, worker_id: uuid.UUID) -> tup
 def approve_claim(db: Session, admin: User, task_id: uuid.UUID, worker_id: uuid.UUID) -> Assignment:
     task, claim = _pending_claim(db, task_id, worker_id)
     if not _receives_work(claim.worker):
-        raise Conflict("This worker's account is no longer active")
+        raise Conflict("This expert's account is no longer active")
     if reasons := _blockers(db, claim.worker, task):
         raise EligibilityError(reasons)  # something changed since they asked
     return _give(db, admin, task, worker_id, "task.claim_approved")

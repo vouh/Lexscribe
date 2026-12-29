@@ -151,7 +151,7 @@ export type SubmitResult = { assignment: Assignment; sensitive_index_empty: bool
 
 export type GlossaryTerm = { id: string; term: string; expansion: string | null; category: string | null };
 
-export type Quality = { index: number | null; scored_jobs: number; tier: string };
+export type Quality = { index: number | null; scored_jobs: number; tier: string; assigned_tier?: string | null };
 
 export type QaReview = {
   id: string;

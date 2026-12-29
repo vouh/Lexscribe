@@ -111,7 +111,7 @@ function AssignRole({ permissions, roles, staff, onSaved }: Data & { onSaved: ()
     if (!isSuper && !chosen.length) { setFailure("Choose at least one permission for this account."); return; }
     if (isSuper) {
       if (!await confirm({ title: "Make Super Admin?", message: `Make ${person.name} a Super Admin? They will have access to everything, including accounts and settings.`, confirmLabel: "Make Super Admin", tone: "danger" })) return;
-    } else if (person.account !== "admin" && !await confirm({ title: "Give admin access?", message: `${person.name} is a worker. They will get the admin dashboard as well as their worker dashboard.`, confirmLabel: "Give access" })) return;
+    } else if (person.account !== "admin" && !await confirm({ title: "Give admin access?", message: `${person.name} is an expert. They will get the admin dashboard as well as their expert dashboard.`, confirmLabel: "Give access" })) return;
     setBusy(true); setFailure(null); setNotice(null);
     try {
       await accessApi.assign(person.id, isSuper ? { super_admin: true } : { role_id: roleId, permission_ids: customised ? chosen : undefined });
@@ -140,7 +140,7 @@ function AssignRole({ permissions, roles, staff, onSaved }: Data & { onSaved: ()
       {step === 0 && <label className="block"><span className={label}>Account</span>
         <select value={personId} disabled={busy} onChange={(event) => choosePerson(event.target.value)} className={cn(inputClass, "mt-2")}>
           <option value="">Choose account</option>
-          {[["Staff", editable.filter((p) => p.account === "admin")] as const, ["Workers", editable.filter((p) => p.account !== "admin")] as const].map(([group, people]) =>
+          {[["Staff", editable.filter((p) => p.account === "admin")] as const, ["Experts", editable.filter((p) => p.account !== "admin")] as const].map(([group, people]) =>
             people.length > 0 && <optgroup key={group} label={group}>{people.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.email}</option>)}</optgroup>)}
         </select>
       </label>}

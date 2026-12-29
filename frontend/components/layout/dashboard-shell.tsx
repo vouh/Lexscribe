@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
+import { SiteMonthBar } from "./site-month-bar";
 import type { Role } from "./nav-config";
 
 /**
@@ -55,6 +56,7 @@ export function DashboardShell({
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <Topbar role={role} userName={userName} canSwitchDashboards={canSwitchDashboards} dashboardAreas={dashboardAreas} onMenuClick={toggleNav} />
+        <SiteMonthBar admin={role === "admin"} />
         <main className="min-w-0 flex-1 overflow-y-auto px-4 py-6 text-sm sm:px-8 sm:py-8">{children}</main>
       </div>
     </div>

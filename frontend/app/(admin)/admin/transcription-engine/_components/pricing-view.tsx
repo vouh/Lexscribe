@@ -88,7 +88,7 @@ export function PricingView() {
       <QuoteRulesCard />
       <div className="grid gap-6 *:min-w-0 xl:grid-cols-[1.4fr_1fr]">
         <Card>
-          <CardTitle>Worker pay tiers</CardTitle>
+          <CardTitle>Expert pay tiers</CardTitle>
           {loading && !data ? (
             <LoadingCard rows={3} />
           ) : error || !data ? (

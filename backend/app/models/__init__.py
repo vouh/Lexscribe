@@ -5,6 +5,7 @@ from .assessments import AssessmentAudio, McqAssessmentSet, McqQuestion, McqResu
 from .assignments import Assignment, QaReview, TaskClaim, WorkerRating
 from .audit import AuditLog
 from .base import Base
+from .calendar import WorkingMonth
 from .contact import ContactMessage
 from .finance import PaymentTier, RateTableEntry, Wallet, WalletTransaction
 from .identity import User, WorkerProfile
@@ -20,6 +21,7 @@ from .settings import OperationalSetting
 from .production import OrderIntake, Quote, PaymentEvent, StripeEvent, DeliveryAttachment, DeliveryVersion, DeliveryVolume, RevisionRequest, FormatReport, WorkFile
 
 __all__ = [
+    "WorkingMonth",
     "AccessRole",
     "UserAccessRole",
     "AccessRolePermission",

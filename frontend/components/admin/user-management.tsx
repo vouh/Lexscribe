@@ -74,7 +74,7 @@ function isWorkerRole(role: string) {
   return ["transcriber", "proofreader", "certifier"].includes(role);
 }
 
-/** Someone who signed up as an expert has no working role until an admin approves them. */
+/** Someone who signed up as a worker has no working role until an admin approves them. */
 function roleLabel(user: ManagedUser) {
   return user.status === "pending" && isWorkerRole(user.role) ? "Expert" : ROLE_LABELS[user.role] ?? user.role;
 }
@@ -109,7 +109,7 @@ function TaskRoleChecks({ skills, onChange }: { skills: string[]; onChange: (ski
           </label>
         ))}
       </div>
-      <p className="mt-2 text-xs text-muted">A worker can hold both roles. The same person cannot proofread their own transcript.</p>
+      <p className="mt-2 text-xs text-muted">An expert can hold both roles. The same person cannot proofread their own transcript.</p>
     </fieldset>
   );
 }
@@ -453,7 +453,7 @@ function AccountModal({
               <TaskRoleChecks skills={skills} onChange={setSkills} />
               <label className="flex items-start gap-2 rounded-lg border border-line px-3 py-3 text-sm text-navy">
                 <input type="checkbox" checked={aiEnabled} onChange={(e) => setAiEnabled(e.target.checked)} />
-                <span><strong>Allow AI transcription for this worker</strong><span className="mt-0.5 block text-xs text-muted">The global switch and task authorization must also be on.</span></span>
+                <span><strong>Allow AI transcription for this expert</strong><span className="mt-0.5 block text-xs text-muted">The global switch and task authorization must also be on.</span></span>
               </label>
             </>
           )}

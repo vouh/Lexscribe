@@ -17,7 +17,7 @@ from app import audit
 from app.core.config import get_settings
 from app.core.errors import Conflict, DomainError, Forbidden, NotFound
 from app.models import Order
-from app.models.enums import ClearanceLevel, TranscriptType, UserRole, VerificationStatus
+from app.models.enums import ClearanceLevel, TranscriptType, UserRole, UserStatus, VerificationStatus
 from app.models.production import DeliveryVersion, DeliveryVolume, Quote, RevisionRequest
 from app.payments.checkout import checkout, confirm_payment, simulate_payment, simulating
 from app.payments.events import handle_event
@@ -31,7 +31,7 @@ from app.schemas.production import (
     UploadIn,
 )
 from app.security.rbac import CurrentAdmin, CurrentUser, CurrentWorker, DbSession, require_permission
-from app.services import access, delivery, final_copy, intake, stages, uploads, worker_ratings
+from app.services import access, delivery, final_copy, intake, reviews, stages, uploads, worker_ratings
 
 router = APIRouter(tags=["production"])
 
@@ -70,7 +70,7 @@ def production_readiness(admin: CurrentAdmin, db: DbSession):
             {"name": "Email service", "configured": bool(settings.resend_api_key)},
             {"name": "Client base price", "configured": bool(client_audio_minute_rate(db))},
             {
-                "name": "Approved worker confidentiality agreement",
+                "name": "Approved expert confidentiality agreement",
                 "configured": worker_agreement(admin, db) is not None,
             },
         ],
@@ -184,10 +184,31 @@ def worker_qualifications(admin: CurrentAdmin, db: DbSession):
             "transcript_types": p.transcript_types,
             "nda_signed": p.nda_signed_at is not None,
             "onboarding_passed": p.onboarding_test_passed_at is not None,
+            "quality": reviews.quality_for(db, u).model_dump(),
         }
         for u, p in rows
-        if u.role in {UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CERTIFIER}
+        if u.role in {UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CERTIFIER} and u.status != UserStatus.DELETED
     ]
+
+
+class WorkerQualityIn(BaseModel):
+    tier: Literal["provisional", "C", "B", "A", "S"] | None
+
+
+@router.put("/admin/workers/{worker_id}/quality-tier", dependencies=[require_permission("workers.edit")])
+def assign_worker_quality(worker_id: uuid.UUID, body: WorkerQualityIn, admin: CurrentAdmin, db: DbSession):
+    from app.models import User, WorkerProfile
+
+    user, profile = db.get(User, worker_id), db.get(WorkerProfile, worker_id)
+    if user is None or profile is None or user.status == UserStatus.DELETED or user.role not in {UserRole.TRANSCRIBER, UserRole.PROOFREADER, UserRole.CERTIFIER}:
+        raise NotFound("Expert not found")
+    before = profile.quality_tier_override
+    if before != body.tier:
+        profile.quality_tier_override = body.tier
+        audit.record(db, actor_id=admin.id, action="worker.quality_assigned", entity_type="user", entity_id=user.id,
+                     meta={"account_name": user.full_name, "before": before, "after": body.tier or "automatic"})
+        db.commit()
+    return reviews.quality_for(db, user)
 
 
 @router.get("/admin/worker-reviews", dependencies=[require_permission("workers.view")])
@@ -213,9 +234,9 @@ def qualify_worker(worker_id: uuid.UUID, body: WorkerQualification, admin: Curre
 
     profile = db.get(WorkerProfile, worker_id)
     if profile is None:
-        raise NotFound("Worker profile not found")
+        raise NotFound("Expert profile not found")
     if body.csr_eligible and not profile.csr_number:
-        raise Conflict("The worker must enter their Texas CSR number before it can be verified")
+        raise Conflict("The expert must enter their Texas CSR number before it can be verified")
     if body.csr_eligible is not None:
         profile.csr_eligible = body.csr_eligible
     profile.verification_status = body.verification_status
@@ -272,7 +293,7 @@ def accept_agreement(body: AgreementAcceptance, worker: CurrentWorker, db: DbSes
         raise Conflict("Read and accept the current published confidentiality agreement")
     profile = db.get(WorkerProfile, worker.id)
     if profile is None:
-        raise Conflict("Complete your worker profile first")
+        raise Conflict("Complete your expert profile first")
     profile.nda_signed_at = datetime.now(UTC)
     audit.record(
         db,

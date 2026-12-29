@@ -116,7 +116,7 @@ def run_for_task(
         run_job(db, job.id, replace_stub=True, force=overwrite and has_edits and not first_timeline)
     except Exception as exc:
         msg = str(exc)
-        if "worker corrections" in msg or "reviewed segments" in msg:
+        if "expert corrections" in msg or "reviewed segments" in msg:
             raise DomainError(
                 "This transcript already has your edits. Confirm Replace with AI draft to discard them and run AI again.",
                 code="AI_RERUN_BLOCKED",

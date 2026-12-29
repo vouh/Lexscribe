@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -55,6 +56,9 @@ class Settings(BaseSettings):
     ai_default_model: str = ""
     assemblyai_api_key: str = ""
     deepgram_api_key: str = ""
+    # Google Gemini, used only to improve the wording of the analytics findings. Any of these names works.
+    google_ai_api_key: str = Field(default="", validation_alias=AliasChoices("google_ai_api_key", "google_api_key", "gemini_api_key", "google_gemini_api_key"))
+    google_ai_model: str = "gemini-3.5-flash-lite"
     # Our own GPU service for the open-weight models. Audio sent here counts as never leaving our control,
     # so this must never point at a third party.
     self_hosted_asr_url: str = ""

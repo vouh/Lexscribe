@@ -1,6 +1,6 @@
 """Read-only earnings for a worker. Amounts come from the management-only payroll engine, never computed here."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -29,8 +29,8 @@ def records_for(db: Session, worker: User) -> list[PayrollRecord]:
     return reviews_repo.payroll_for_worker(db, worker.id)
 
 
-def summary_for(records: list[PayrollRecord], currency: str, credits: dict | None = None) -> EarningsSummary:
-    now = datetime.now(UTC)
+def summary_for(records: list[PayrollRecord], currency: str, credits: dict | None = None, now: datetime | None = None) -> EarningsSummary:
+    now = now or datetime.now(UTC)
     jobs = [pay_engine.split(r, (credits or {}).get(r.id, 0), now) for r in records]
 
     def total(*parts: str) -> float:
@@ -50,6 +50,8 @@ def earnings_for(db: Session, worker: User) -> EarningsOut:
     records = records_for(db, worker)
     credits = pay_engine.credits(db, worker.id)
     accounts = pay_engine.accounts(db, worker.id)
+    scope = db.info.get("site_month")
+    now = scope.upper - timedelta(microseconds=1) if scope and scope.historical else datetime.now(UTC)
 
     def sent_and_waiting(currency: str) -> dict[str, float]:
         """Money actually sent to the worker, and approved money (held amounts included) not sent yet."""
@@ -59,7 +61,7 @@ def earnings_for(db: Session, worker: User) -> EarningsOut:
     moved_in = set(db.scalars(select(WalletTransaction.currency).where(WalletTransaction.worker_id == worker.id)))
     currencies = sorted({r.currency for r in records} | moved_in or {"USD"}, key=lambda c: (c != "USD", c))
     summaries = [
-        summary_for([r for r in records if r.currency == currency], currency, credits).model_copy(
+        summary_for([r for r in records if r.currency == currency], currency, credits, now).model_copy(
             update=sent_and_waiting(currency)
         )
         for currency in currencies

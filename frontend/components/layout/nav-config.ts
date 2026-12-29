@@ -4,6 +4,7 @@ import {
   CreditCard,
   FileText,
   Bell,
+  ChartLine,
   CircleCheck,
   Library,
   History,
@@ -28,7 +29,7 @@ export type NavSection = { title: string; items: NavItem[] };
 export const roleMeta: Record<Role, { label: string; home: string; eyebrow: string }> = {
   admin: { label: "Admin Dashboard", home: "/admin", eyebrow: "Admin Dashboard" },
   client: { label: "Client Dashboard", home: "/client", eyebrow: "Client Dashboard" },
-  worker: { label: "Worker Dashboard", home: "/worker", eyebrow: "Worker Dashboard" },
+  worker: { label: "Expert Dashboard", home: "/worker", eyebrow: "Expert Dashboard" },
 };
 
 /** Shared System section for client (settings are admin-only). */
@@ -76,7 +77,7 @@ export const navByRole: Record<Role, NavSection[]> = {
         { label: "Overview", href: "/admin", icon: Home, needs: ["dashboard.view"] },
         { label: "Tasks", href: "/admin/tasks", icon: ClipboardList, needs: ["tasks.view"] },
         { label: "Orders", href: "/admin/orders", icon: ClipboardList, needs: ["orders.view"] },
-        { label: "Workers", href: "/admin/workers", icon: Users, needs: ["workers.view"] },
+        { label: "Experts", href: "/admin/workers", icon: Users, needs: ["workers.view"] },
         { label: "Clients", href: "/admin/clients", icon: Users, needs: ["clients.view"] },
         { label: "History", href: "/admin/history", icon: History, needs: ["history.view"] },
         { label: "QA Review", href: "/admin/qa", icon: CircleCheck, needs: ["qa.view"] },
@@ -91,6 +92,7 @@ export const navByRole: Record<Role, NavSection[]> = {
     {
       title: "Management",
       items: [
+        { label: "Analytics", href: "/admin/analytics", icon: ChartLine, needs: ["dashboard.view"] },
         { label: "Finance", href: "/admin/finance", icon: CreditCard, needs: ["finance.view"] },
         { label: "Enquiries", href: "/admin/contact-messages", icon: Inbox, needs: ["enquiries.view"] },
         { label: "Support", href: "/admin/support", icon: MessageSquareText, needs: ["support.view"] },

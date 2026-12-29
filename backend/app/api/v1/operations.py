@@ -104,7 +104,7 @@ def payroll_csv(admin: CurrentAdmin, db: DbSession, period: Period) -> Response:
                  meta={"rows": len(rows)})  # fmt: skip
     db.commit()
     columns = ["reference", "worker", "role", "currency", "amount", "on_balance", "ready", "retained", "disputed", "release_at", "status", "paid_at"]
-    return _csv(operations.to_csv(rows, columns), "lexscribe-payroll.csv")
+    return _csv(operations.to_csv(rows, columns).replace("reference,worker,", "reference,expert,", 1), "lexscribe-payroll.csv")
 
 
 @router.get("/rules", dependencies=[require_permission("finance.view")])

@@ -30,7 +30,7 @@ export function FinalApproval({ taskId, onDone }: { taskId: string; onDone: () =
           <label className="block">What needs to change?<textarea autoFocus required rows={3} maxLength={5000} value={note} onChange={(event) => setNote(event.target.value)} className={inputClass} /></label>
           <div className="flex flex-wrap justify-end gap-3">
             <Button type="button" variant="secondary" disabled={busy} onClick={() => setReturning(false)}>Cancel</Button>
-            <Button disabled={busy || !note.trim()}>{busy ? "Sending…" : "Send back to the worker"}</Button>
+            <Button disabled={busy || !note.trim()}>{busy ? "Sending…" : "Send back to the expert"}</Button>
           </div>
         </form>
       ) : (

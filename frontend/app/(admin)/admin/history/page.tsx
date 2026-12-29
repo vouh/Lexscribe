@@ -41,7 +41,7 @@ export default function HistoryPage() {
     const started = chosen.some((row) => ["in_progress", "returned"].includes(row.status ?? ""));
     if (!await confirm({
       title: one ? "Delete task?" : `Delete ${ids.length} tasks?`,
-      message: `${one ? `${chosen[0]?.matter_name || "This task"} will be deleted` : "The selected tasks will be deleted"} here and on the Tasks page.${started ? " A worker has already started, and will lose access and the task's pay." : ""} The order, its files and any saved transcript are kept. This can't be undone.`,
+      message: `${one ? `${chosen[0]?.matter_name || "This task"} will be deleted` : "The selected tasks will be deleted"} here and on the Tasks page.${started ? " An expert has already started, and will lose access and the task's pay." : ""} The order, its files and any saved transcript are kept. This can't be undone.`,
       confirmLabel: "Delete", tone: "danger",
     })) return;
     setDeleting(true); setFailure(null); setNotice(null);
@@ -63,7 +63,7 @@ export default function HistoryPage() {
       {notice && <p role="status" className="mb-4 rounded-btn bg-success-tint px-4 py-3 text-sm text-success-ink">{notice}</p>}
       {canDelete && rows.length > 0 && <div className="mb-4"><DeleteSelection ids={rows.filter((row) => !row.delete_blocker).map((row) => row.id)} selected={selected} onChange={setSelected} onDelete={(ids) => void remove(ids)} busy={deleting} /></div>}
       {data.length === 0 ? <EmptyState icon={History} title="No work yet" description="" /> : (
-        <DataTable headers={[...(canDelete ? ["Select"] : []), "Order", "Worker", "Task type", "Status", "Created", "Submitted", ...(canDelete ? ["Delete"] : [])]} minWidth={820}>
+        <DataTable headers={[...(canDelete ? ["Select"] : []), "Order", "Expert", "Task type", "Status", "Created", "Submitted", ...(canDelete ? ["Delete"] : [])]} minWidth={820}>
           {rows.map((r) => {
             const name = `${r.matter_name || "Order"} ${taskType(r.role)}`;
             const kept = r.delete_blocker ? `Can't be deleted: ${r.delete_blocker}` : undefined;

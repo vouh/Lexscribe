@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AlertTriangle, LogIn } from "lucide-react";
 import { Button, Card, EmptyState, Skeleton } from "@/components/ui/primitives";
 import { errorMessage, errorStatus } from "@/lib/api/worker";
@@ -26,11 +26,13 @@ export function LoadingCard({ rows }: { rows?: number }) {
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const signedOut = errorStatus(error) === 401;
-  const errorModal = useErrorModal();
+  const showError = useErrorModal()?.showError;
+  const retry = useRef(onRetry);
+  useEffect(() => { retry.current = onRetry; });
 
   useEffect(() => {
-    errorModal?.showError(error, onRetry);
-  }, [error, errorModal, onRetry]);
+    showError?.(error, retry.current ? () => retry.current?.() : undefined);
+  }, [error, showError]);
 
   return (
     <EmptyState

@@ -39,7 +39,7 @@ export default function TaskClaimsPage() {
       <InlineError message={failure} />
       {done && <p role="status" className="flex items-center gap-2 rounded-btn bg-success-tint px-4 py-3 text-sm text-success-ink"><Check className="size-4" aria-hidden />{done}</p>}
       {loading && !data ? <LoadingCard rows={5} /> : error ? <ErrorCard error={error} onRetry={reload} /> : !data?.length ? (
-        <Card><EmptyState icon={Hand} title="No claims waiting" description="When a worker asks for an open task, it shows here for you to approve." /></Card>
+        <Card><EmptyState icon={Hand} title="No claims waiting" description="When an expert asks for an open task, it shows here for you to approve." /></Card>
       ) : data.map((task) => (
         <Card key={task.id}>
           <div className="flex flex-wrap items-start justify-between gap-3 text-navy">
@@ -49,7 +49,7 @@ export default function TaskClaimsPage() {
             </div>
             <p className="font-semibold">{formatCurrency(task.estimated_pay, task.pay_currency)}</p>
           </div>
-          {task.claims.length > 1 && <p className="mt-3 text-xs text-muted">Approving one worker turns the others down.</p>}
+          {task.claims.length > 1 && <p className="mt-3 text-xs text-muted">Approving one expert turns the others down.</p>}
           <ul className="mt-3 divide-y divide-line-neutral border-t border-line-neutral text-sm text-navy">
             {task.claims.map((person) => {
               const working = busy === `${task.id}:${person.id}`;

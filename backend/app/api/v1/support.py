@@ -74,7 +74,7 @@ def member_audience(user, requested=None):
         if not user.mfa_enabled:
             raise HTTPException(403, "Enable multi-factor authentication to continue")
         if requested not in ("client", "worker"):
-            raise HTTPException(422, "Choose the client or worker support view")
+            raise HTTPException(422, "Choose the client or expert support view")
         return requested
     else:
         raise HTTPException(403, "Support access only")
@@ -169,7 +169,7 @@ def open_thread(body: OpenIn, user: CurrentUser, db: DbSession):
             raise HTTPException(403, "Your role does not include support chats")
         owner = db.get(User, body.user_id)
         if owner is None or owner.role not in MEMBER_ROLES or owner.status != UserStatus.ACTIVE:
-            raise NotFound("Client or worker not found")
+            raise NotFound("Client or expert not found")
     else:
         if body.user_id and body.user_id != user.id:
             raise HTTPException(403, "You can only open your own support conversation")
@@ -187,6 +187,13 @@ def open_thread(body: OpenIn, user: CurrentUser, db: DbSession):
             if thread is None:
                 raise
     return thread_out(db, thread, admin=staff, viewer=user)
+
+
+@router.get("/support/threads")
+def own_thread(user: CurrentUser, db: DbSession, audience: str | None = None):
+    selected = member_audience(user, audience)
+    thread = db.scalar(select(SupportThread).where(SupportThread.user_id == user.id, SupportThread.audience == selected))
+    return thread_out(db, thread, viewer=user) if thread else None
 
 
 def get_conversation(thread_id, user, db, before, limit, *, admin=False, audience=None):
@@ -220,7 +227,7 @@ def admin_conversation(thread_id: uuid.UUID, user: CurrentAdmin, db: DbSession,
 def post_message(thread_id, body, user, db, *, admin=False, audience=None):
     thread = scoped(db, user, thread_id, lock=True, admin=admin, audience=audience)
     if thread.audience == "legacy":
-        raise Conflict("Previous preview history is read-only. Reply in the current client or worker conversation.")
+        raise Conflict("Previous preview history is read-only. Reply in the current client or expert conversation.")
     previous = db.scalar(select(SupportMessage).where(SupportMessage.request_id == str(body.request_id)))
     if previous:
         if previous.thread_id != thread.id or previous.sender_id != user.id or previous.body != body.body or previous.from_support != admin:

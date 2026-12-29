@@ -1465,7 +1465,7 @@ function TranscriptionEngine({
   }
 
   if (models.length > 0 && models.every((model) => !model.permitted)) {
-    return <p className="text-sm text-muted">AI is disabled for this worker or task — transcribe manually below.</p>;
+    return <p className="text-sm text-muted">AI is disabled for this expert or task — transcribe manually below.</p>;
   }
 
   return (

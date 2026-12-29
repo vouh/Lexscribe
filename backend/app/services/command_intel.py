@@ -75,7 +75,7 @@ def _alarms(*, pending_verify: int, in_qa: int, offered: int, avg_quality: float
             {
                 "severity": "warning",
                 "code": "pending_verification",
-                "message": f"{pending_verify} worker profile(s) awaiting verification",
+                "message": f"{pending_verify} expert profile(s) awaiting verification",
             }
         )
     if in_qa > 10:

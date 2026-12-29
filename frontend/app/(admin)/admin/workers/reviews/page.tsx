@@ -20,8 +20,8 @@ export default function WorkerReviewsPage() {
   return (
     <div className="space-y-4">
       <Card>
-        {workers.length === 0 ? <EmptyState icon={Star} title="No workers found" description="" /> : (
-          <DataTable headers={["Worker", "Role", "Rating", "Latest review", ""]} minWidth={760}>
+        {workers.length === 0 ? <EmptyState icon={Star} title="No experts found" description="" /> : (
+          <DataTable headers={["Expert", "Role", "Rating", "Latest review", ""]} minWidth={760}>
             {workers.map((worker) => {
               const latest = worker.reviews[0];
               return (

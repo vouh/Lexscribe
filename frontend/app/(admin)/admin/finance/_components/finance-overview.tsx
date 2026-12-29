@@ -53,8 +53,8 @@ export function FinanceOverview({ section, navigation }: PageProps & { section?:
     ["Collected", money(clients.collected)],
     ["Awaiting collection", money(clients.awaiting)],
     ["Total billed", money(clients.billed)],
-    ["Paid to workers", sums(workers.paid)],
-    ["Owed to workers", sums(workers.owed)],
+    ["Paid to experts", sums(workers.paid)],
+    ["Owed to experts", sums(workers.owed)],
     ["Net collected", money(data.net)],
   ];
   return (
@@ -108,8 +108,8 @@ function Lists({ data, section }: { data: FinanceSummary; section: Section }) {
           ))}
         </DataTable>
       </List>}
-      {section === "payouts" && <List empty="No worker payments." shown={payouts.length} total={data.payouts_total}>
-        <DataTable headers={["Date", "Worker", "Reference", "Amount"]}>
+      {section === "payouts" && <List empty="No expert payments." shown={payouts.length} total={data.payouts_total}>
+        <DataTable headers={["Date", "Expert", "Reference", "Amount"]}>
           {payouts.map((row) => (
             <tr key={row.id}>
               <td className="whitespace-nowrap">{dateTime(row.at)}</td><td>{row.worker}</td><td className="break-words">{row.note || "—"}</td>

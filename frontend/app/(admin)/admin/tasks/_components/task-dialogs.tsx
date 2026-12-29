@@ -53,11 +53,11 @@ export function TaskDetailsDialog({ task, onClose, onActions }: { task: AdminTas
   const facts: [string, string][] = [
     ["Client", task.client_name || "Not recorded"],
     ["Stage", task.stage ? stageInfo(task.stage).label : "Not recorded"],
-    ["Worker", task.worker_name || task.worker_email || "Nobody yet"],
+    ["Expert", task.worker_name || task.worker_email || "Nobody yet"],
     ["Task type", taskType(task.role)],
     ["Pay", formatCurrency(task.estimated_pay, task.pay_currency)],
     ["Due", new Date(task.due_at).toLocaleString()],
-    ["Visible to workers", task.published ? "Yes, published" : "No, unpublished"],
+    ["Visible to experts", task.published ? "Yes, published" : "No, unpublished"],
     ["Format", transcriptTypeLabel[order.transcript_type]],
     ["Case type", caseTypeLabel[order.case_type]],
     ["Proceeding", order.proceeding_type ? words(order.proceeding_type) : "Not recorded"],
@@ -111,7 +111,7 @@ export function TaskActionsDialog({ task, onClose, onUpdated, onStageChanged }: 
     try {
       const person = workers.find(worker => worker.id === workerId);
       onUpdated(await adminApi.assignTask(task.id, workerId));
-      setDone(`Assigned to ${person?.name ?? "worker"}`); setAssigning(false); setReviewReassignment(false); setWorkerId(""); people.reload();
+      setDone(`Assigned to ${person?.name ?? "expert"}`); setAssigning(false); setReviewReassignment(false); setWorkerId(""); people.reload();
     } catch (cause) { setError(errorMessage(cause)); }
     finally { setBusy(false); }
   }
@@ -126,16 +126,16 @@ export function TaskActionsDialog({ task, onClose, onUpdated, onStageChanged }: 
   return <Modal title="Task actions" onClose={onClose} compact>
     {assigning && <div id="task-worker-picker">
       {people.error ? <ErrorState error={people.error} onRetry={people.reload} /> : people.loading ? <LoadingRows rows={1} /> : <>
-        <label className="block text-xs font-semibold text-navy">Worker
+        <label className="block text-xs font-semibold text-navy">Expert
           <select value={workerId} disabled={busy || !available} onChange={event => { setWorkerId(event.target.value); setReviewReassignment(false); }}
             className="mt-2 w-full rounded-btn border border-line bg-surface px-3 py-2 text-sm font-normal text-navy">
-            <option value="">{available ? "Select a worker" : "No workers available"}</option>
+            <option value="">{available ? "Select an expert" : "No experts available"}</option>
             {workers.map(person => <option key={person.id} value={person.id} disabled={person.id === task.worker_id}>{person.name}{person.id === task.worker_id ? " · Assigned" : ["admin", "super_admin"].includes(person.role ?? "") ? " · Admin" : ""}</option>)}
           </select>
         </label>
       </>}
     </div>}
-    {reviewReassignment && <p role="alert" className="text-xs text-warning-ink">Reassigning removes the current worker&apos;s access and task pay. Their saved transcript is kept. Confirm to continue.</p>}
+    {reviewReassignment && <p role="alert" className="text-xs text-warning-ink">Reassigning removes the current expert&apos;s access and task pay. Their saved transcript is kept. Confirm to continue.</p>}
     <div className={task.company_owned || !canAssign || !can("orders.send") ? "grid gap-3" : "grid grid-cols-2 gap-3"}>
       {canAssign && <Button variant="secondary" disabled={busy || !movable || (assigning && (!workerId || people.loading))}
         aria-expanded={assigning} aria-controls="task-worker-picker" title={!movable ? "Submitted or closed work cannot be reassigned" : undefined} onClick={() => void assign()}>

@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { CircleHelp, Eye, MessageSquareText } from "lucide-react";
+import { QualityBadge } from "@/components/ui/quality-badge";
 import { Bars } from "@/components/ui/bars";
 import { Modal } from "@/components/ui/modal";
 import { Badge, Button, Card, CardTitle, EmptyState } from "@/components/ui/primitives";
@@ -23,11 +24,11 @@ const PARTS = [
 
 /** What a level means for the work you get. */
 const LEVELS: Record<string, { name: string; note: string }> = {
-  S: { name: "Top level", note: "You can get the most complex jobs." },
-  A: { name: "Strong", note: "You get standard jobs first." },
-  B: { name: "Developing", note: "You get routine jobs with extra checks." },
-  C: { name: "Needs support", note: "You'll get supervised jobs or extra training." },
-  provisional: { name: "New", note: "Your level settles after 3 reviewed jobs." },
+  S: { name: "Expert", note: "Review average of 95 or above." },
+  A: { name: "Advanced", note: "Review average of 90–94.9." },
+  B: { name: "Competent", note: "Review average of 80–89.9." },
+  C: { name: "Developing", note: "Review average below 80." },
+  provisional: { name: "Provisional", note: "Fewer than 3 scored reviews." },
 };
 
 function scoreTone(v: number) {
@@ -45,7 +46,6 @@ export function ReviewsView() {
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
 
   const { quality, reviews } = data;
-  const level = LEVELS[quality.tier] ?? LEVELS.provisional;
   const recent = reviews.filter((r) => r.score !== null).slice(0, WINDOW);
   const date = (r: QaReview) => dateFmt.format(new Date(r.created_at));
   const trend = [...recent].reverse().map((r) => ({ id: r.id, date: date(r), score: r.score! }));
@@ -68,7 +68,7 @@ export function ReviewsView() {
           <CardTitle>Quality score</CardTitle>
           <p className="text-5xl font-bold text-navy">{quality.index ?? "—"}{quality.index !== null && <span className="text-lg font-semibold text-muted"> / 100</span>}</p>
           <div aria-hidden className="mt-4 h-2 rounded-pill bg-violet/20"><div className="h-full rounded-pill bg-violet" style={{ width: `${quality.index ?? 0}%` }} /></div>
-          <p className="mt-4 text-sm text-navy">Level: <strong>{level.name}</strong></p>
+          <p className="mt-4 text-sm text-navy">Skill level: <QualityBadge quality={quality} /></p>
           <p className="text-xs text-muted">{quality.scored_jobs === 0 ? "No reviewed jobs yet" : `From your last ${quality.scored_jobs} reviewed ${quality.scored_jobs === 1 ? "job" : "jobs"}`}</p>
         </Card>
         <Card>
@@ -124,7 +124,7 @@ function ScoringHelp({ onClose }: { onClose: () => void }) {
       </ul>
       <p className="mt-4 rounded-btn bg-warning-tint px-3 py-2.5 text-sm text-warning-ink">A serious error (missing or invented testimony, wrong speaker) always sends the job back, whatever the score.</p>
       <h3 className="mt-6 mb-2 text-sm font-bold">Levels</h3>
-      <p className="mb-3 text-xs text-muted">Your quality score is the average of your last {WINDOW} reviewed jobs. It sets your level.</p>
+      <p className="mb-3 text-xs text-muted">Your quality score is the average of your last {WINDOW} reviewed jobs. It sets your automatic skill level; an admin can assign a badge.</p>
       <dl className="space-y-2 text-sm">{Object.values(LEVELS).map((l) => <div key={l.name} className="grid grid-cols-[7.5rem_1fr] gap-3"><dt className="font-semibold">{l.name}</dt><dd className="text-muted">{l.note}</dd></div>)}</dl>
     </Modal>
   );

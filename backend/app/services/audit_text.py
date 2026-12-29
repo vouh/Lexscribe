@@ -78,7 +78,7 @@ ACTIONS = {
     "payment.refunded": "Payment refunded",
     "payroll.exported": "Exported payroll",
     "payroll.retention_released": "Released held-back pay",
-    "payroll.wallet_credited": "Added pay to a worker's wallet",
+    "payroll.wallet_credited": "Added pay to an expert's wallet",
     "proofreading.approved_for_delivery": "Approved a transcript for delivery",
     "proofreading.returned_for_rework": "Sent a transcript back for more work",
     "qa.reviewed": "Reviewed a transcript",
@@ -109,15 +109,15 @@ ACTIONS = {
     "task.claim_rejected": "Rejected a task claim",
     "task.claim_requested": "Asked to take a task",
     "task.deleted": "Deleted a task",
-    "task.opened": "Opened a task to all eligible workers",
+    "task.opened": "Opened a task to all eligible experts",
     "task.published": "Published a task",
     "task.reopened": "Reopened a task",
     "task.republished": "Published a task again",
-    "task.returned": "Returned a task to the worker",
+    "task.returned": "Returned a task to the expert",
     "task.status_changed": "Changed a task's status",
     "task.unpublished": "Unpublished a task",
     "task.updated": "Changed a task",
-    "task.withdrawn": "Took a task back from a worker",
+    "task.withdrawn": "Took a task back from an expert",
     "transcript.boundary_closed": "Closed a gap in a transcript",
     "transcript.exported": "Exported a transcript",
     "transcript.opened": "Opened a transcript",
@@ -133,24 +133,28 @@ ACTIONS = {
     "user.invite_resent": "Sent a new setup link",
     "user.rejected": "Rejected an account",
     "user.updated": "Changed an account",
-    "wallet.adjustment": "Adjusted a worker's wallet",
-    "wallet.payout": "Paid a worker",
-    "wallet.payroll_credit": "Added pay to a worker's wallet",
+    "wallet.adjustment": "Adjusted an expert's wallet",
+    "wallet.payout": "Paid an expert",
+    "wallet.payroll_credit": "Added pay to an expert's wallet",
+    "worker.quality_assigned": "Changed an expert's skill level",
     "worker.nda_accepted": "Accepted the confidentiality agreement",
-    "worker.qualification_reviewed": "Checked a worker's qualifications",
-    "worker.rated": "Rated a worker",
-    "worker.rating_removed": "Removed a worker's rating",
-    "worker_profile.updated": "Updated their worker profile",
+    "worker.qualification_reviewed": "Checked an expert's qualifications",
+    "worker.rated": "Rated an expert",
+    "worker.rating_removed": "Removed an expert's rating",
+    "worker_profile.updated": "Updated their expert profile",
+    "working_month.changed": "Changed the dates of a working month",
+    "working_month.created": "Added a working month",
+    "working_month.deleted": "Deleted a working month",
 }
 
 _LABELS = {
     "count": "How many", "rows": "Rows exported", "q": "Search used", "clean": "Passed the security check",
-    "duration_seconds": "Length", "notice": "Message to the worker", "send_invite": "Setup link emailed",
+    "duration_seconds": "Length", "notice": "Message to the expert", "send_invite": "Setup link emailed",
     "ai_authorized": "AI allowed", "external_ai_authorized": "Outside AI allowed", "ai_enabled": "AI", "enabled": "Turned on",
     "due_at": "New deadline", "redacted": "Redacted copy", "full": "Full refund", "company_owned": "Owned by LexScribe",
     "bespoke": "Needs a custom quote", "quote_review_required": "Price needs review", "sensitive_tags": "Sensitive items marked",
     "coverage_gaps_confirmed": "Gaps confirmed", "from_support": "Sent by support", "restored_default": "Back to the standard text",
-    "kind": "Message", "previous": "Before", "new": "After", "before": "Before", "after": "After", "worker_id": "Worker",
+    "kind": "Message", "previous": "Before", "new": "After", "before": "Before", "after": "After", "worker_id": "Expert",
     "client_id": "Client", "model": "AI model", "segments": "Lines", "chars": "Characters", "at_ms": "At", "start_ms": "Starts at",
     "end_ms": "Ends at", "previous_end_ms": "Ended at", "critical_errors": "Critical errors", "rate_per_audio_minute": "Price per audio minute",
     "email": "Email", "fields": "Changed", "previous_kind": "File type", "member_ids": "Staff", "members": "Staff",
@@ -168,6 +172,7 @@ _CODE = re.compile(r"[a-z][a-z0-9]*(_[a-z0-9]+)*")
 
 def _words(value: str) -> str:
     text = value.replace("_", " ").replace(".", " ").strip()
+    text = re.sub(r"\bworker(s?)\b", r"expert\1", text)  # Shown to people as experts.
     return text[:1].upper() + text[1:]
 
 
@@ -255,8 +260,8 @@ _ON_ORDER = {
     "transcript_segment": (TranscriptSegment, "Transcript"),
 }  # fmt: skip
 _ON_PERSON = {
-    "wallet": (Wallet, "worker_id", "Worker"), "payroll_record": (PayrollRecord, "worker_id", "Worker"),
-    "support_thread": (SupportThread, "user_id", "Chat with"), "assessment_result": (McqResult, "worker_id", "Worker"),
+    "wallet": (Wallet, "worker_id", "Expert"), "payroll_record": (PayrollRecord, "worker_id", "Expert"),
+    "support_thread": (SupportThread, "user_id", "Chat with"), "assessment_result": (McqResult, "worker_id", "Expert"),
 }  # fmt: skip
 _NAMED = {
     "resource_note": (ResourceNote, "title", "Resource"), "access_role": (AccessRole, "name", "Role"),
@@ -316,6 +321,7 @@ def explain(db, rows: list[AuditLog]) -> list[dict]:
                         "user.invite_resent": f"Sent a new setup link to {name}",
                         "worker.qualification_reviewed": f"Checked {name}'s qualifications",
                         "worker.rated": f"Rated {name}",
+                        "worker.quality_assigned": f"Changed {name}'s skill level",
                     }
                     if row.action in account_actions:
                         return account_actions[row.action]

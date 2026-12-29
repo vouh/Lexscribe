@@ -374,10 +374,10 @@ export function NewTaskForm({
     ["Format", transcriptTypeLabel[format], `${proceedingLabel(proceeding)}, ${caseTypeLabel[caseType]}`],
     ["Transcript style", verbatim === "clean" ? "Clean verbatim" : "True verbatim", `Timestamps: ${timestamps === "off" ? "not required" : timestamps === "periodic" ? `every ${interval} seconds` : "speaker change"}`],
     ["Due", due ? new Date(due).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" }) : "", tierLabel[delivery]],
-    ["Assigned to", worker?.full_name ?? "Open for eligible workers"],
+    ["Assigned to", worker?.full_name ?? "Open for eligible experts"],
     ["Estimated pay", `${pay} ${currency}`],
     ["AI draft", ai ? "Authorized by client" : "Not authorized", ai ? (externalAi ? "External AI allowed" : "Self-hosted only") : undefined],
-    ["Worker clearance", words(effectiveClearance), [sensitive && "Sensitive information", protectedCase && "Protected initials"].filter(Boolean).join(", ") || undefined],
+    ["Expert clearance", words(effectiveClearance), [sensitive && "Sensitive information", protectedCase && "Protected initials"].filter(Boolean).join(", ") || undefined],
     ["Matter glossary", terms ? `${terms} ${terms === 1 ? "term" : "terms"}` : "None"],
   ];
 
@@ -450,7 +450,7 @@ export function NewTaskForm({
             <label className={label}>
               Assign to
               <select value={workerId} onChange={(e) => setWorkerId(e.target.value)} className={field}>
-                <option value="">Open for eligible workers</option>
+                <option value="">Open for eligible experts</option>
                 {assignable.map((w) => <option key={w.id} value={w.id}>{w.full_name} · {w.role}</option>)}
               </select>
             </label>
@@ -615,7 +615,7 @@ export function NewTaskForm({
                 I confirm these names and initials, or that none apply
               </label>
             </div>}
-            <label className={`${label} sm:max-w-xs`}>Required worker clearance
+            <label className={`${label} sm:max-w-xs`}>Required expert clearance
               <select className={field} value={effectiveClearance} disabled={restricted}
                 onChange={(e) => setClearance(e.target.value as ClearanceLevel)}>
                 <option value="standard" disabled={sensitive}>Standard</option>
@@ -628,7 +628,7 @@ export function NewTaskForm({
 
         <section className={section}>
           <h3 className="mb-3 text-sm font-semibold text-navy">Matter glossary</h3>
-          <p className="mb-3 text-sm text-muted">Names, places, and exhibits workers see on task details and in the editor.</p>
+          <p className="mb-3 text-sm text-muted">Names, places, and exhibits experts see on task details and in the editor.</p>
           <div className="grid gap-3 sm:grid-cols-[1fr_1.4fr_140px_auto] sm:items-end">
             <label className={label}>Term
               <input className={field} maxLength={200} value={term.term} onChange={(e) => setTerm({ ...term, term: e.target.value })} />

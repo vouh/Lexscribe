@@ -33,7 +33,7 @@ def assessment_current(profile: WorkerProfile, now: datetime | None = None) -> b
 def profile_blockers(profile: WorkerProfile | None, now: datetime | None = None, *, readiness=True) -> list[str]:
     """Gates that block accepting any job, whatever the order."""
     if profile is None:
-        return ["Complete your worker profile"]
+        return ["Complete your expert profile"]
     reasons: list[str] = []
     if profile.verification_status != VerificationStatus.VERIFIED:
         reasons.append("Your profile has not been verified by an administrator")

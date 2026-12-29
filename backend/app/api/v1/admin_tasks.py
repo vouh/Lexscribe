@@ -256,7 +256,7 @@ def publish(order_id: uuid.UUID, body: PublishIn, admin: CurrentAdmin, db: DbSes
     if body.worker_id is not None:
         worker = db.get(User, body.worker_id)
         if not tasks._receives_work(worker):
-            raise NotFound("Active worker not found")
+            raise NotFound("Active expert not found")
         reasons = eligibility.check(db, worker=worker, profile=worker.worker_profile, order=order, role=role, readiness=False)
         if reasons:
             from app.core.errors import EligibilityError

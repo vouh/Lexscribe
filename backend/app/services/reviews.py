@@ -44,7 +44,8 @@ def reviews_for_worker(db: Session, worker: User, limit: int | None = None) -> l
 
 def quality_for(db: Session, worker: User) -> QualityOut:
     q = quality_index(reviews_repo.recent_scores(db, worker.id, QUALITY_WINDOW))
-    return QualityOut(index=q.value, scored_jobs=q.scored_jobs, tier=q.tier)
+    assigned = worker.worker_profile.quality_tier_override if worker.worker_profile else None
+    return QualityOut(index=q.value, scored_jobs=q.scored_jobs, tier=q.tier, assigned_tier=assigned)
 
 
 def submit_review(db: Session, reviewer: User, assignment_id: uuid.UUID, body: QaReviewIn) -> QaReviewOut:

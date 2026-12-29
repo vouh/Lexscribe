@@ -19,6 +19,7 @@ function conversationPath(id: string, action = "", view: SupportView = {}, befor
 }
 
 export const supportApi = {
+  own: (audience: SupportAudience) => api<SupportThread | null>(`/support/threads?audience=${audience}`),
   open: (userId?: string, audience?: SupportAudience) => api<SupportThread>("/support/threads", {
     method: "POST", body: JSON.stringify({ user_id: userId, audience }),
   }),

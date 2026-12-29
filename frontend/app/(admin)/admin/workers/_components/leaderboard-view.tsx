@@ -23,7 +23,7 @@ export function LeaderboardView() {
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="bg-skeleton text-navy">
                 <tr>
-                  {["Rank", "Worker", "Assessment", "Admin reviews", "QA", "Overall"].map((h) => (
+                  {["Rank", "Expert", "Assessment", "Admin reviews", "QA", "Overall"].map((h) => (
                     <th key={h} className="px-5 py-3 font-semibold">
                       {h}
                     </th>

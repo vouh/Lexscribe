@@ -9,10 +9,10 @@ import { useCan } from "@/lib/auth/access";
 
 /** Steps that take work away, vouch for it or finish it are confirmed first. */
 const CONFIRM: Partial<Record<TaskStatusChoice, { message: string; confirmLabel: string }>> = {
-  open: { message: "Any worker on this task loses it, and all eligible workers can claim it. The saved transcript is kept.", confirmLabel: "Open to claim" },
-  assigned: { message: "The worker loses access until they press Start again. The saved transcript is kept.", confirmLabel: "Change status" },
-  submitted_qa: { message: "This submits the transcript for the worker. Only continue if the full recording was played and checked.", confirmLabel: "Send to QA" },
-  completed: { message: "This approves the final transcript and records worker pay. It can't be changed back here. The client gets it when you push it.", confirmLabel: "Complete" },
+  open: { message: "Any expert on this task loses it, and all eligible experts can claim it. The saved transcript is kept.", confirmLabel: "Open to claim" },
+  assigned: { message: "The expert loses access until they press Start again. The saved transcript is kept.", confirmLabel: "Change status" },
+  submitted_qa: { message: "This submits the transcript for the expert. Only continue if the full recording was played and checked.", confirmLabel: "Send to QA" },
+  completed: { message: "This approves the final transcript and records expert pay. It can't be changed back here. The client gets it when you push it.", confirmLabel: "Complete" },
 };
 
 export function TaskStatusSelect({ taskId, status, onChanged }: { taskId: string; status: TaskStatusChoices; onChanged: () => void }) {

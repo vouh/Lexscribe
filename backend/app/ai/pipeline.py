@@ -61,7 +61,7 @@ def clear_untouched_draft(db: Session, order_id: uuid.UUID) -> None:
     if not segs:
         return
     if draft_has_worker_edits(db, order_id):
-        raise RuntimeError("Order has worker corrections; refusing to overwrite transcript")
+        raise RuntimeError("Order has expert corrections; refusing to overwrite transcript")
     db.execute(delete(TranscriptSegment).where(TranscriptSegment.order_id == order_id))
     db.execute(delete(Speaker).where(Speaker.order_id == order_id))
     db.flush()
@@ -105,7 +105,7 @@ def store_draft(
         return fill_timeline(db, order_id, existing, result)
     if transcripts_repo.order_has_segments(db, order_id):
         if not replace_stub and not force:
-            raise RuntimeError("Order already has transcript segments; refusing to overwrite worker edits")
+            raise RuntimeError("Order already has transcript segments; refusing to overwrite expert edits")
         if force:
             clear_draft_force(db, order_id)
         else:

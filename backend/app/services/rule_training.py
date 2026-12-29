@@ -39,7 +39,7 @@ def create_bank(db, admin):
         )
         questions.append(
             (
-                f"{label}: may the worker clean the testimony?",
+                f"{label}: may the expert clean the testimony?",
                 "Only if the order requests clean verbatim"
                 if speech.get("allow_clean_verbatim")
                 else "No. Preserve true verbatim testimony",
@@ -55,7 +55,7 @@ def create_bank(db, admin):
                 f"{label}: what determines the template?",
                 "The order's approved intake and versioned format rules",
                 [
-                    "The worker's preferred word processor",
+                    "The expert's preferred word processor",
                     "A template from another client's case",
                     "Whatever fits on the screen",
                 ],

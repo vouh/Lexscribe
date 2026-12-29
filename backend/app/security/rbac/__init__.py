@@ -17,7 +17,22 @@ from app.repositories.session import get_db
 from app.security.auth import TokenClaims, authenticate
 from app.services import access
 
-DbSession = Annotated[Session, Depends(get_db)]
+LiveDbSession = Annotated[Session, Depends(get_db)]
+
+
+def scoped_db(request: Request, db: LiveDbSession):
+    from app.services.site_month import configure
+
+    configure(db, request)
+    try:
+        yield db
+    finally:
+        db.info.pop("site_month", None)
+        db.info.pop("monthly_tables", None)
+        db.info.pop("identity_list", None)
+
+
+DbSession = Annotated[Session, Depends(scoped_db)]
 
 
 def token_claims(request: Request) -> TokenClaims:
@@ -25,7 +40,7 @@ def token_claims(request: Request) -> TokenClaims:
 
 
 # Claims come first so an unauthenticated request is rejected before a database session is opened.
-def signed_in_user(claims: Annotated[TokenClaims, Depends(token_claims)], db: DbSession) -> User:
+def signed_in_user(claims: Annotated[TokenClaims, Depends(token_claims)], db: LiveDbSession) -> User:
     """Whoever is signed in, even before they replace a temporary password. Only for the session and that change."""
     user = users_repo.by_auth_subject(db, claims.subject)
     if user is None:
@@ -44,7 +59,7 @@ def current_user(user: Annotated[User, Depends(signed_in_user)]) -> User:
 def current_worker(user: Annotated[User, Depends(current_user)]) -> User:
     # Super admins may open the worker dashboard and see all tasks (oversight / testing).
     if user.role not in WORKER_ROLES and user.role != UserRole.SUPER_ADMIN and not (user.role == UserRole.ADMIN and user.worker_profile is not None):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Worker access only")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Expert access only")
     # MFA is mandatory for workers and admins (Tech Stack §1).
     if not user.mfa_enabled:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Enable multi-factor authentication to continue")
@@ -69,7 +84,7 @@ def current_super_admin(user: Annotated[User, Depends(current_admin)]) -> User:
 def require_permission(*permissions: str):
     """For a route's `dependencies`: an admin whose role grants at least one of these. Super admins always pass."""
 
-    def check(user: Annotated[User, Depends(current_admin)], db: DbSession) -> None:
+    def check(user: Annotated[User, Depends(current_admin)], db: LiveDbSession) -> None:
         if not access.can(db, user, *permissions):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role does not allow this. Ask a super admin for access.")
 

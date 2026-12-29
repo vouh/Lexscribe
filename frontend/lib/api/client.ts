@@ -4,6 +4,8 @@
  * TODO: generate types from the backend OpenAPI schema (e.g. openapi-typescript) once endpoints exist.
  */
 
+import { monthHeaders } from "@/lib/site-month-state";
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001";
 
 /** Point local demo `/dev/media/…` links at the same API host the app uses (avoids stale :8000 defaults). */
@@ -36,6 +38,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const hasBody = init?.body !== undefined && init?.body !== null;
   // Avoid Content-Type on bodyless DELETE/GET — some stacks answer those with 405.
   const headers = new Headers(init?.headers);
+  for (const [key, value] of Object.entries(monthHeaders(path))) headers.set(key, value);
   if (hasBody && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }

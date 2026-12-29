@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from . import account, admin, admin_tasks, client, contact, operations, production, public, worker
+from . import account, admin, admin_tasks, analytics, client, contact, operations, production, public, worker
 from . import support
 from . import qa_analysis
 from . import assessment_practical
@@ -19,6 +19,7 @@ router.include_router(admin.router)
 router.include_router(admin_tasks.router)
 router.include_router(production.router)
 router.include_router(operations.router)
+router.include_router(analytics.router)
 router.include_router(account.router)
 router.include_router(support.router)
 router.include_router(qa_analysis.router)

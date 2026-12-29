@@ -74,7 +74,7 @@ export default function TaskDetailsPage() {
             {task.client_price && task.payment_status && <Badge tone={task.payment_status === "paid" ? "success" : task.payment_status === "refunded" ? "error" : "warning"}>{PAYMENT_LABEL[task.payment_status] ?? words(task.payment_status)}</Badge>}
           </dd>
         </div>}
-        <div><dt className="text-xs text-muted">Worker gets</dt><dd className="mt-1 font-semibold tabular-nums">{formatCurrency(task.estimated_pay, task.pay_currency)}</dd></div>
+        <div><dt className="text-xs text-muted">Expert gets</dt><dd className="mt-1 font-semibold tabular-nums">{formatCurrency(task.estimated_pay, task.pay_currency)}</dd></div>
         {can(...PRICES) && <div><dt className="text-xs text-muted">Margin</dt><dd className="mt-1 font-semibold tabular-nums">{margin ? money(margin.amount, margin.currency) : "—"}</dd></div>}
       </dl>
     </Card>

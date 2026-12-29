@@ -30,6 +30,6 @@ export function AiAccess() {
       </div>
     </div>
     <InlineError message={failure} />
-    {can("users.view") && <Link href="/admin/settings?tab=users" className="inline-block text-sm font-semibold text-violet hover:underline">Worker access</Link>}
+    {can("users.view") && <Link href="/admin/settings?tab=users" className="inline-block text-sm font-semibold text-violet hover:underline">Expert access</Link>}
   </Card>;
 }

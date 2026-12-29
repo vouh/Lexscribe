@@ -41,7 +41,7 @@ def _composite(assessment: float | None, review: float | None) -> float | None:
 
 def build(db: Session, *, viewer: User | None = None, limit: int = 50) -> list[LeaderboardRow]:
     if viewer is None or viewer.role not in ADMIN_ROLES:
-        raise Forbidden("Worker rankings are available to admins only")
+        raise Forbidden("Expert rankings are available to admins only")
     workers = users_repo.active_workers(db)
     ratings = dict(db.execute(select(WorkerRating.worker_id, func.avg(WorkerRating.stars)).group_by(WorkerRating.worker_id)).all())
     scored = []

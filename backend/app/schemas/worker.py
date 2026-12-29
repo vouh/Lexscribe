@@ -254,6 +254,7 @@ class QualityOut(BaseModel):
     index: float | None
     scored_jobs: int
     tier: str
+    assigned_tier: str | None = None
 
 
 class QaFeedbackOut(BaseModel):

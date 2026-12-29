@@ -23,13 +23,13 @@ export function QaTaskList() {
     && `${task.name} ${task.reference} ${task.worker ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <div className="space-y-4">
     <div className="flex flex-wrap items-end gap-3 text-sm text-navy">
-      <FloatingSearch value={query} onChange={setQuery} label="Search tasks" placeholder="Task or worker" />
+      <FloatingSearch value={query} onChange={setQuery} label="Search tasks" placeholder="Task or expert" />
       <label><span className="sr-only">Status</span><select className={`${inputClass} mt-0!`} value={status} onChange={(event) => setStatus(event.target.value)}>
         <option value="submitted_qa">Awaiting review</option><option value="returned">Needs changes</option><option value="completed">Reviewed</option><option value="">All</option>
       </select></label>
     </div>
     <Card>{!tasks.length ? <EmptyState icon={ClipboardCheck} title="No tasks to review" description="" /> :
-      <DataTable headers={["Task", "Worker", "Submitted", "Quality", "Format check", "Status", ""]} minWidth={900}>
+      <DataTable headers={["Task", "Expert", "Submitted", "Quality", "Format check", "Status", ""]} minWidth={900}>
         {tasks.map((task) => <tr key={task.id}>
           <td><span className="block font-semibold">{task.name}</span><span className="text-xs text-muted">{taskType(task.role)}</span></td>
           <td>{task.worker || "Unassigned"}</td>

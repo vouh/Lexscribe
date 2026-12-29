@@ -15,7 +15,7 @@ Amounts are exact decimals. Currencies are listed side by side and never convert
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -116,6 +116,9 @@ class Account:
 def accounts(db, worker_id: uuid.UUID | None = None) -> dict[tuple[uuid.UUID, str], Account]:
     """Everyone's money as of now, by worker and currency."""
     now = datetime.now(UTC)
+    scope = db.info.get("site_month")
+    if scope and scope.historical:
+        now = scope.upper - timedelta(microseconds=1)
 
     def mine(query, column):
         return query.where(column == worker_id) if worker_id else query
@@ -146,9 +149,15 @@ def accounts(db, worker_id: uuid.UUID | None = None) -> dict[tuple[uuid.UUID, st
             account.paid -= amount  # Payments are stored as negative amounts.
         elif kind != WalletTxType.PAYROLL_CREDIT:
             account.corrections += amount
-    for wallet in db.scalars(mine(select(Wallet), Wallet.worker_id)):
-        if wallet.balance or (wallet.worker_id, wallet.currency) in found:
-            found[wallet.worker_id, wallet.currency].stored = money(wallet.balance)
+    if scope and scope.historical:
+        # Today's stored wallet is not the historical ledger balance. Reconstruct
+        # the latter from the dated entries selected above; never overwrite a wallet.
+        for account in found.values():
+            account.stored = account.balance
+    else:
+        for wallet in db.scalars(mine(select(Wallet), Wallet.worker_id)):
+            if wallet.balance or (wallet.worker_id, wallet.currency) in found:
+                found[wallet.worker_id, wallet.currency].stored = money(wallet.balance)
     return dict(found)
 
 
@@ -195,7 +204,7 @@ def statement(db, worker_id: uuid.UUID, **period) -> dict:
     dates = DateRange(**period)
     user = db.get(User, worker_id)
     if user is None:
-        raise NotFound("Worker not found")
+        raise NotFound("Expert not found")
     records = db.scalars(select(PayrollRecord).where(PayrollRecord.worker_id == worker_id).order_by(PayrollRecord.created_at.desc())).all()
     names = {r.id: r.order.matter_name or r.order.reference for r in records}
     running: dict = defaultdict(lambda: ZERO)
@@ -221,6 +230,9 @@ def statement(db, worker_id: uuid.UUID, **period) -> dict:
 
 def job_rows(db, records) -> list[dict]:
     now, added = datetime.now(UTC), credits(db)
+    scope = db.info.get("site_month")
+    if scope and scope.historical:
+        now = scope.upper - timedelta(microseconds=1)
     people = dict(db.execute(select(User.id, User.full_name)).all())
     rows = []
     for r in records:

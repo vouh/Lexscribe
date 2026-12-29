@@ -54,12 +54,12 @@ export function EditTaskDialog({ task, onClose, onSaved }: { task: AdminTask; on
       <form onSubmit={save} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <label className={`${label} sm:col-span-2`}>Task name<input maxLength={300} value={form.matter_name} onChange={(e) => set({ matter_name: e.target.value })} className={field} /></label>
-          <label className={label}>Worker pay<input required type="number" min="0" max="9999999999.99" step="0.01" disabled={paid} value={form.pay} onChange={(e) => set({ pay: e.target.value })} className={field} />
-            <span className="mt-1 block text-xs text-muted">{paid ? "Already recorded, so it can't change." : "The worker sees this amount only."}</span></label>
+          <label className={label}>Expert pay<input required type="number" min="0" max="9999999999.99" step="0.01" disabled={paid} value={form.pay} onChange={(e) => set({ pay: e.target.value })} className={field} />
+            <span className="mt-1 block text-xs text-muted">{paid ? "Already recorded, so it can't change." : "The expert sees this amount only."}</span></label>
           <label className={label}>Currency<input required pattern="[A-Za-z]{3}" maxLength={3} disabled={paid} value={form.currency} onChange={(e) => set({ currency: e.target.value.toUpperCase() })} className={field} /></label>
           <div className="rounded-btn bg-cream/50 px-4 py-3 text-sm sm:col-span-2 xl:col-span-4">
             <p className="font-semibold">Client price: {task.client_price ? `${money(task.client_price.amount, task.client_price.currency)} · ${PAYMENT_LABEL[task.payment_status ?? ""] ?? words(task.payment_status ?? "")}` : task.company_owned ? "None. This is LexScribe's own work" : "No invoice yet"}</p>
-            {!task.company_owned && <p className="mt-1 text-xs text-muted">Workers never see this. It is set on the invoice, in <Link href="/admin/finance?tab=invoices" className="font-semibold text-violet hover:underline">Finance → Invoices</Link>.</p>}
+            {!task.company_owned && <p className="mt-1 text-xs text-muted">Experts never see this. It is set on the invoice, in <Link href="/admin/finance?tab=invoices" className="font-semibold text-violet hover:underline">Finance → Invoices</Link>.</p>}
           </div>
           <label className={label}>Due<input required type="datetime-local" value={form.due} onChange={(e) => set({ due: e.target.value })} className={field} /></label>
           <label className={label}>Turnaround<select value={form.delivery_tier} onChange={(e) => set({ delivery_tier: e.target.value as OrderSummary["delivery_tier"] })} className={field}>
@@ -82,7 +82,7 @@ export function EditTaskDialog({ task, onClose, onSaved }: { task: AdminTask; on
           <label className="flex items-center gap-2 text-sm text-navy sm:col-span-2"><input type="checkbox" checked={form.ai_authorized} onChange={(e) => set({ ai_authorized: e.target.checked })} />Allow an AI draft</label>
           {form.ai_authorized && <label className={label}>AI drafts allowed<input required type="number" min="1" max="50" value={form.max_ai_runs} onChange={(e) => set({ max_ai_runs: Number(e.target.value) })} className={field} /></label>}
         </div>
-        <p className="text-xs text-muted">To change the worker, use Actions → Assign. Name, format and turnaround belong to the order, so its other tasks change too.</p>
+        <p className="text-xs text-muted">To change the expert, use Actions → Assign. Name, format and turnaround belong to the order, so its other tasks change too.</p>
         <InlineError message={error} />
         <div className="flex justify-end gap-3"><Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save changes"}</Button></div>
       </form>

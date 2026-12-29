@@ -96,7 +96,7 @@ export default function AdminOrderPage() {
       <dl className="grid grid-cols-2 gap-x-5 gap-y-3 text-sm text-navy lg:grid-cols-4">
         {!internal && can(...PRICES) && <div><dt className="text-xs text-muted">Price</dt><dd className="mt-1 font-semibold tabular-nums">{order.quote ? money(order.quote.amount, order.quote.currency) : "Awaiting quote"}</dd></div>}
         {!internal && <div><dt className="text-xs text-muted">Payment</dt><dd className="mt-1 font-semibold">{order.quote ? PAYMENT_LABEL[order.quote.payment_status] ?? words(order.quote.payment_status) : "—"}</dd></div>}
-        <div><dt className="text-xs text-muted">Worker pay</dt><dd className="mt-1 font-semibold tabular-nums">{order.margin.costs.length ? order.margin.costs.map((c) => money(c.amount, c.currency)).join(" · ") : "—"}</dd></div>
+        <div><dt className="text-xs text-muted">Expert pay</dt><dd className="mt-1 font-semibold tabular-nums">{order.margin.costs.length ? order.margin.costs.map((c) => money(c.amount, c.currency)).join(" · ") : "—"}</dd></div>
         {!internal && can(...PRICES) && <div><dt className="text-xs text-muted">Margin</dt><dd className="mt-1 font-semibold tabular-nums">{order.margin.margin !== null ? money(order.margin.margin, currency) : "—"}</dd></div>}
       </dl>
       {!internal && can("orders.edit") && <div className="mt-3 border-t border-line-neutral">
@@ -145,7 +145,7 @@ export default function AdminOrderPage() {
         {order.intake?.reference_notes ? <Card className="space-y-2 p-4"><h2 className="font-semibold text-navy">Instructions</h2><p className="whitespace-pre-wrap break-words text-sm text-navy">{String(order.intake.reference_notes)}</p></Card> : null}
       </div>
       <Card className="min-w-0 p-4">
-        <div className="mb-3 flex items-center justify-between gap-3"><h2 className="font-semibold text-navy">Taskers</h2>
+        <div className="mb-3 flex items-center justify-between gap-3"><h2 className="font-semibold text-navy">Experts</h2>
           {can("tasks.view") && <Link href="/admin/tasks" className="text-xs font-semibold text-violet hover:underline">Manage</Link>}
         </div>
         {order.taskers.length ? <div className="overflow-x-auto"><ul className="min-w-[42rem] divide-y divide-line-neutral">
@@ -163,7 +163,7 @@ export default function AdminOrderPage() {
               {can("tasks.view") && <Link href={`/admin/tasks/${person.task_id}/details`} className="inline-flex items-center justify-center rounded-btn border border-line px-4 py-2 text-sm font-semibold text-navy hover:bg-cream">Details</Link>}
             </li>;
           })}
-        </ul></div> : <p className="text-sm text-muted">No taskers assigned.</p>}
+        </ul></div> : <p className="text-sm text-muted">No experts assigned.</p>}
       </Card>
     </div>
 

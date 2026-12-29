@@ -48,7 +48,7 @@ def _blocker(db, task: Assignment, target: str) -> str | None:
     if target == "open":
         return None if task.status in tasks.MOVABLE else "already submitted"
     if now in ("open", "unpublished"):
-        return "assign a worker first"
+        return "assign an expert first"
     if target == "assigned":
         return None if now == "in_progress" else "already submitted"
     if target == "in_progress":

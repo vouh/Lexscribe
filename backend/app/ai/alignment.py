@@ -35,7 +35,7 @@ def align_words(windows, words: list[DraftWord]):
             continue
         seg = candidates[0]
         if seg.text.strip():
-            unmatched.append((word, "Window already contains worker text; compare manually"))
+            unmatched.append((word, "Window already contains expert text; compare manually"))
             continue
         assigned[seg.id].append(word)
         if word.start_ms < seg.start_ms or word.end_ms > seg.end_ms:

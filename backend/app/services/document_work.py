@@ -221,7 +221,7 @@ def deliverable(db, admin, order) -> dict:
         raise Conflict("Redacted copies are not available for document orders")
     rows = files_for(db, order.id)
     if not rows:
-        raise Conflict("The worker has not uploaded a finished document")
+        raise Conflict("The expert has not uploaded a finished document")
     checksums = [row.checksum for row in rows]
     return {
         "files": {row.format: row.data for row in rows},

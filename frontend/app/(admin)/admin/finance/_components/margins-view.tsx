@@ -19,7 +19,7 @@ export function MarginsView() {
   return (
     <Card>
       {data.length === 0 ? <EmptyState icon={Receipt} title="Nothing to compare yet" description="Orders appear once they have a quote or a task." /> : (
-        <DataTable headers={["Order", "Status", "Payment", "Client price", "Worker pay", "Margin"]} minWidth={860}>
+        <DataTable headers={["Order", "Status", "Payment", "Client price", "Expert pay", "Margin"]} minWidth={860}>
           {data.map((row) => (
             <tr key={row.order_id}>
               <td><Link href={`/admin/orders/${row.order_id}`} className="font-semibold text-violet">View order</Link></td>

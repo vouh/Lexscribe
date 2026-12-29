@@ -1,5 +1,8 @@
 "use client";
 
+import { QualityBadge, QUALITY_CATEGORIES } from "@/components/ui/quality-badge";
+import type { Quality } from "@/lib/api/worker-types";
+import { Modal } from "@/components/ui/modal";
 import { FloatingSearch } from "@/components/ui/floating-search";
 
 import { useState, type FormEvent } from "react";
@@ -18,7 +21,7 @@ import { WorkerReviewDialog } from "./_components/worker-review-dialog";
 import { LeaderboardView } from "./_components/leaderboard-view";
 
 type Worker = {
-  id: string; name: string; email: string; role: string; verification_status: string; clearance_level: string; jurisdictions: string[];
+  quality: Quality; id: string; name: string; email: string; role: string; verification_status: string; clearance_level: string; jurisdictions: string[];
   transcript_types: string[]; nda_signed: boolean; onboarding_passed: boolean; csr_number: string | null; csr_eligible: boolean;
 };
 
@@ -28,6 +31,7 @@ export default function WorkersPage() {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Worker | null>(null);
   const [reviewing, setReviewing] = useState<Worker | null>(null);
+  const [grading, setGrading] = useState<Worker | null>(null);
   const [ranking, setRanking] = useState(false);
   if (loading && !data) return <LoadingCard rows={6} />;
   if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
@@ -35,29 +39,32 @@ export default function WorkersPage() {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <FloatingSearch value={query} onChange={setQuery} label="Search workers" placeholder="Search workers" />
+        <FloatingSearch value={query} onChange={setQuery} label="Search experts" placeholder="Search experts" />
         <div className="flex flex-wrap gap-2">
           <Link href="/admin/workers/reviews" className="inline-flex items-center justify-center gap-2 rounded-btn border border-line bg-surface px-5 py-2.5 text-sm font-semibold text-navy hover:bg-cream"><Star className="size-4" aria-hidden />Reviews</Link>
           <Button onClick={() => setRanking(true)}><Trophy className="size-4" aria-hidden />Leaderboard</Button>
         </div>
       </div>
       <Card>
-        {workers.length === 0 ? <EmptyState icon={Users} title="No workers found" description="" /> :
-          <DataTable headers={["Worker", "Role", "Verification", "NDA", "Onboarding", "Clearance", ""]} minWidth={850}>
+        {workers.length === 0 ? <EmptyState icon={Users} title="No experts found" description="" /> :
+          <DataTable headers={["Expert", "Skill level", "Role", "Verification", "NDA", "Onboarding", "Clearance", ""]} minWidth={850}>
             {workers.map((worker) => <tr key={worker.id}>
               <td><span className="block font-semibold">{worker.name}</span><span className="text-xs text-muted">{worker.email}</span></td>
+              <td><QualityBadge quality={worker.quality} /></td>
               <td>{words(worker.role)}</td>
               <td><Badge tone={worker.verification_status === "verified" ? "success" : worker.verification_status === "rejected" ? "error" : "warning"}>{words(worker.verification_status)}</Badge></td>
               <td><Badge tone={worker.nda_signed ? "success" : "warning"}>{worker.nda_signed ? "Signed" : "Required"}</Badge></td>
               <td><Badge tone={worker.onboarding_passed ? "success" : "warning"}>{worker.onboarding_passed ? "Passed" : "Required"}</Badge></td>
               <td>{words(worker.clearance_level)}</td>
               <td><div className="flex justify-end gap-2">
+                {can("workers.edit") && <Button variant="secondary" className="px-3 py-1.5" onClick={() => setGrading(worker)}>Skill level</Button>}
                 {can("workers.edit") && <Button variant="secondary" className="px-3 py-1.5" onClick={() => setReviewing(worker)} aria-label={`Review ${worker.name}`}>Review</Button>}
                 <Button variant="secondary" className="px-3 py-1.5" onClick={() => setSelected(worker)} aria-label={`Details for ${worker.name}`}>Details</Button>
               </div></td>
             </tr>)}
           </DataTable>}
       </Card>
+      {grading && <SkillDialog worker={grading} onClose={() => setGrading(null)} onSaved={() => { reload(); setGrading(null); }} />}
       {ranking && <DashboardModal title="Leaderboard" onClose={() => setRanking(false)}><LeaderboardView /></DashboardModal>}
       {reviewing && <WorkerReviewDialog worker={reviewing} onClose={() => setReviewing(null)} />}
       {selected && <DashboardModal title={selected.name} onClose={() => setSelected(null)}>
@@ -122,4 +129,28 @@ function WorkerCard({ worker, onSaved }: { worker: Worker; onSaved: () => void }
       </form>
     </Card>
   );
+}
+
+function SkillDialog({ worker, onClose, onSaved }: { worker: Worker; onClose: () => void; onSaved: () => void }) {
+  const [tier, setTier] = useState(worker.quality.assigned_tier ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function save(e: FormEvent) {
+    e.preventDefault(); setBusy(true); setError(null);
+    try {
+      await api(`/admin/workers/${worker.id}/quality-tier`, { method: "PUT", body: JSON.stringify({ tier: tier || null }) });
+      onSaved();
+    } catch (err) { setError(errorMessage(err)); } finally { setBusy(false); }
+  }
+  return <Modal title="Skill level" subtitle={worker.name} onClose={onClose}>
+    <form onSubmit={save} className="space-y-4">
+      <label className="block text-sm">Level<select className={inputClass} value={tier} onChange={e => setTier(e.target.value)}>
+        <option value="">Automatic · reviewed work</option>
+        {QUALITY_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+      </select></label>
+      <QualityBadge tier={tier || worker.quality.tier} />
+      <InlineError message={error} />
+      <div className="flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button disabled={busy}>{busy ? "Saving…" : "Save"}</Button></div>
+    </form>
+  </Modal>;
 }

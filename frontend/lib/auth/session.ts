@@ -69,6 +69,7 @@ export function setSessionEmail(role: AppRole, email: string): void {
 
 export function clearSession(role: AppRole): void {
   storage()?.removeItem(SESSION_KEYS[role]);
+  if (typeof window !== "undefined") window.localStorage.removeItem("lexscribe.site-month");
   // End the server session too (httpOnly cookie). Fire-and-forget: navigation continues either way.
   const base = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
   void fetch(`${base}/api/v1/public/logout`, { method: "POST", credentials: "include", keepalive: true }).catch(() => {});

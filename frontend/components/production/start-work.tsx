@@ -36,14 +36,14 @@ export function StartWork({ orderId, unpaid, onStarted }: { orderId: string; unp
     <Card>
       <CardTitle>Start the work</CardTitle>
       <form onSubmit={start} className="space-y-4 text-sm text-navy">
-        <p className="text-muted">{data.document_work ? "The worker corrects the client's file and uploads the finished one." : data.role === "proofreader" ? "The worker corrects the client's transcript against the recording." : "The worker transcribes the recording. A proofreading task opens when they submit."}</p>
+        <p className="text-muted">{data.document_work ? "The expert corrects the client's file and uploads the finished one." : data.role === "proofreader" ? "The expert corrects the client's transcript against the recording." : "The expert transcribes the recording. A proofreading task opens when they submit."}</p>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-[2fr_1.5fr_1fr_6rem]">
-          <label>Worker<select value={workerId} onChange={(e) => setWorkerId(e.target.value)} className={inputClass}>
-            <option value="">Leave open for workers to claim</option>
+          <label>Expert<select value={workerId} onChange={(e) => setWorkerId(e.target.value)} className={inputClass}>
+            <option value="">Leave open for experts to claim</option>
             {data.workers.map((worker) => <option key={worker.id} value={worker.id}>{worker.name}</option>)}
           </select>{data.not_eligible > 0 && <span className="mt-1 block text-xs text-muted">{data.not_eligible} not eligible for this order</span>}</label>
           <label>Due<input type="datetime-local" required value={due} onChange={(e) => setDue(e.target.value)} className={inputClass} /></label>
-          <label>Worker pay<input type="number" required min="0" step="0.01" value={pay} onChange={(e) => setPay(e.target.value)} className={inputClass} /></label>
+          <label>Expert pay<input type="number" required min="0" step="0.01" value={pay} onChange={(e) => setPay(e.target.value)} className={inputClass} /></label>
           <label>Currency<input required pattern="[A-Za-z]{3}" maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} className={`${inputClass} uppercase`} /></label>
         </div>
         <InlineError message={failure} />

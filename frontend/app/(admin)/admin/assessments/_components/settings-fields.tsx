@@ -37,14 +37,14 @@ export function SettingsFields({ form, onChange }: { form: AssessmentSettings; o
         {Object.entries(ASSESSMENT_TYPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
       </select></label>
       <label>Pass mark (%)<input type="number" min={1} max={100} value={form.passing_score_pct || ""} onChange={(e) => onChange({ passing_score_pct: Number(e.target.value) })} className={inputClass} /></label>
-      <label className="md:col-span-4">Instructions for workers (optional)<textarea rows={2} value={form.instructions} onChange={(e) => onChange({ instructions: e.target.value })} className={inputClass} /></label>
+      <label className="md:col-span-4">Instructions for experts (optional)<textarea rows={2} value={form.instructions} onChange={(e) => onChange({ instructions: e.target.value })} className={inputClass} /></label>
       <div className="grid items-start gap-3 md:col-span-4 md:grid-cols-3">
-        <Setting label="Compulsory for everyone" note="While active, every worker must pass it before they can work." checked={form.is_compulsory} onChange={(on) => onChange({ is_compulsory: on })} />
-        <Setting label="Time limit" note={preshift ? "Pre-shift is always 15 minutes." : "Workers must finish within a set time."} checked={form.is_timed} disabled={preshift}
+        <Setting label="Compulsory for everyone" note="While active, every expert must pass it before they can work." checked={form.is_compulsory} onChange={(on) => onChange({ is_compulsory: on })} />
+        <Setting label="Time limit" note={preshift ? "Pre-shift is always 15 minutes." : "Experts must finish within a set time."} checked={form.is_timed} disabled={preshift}
           onChange={(on) => onChange({ is_timed: on, time_limit_minutes: on ? form.time_limit_minutes ?? 15 : null })}>
           {form.is_timed && !preshift && <label className="mt-3 block">Minutes<input type="number" min={1} max={600} value={form.time_limit_minutes ?? ""} onChange={(e) => onChange({ time_limit_minutes: Number(e.target.value) || null })} className={inputClass} /></label>}
         </Setting>
-        <Setting label="Allow retakes" note="Workers who fail can try again." checked={form.allow_retakes}
+        <Setting label="Allow retakes" note="Experts who fail can try again." checked={form.allow_retakes}
           onChange={(on) => onChange({ allow_retakes: on, max_attempts: on ? Math.max(3, form.max_attempts) : 1 })}>
           {form.allow_retakes && <label className="mt-3 block">Attempts in total<input type="number" min={2} max={100} value={form.max_attempts || ""} onChange={(e) => onChange({ max_attempts: Number(e.target.value) })} className={inputClass} /></label>}
         </Setting>

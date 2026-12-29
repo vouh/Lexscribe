@@ -48,7 +48,7 @@ def overview(db) -> list[dict]:
 def rate(db, admin, worker_id, stars: int, comment: str) -> None:
     worker = db.get(User, worker_id)
     if worker is None or worker.role not in RATED_ROLES:
-        raise NotFound("Worker not found")
+        raise NotFound("Expert not found")
     db.add(WorkerRating(worker_id=worker_id, rated_by=admin.id, stars=stars, comment=comment.strip()))
     audit.record(
         db, actor_id=admin.id, action="worker.rated", entity_type="user", entity_id=worker_id, meta={"stars": stars}

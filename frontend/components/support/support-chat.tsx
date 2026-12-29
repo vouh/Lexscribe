@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/primitives";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import { dateTime, words } from "@/lib/order-labels";
 import { errorMessage } from "@/lib/api/worker";
+import { useSiteMonth } from "@/lib/site-month";
 
 function useChatPolling(reload: () => void) {
   const reloadRef = useRef(reload);
@@ -28,9 +29,11 @@ function useChatPolling(reload: () => void) {
 }
 
 export function MemberSupport({ audience }: { audience: SupportAudience }) {
-  const { data, loading, error, reload } = useResource(() => supportApi.open(undefined, audience), [audience]);
+  const { historical } = useSiteMonth();
+  const { data, loading, error, reload } = useResource(() => historical ? supportApi.own(audience) : supportApi.open(undefined, audience), [audience, String(historical)]);
   if (loading) return <LoadingCard rows={5} />;
-  if (error || !data) return <ErrorCard error={error} onRetry={reload} />;
+  if (error) return <ErrorCard error={error} onRetry={reload} />;
+  if (!data) return <p className="py-10 text-center text-sm text-muted">No conversation recorded in this month.</p>;
   return <div className="h-[calc(100dvh-12rem)] min-h-[420px]"><Conversation key={`${audience}:${data.id}`} threadId={data.id} audience={audience} /></div>;
 }
 
@@ -107,7 +110,7 @@ function NewConversation({ onOpen }: { onOpen: (id: string) => void }) {
   const [failure, setFailure] = useState<string | null>(null);
   return <div className="border-b border-line p-3">
     {error ? <button type="button" className="text-xs text-error" onClick={reload}>Retry loading people</button>
-      : <select aria-label="Choose a client or worker" value="" disabled={busy || !data}
+      : <select aria-label="Choose a client or expert" value="" disabled={busy || !data}
         className="w-full rounded-btn border border-line bg-surface p-2 text-sm text-navy"
         onChange={async (event) => {
           const id = event.target.value;
@@ -117,7 +120,7 @@ function NewConversation({ onOpen }: { onOpen: (id: string) => void }) {
           catch (cause) { setFailure(errorMessage(cause)); }
           finally { setBusy(false); }
         }}>
-        <option value="">{busy ? "Opening..." : "Choose a client or worker"}</option>
+        <option value="">{busy ? "Opening..." : "Choose a client or expert"}</option>
         {data?.filter((user) => user.status === "active" && !["admin", "super_admin"].includes(user.role)).map((user) =>
           <option key={user.id} value={user.id}>{user.full_name} · {words(user.role)}</option>)}
       </select>}
@@ -138,14 +141,15 @@ function Conversation({ threadId, admin = false, audience, onBack, onSent }: {
   const [hasEarlier, setHasEarlier] = useState<boolean | null>(null);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
   const can = useCan();
-  const [canReply, canDelete] = [!admin || can("support.edit"), !admin || can("support.delete")];
+  const { historical } = useSiteMonth();
+  const [canReply, canDelete] = [!historical && (!admin || can("support.edit")), !historical && (!admin || can("support.delete"))];
   const requestRef = useRef<{ body: string; id: string } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   useChatPolling(reload);
   const latestId = data?.messages.at(-1)?.id;
 
   useEffect(() => {
-    if (!latestId) return;
+    if (!latestId || historical) return;
     const markRead = () => {
       if (document.visibilityState === "visible") void supportApi.read(threadId, latestId, { admin, audience }).catch(() => {});
     };
@@ -154,7 +158,7 @@ function Conversation({ threadId, admin = false, audience, onBack, onSent }: {
     const container = scrollRef.current;
     if (container) container.scrollTop = container.scrollHeight;
     return () => document.removeEventListener("visibilitychange", markRead);
-  }, [latestId, threadId, admin, audience]);
+  }, [latestId, threadId, admin, audience, historical]);
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -221,7 +225,7 @@ function Conversation({ threadId, admin = false, audience, onBack, onSent }: {
     </div>
     {!!error && data && <p role="status" className="px-4 py-1 text-xs text-error">Connection interrupted. Retrying...</p>}
     <InlineError message={failure} />
-    {data?.thread.audience === "legacy" ? <p className="border-t border-line p-3 text-xs text-muted">Previous preview history. Reply in the current client or worker conversation.</p> : canReply && <form onSubmit={send} className="flex items-end gap-2 border-t border-line p-3">
+    {data?.thread.audience === "legacy" ? <p className="border-t border-line p-3 text-xs text-muted">Previous preview history. Reply in the current client or expert conversation.</p> : canReply && <form onSubmit={send} className="flex items-end gap-2 border-t border-line p-3">
       <textarea aria-label="Support message" placeholder="Type a message..." value={draft} maxLength={5000} rows={2} disabled={busy}
         onChange={(event) => setDraft(event.target.value)}
         className="max-h-36 min-h-12 flex-1 resize-y rounded-btn border border-line bg-cream px-3 py-2 text-sm text-navy" />

@@ -59,6 +59,7 @@ class WorkerProfile(TimestampMixin, Base):
     last_assessment_passed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Admin-controlled permission to run AI transcription for this worker.
     ai_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    quality_tier_override: Mapped[str | None] = mapped_column(String(16))
 
     # Payout identity (ported from WAP worker profile — adapted for LexScribe)
     country: Mapped[str | None] = mapped_column(String(64))

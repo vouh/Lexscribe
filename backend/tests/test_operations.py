@@ -347,7 +347,7 @@ def test_audit_log_explains_entries_in_plain_words(client, db):
     task = items["task.updated"]
     assert task["label"] == f"Changed a task — Smith v Jones ({order.reference})"
     assert task["about"] == {"label": "Order", "value": f"Smith v Jones ({order.reference})"}
-    assert task["lines"] == [{"label": "Pay", "value": "6.00 USD → 10 USD"}, {"label": "Worker", "value": admin.full_name}]
+    assert task["lines"] == [{"label": "Pay", "value": "6.00 USD → 10 USD"}, {"label": "Expert", "value": admin.full_name}]
     scan = items["media.scan_completed"]
     assert scan["about"] is None
     assert scan["lines"] == [{"label": "Passed the security check", "value": "Yes"}, {"label": "Length", "value": "1 min 2 s"}]

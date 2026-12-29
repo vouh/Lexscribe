@@ -60,7 +60,7 @@ export default function AdminTasksPage() {
     const started = tasks.some((task) => ids.includes(task.id) && ["in_progress", "returned"].includes(task.status));
     if (!await confirm({
       title: one ? "Delete task?" : `Delete ${ids.length} tasks?`,
-      message: `${one ? `${first?.order.matter_name || "This task"} will be deleted.` : "The selected tasks will be deleted."}${started ? " A worker has already started, and will lose access and the task's pay." : ""} The order, its files and any saved transcript are kept. This can't be undone.`,
+      message: `${one ? `${first?.order.matter_name || "This task"} will be deleted.` : "The selected tasks will be deleted."}${started ? " An expert has already started, and will lose access and the task's pay." : ""} The order, its files and any saved transcript are kept. This can't be undone.`,
       confirmLabel: "Delete", cancelLabel: "Cancel", tone: "danger",
     })) return;
     setDeleting(true); setFailure(null); setNotice(null);
@@ -76,7 +76,7 @@ export default function AdminTasksPage() {
   return <div className="space-y-6">
     <div className="flex flex-wrap items-center gap-3 xl:flex-nowrap">
       <TaskTabs claims={tasks.reduce((total, task) => total + task.claim_count, 0)} />
-      <FloatingSearch value={search} onChange={setSearch} label="Search tasks" placeholder="Task or worker" />
+      <FloatingSearch value={search} onChange={setSearch} label="Search tasks" placeholder="Task or expert" />
       <select aria-label="Filter by status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}
         className="rounded-btn border border-line bg-surface px-3 py-2.5 text-sm text-navy">
         <option value="all">All statuses</option>
@@ -147,7 +147,7 @@ function TaskList({
               <p className="mt-1 text-xs text-muted">Client: {task.client_name}{task.stage && ` · Stage: ${stageInfo(task.stage).label}`}</p>
             )}
             <p className="mt-1 text-xs text-muted">
-              {task.worker_name || task.worker_email ? `Assigned to ${task.worker_name || task.worker_email}` : "Open to eligible workers"}
+              {task.worker_name || task.worker_email ? `Assigned to ${task.worker_name || task.worker_email}` : "Open to eligible experts"}
             </p>
           </div>
           <TaskStatus task={task} />

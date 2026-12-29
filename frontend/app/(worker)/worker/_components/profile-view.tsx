@@ -9,6 +9,7 @@ import { verificationMeta } from "@/lib/worker-labels";
 import { ErrorCard, InlineError, LoadingCard } from "@/components/ui/states";
 import type { Certification, Profile } from "@/lib/api/worker-types";
 import { useResource } from "@/lib/api/use-resource";
+import { QualityBadge } from "@/components/ui/quality-badge";
 import { ProfileHeader } from "@/components/account/profile-header";
 
 const SKILLS = ["transcription", "proofreading", "ai verification", "redaction", "timestamps", "speaker id"];
@@ -30,7 +31,7 @@ function ProfileShell({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
       </Link>}
       <ProfileHeader fullName={profile.full_name} role={profile.role} email={profile.email} dashboardHref="/worker"
         editing={editing} onEdit={() => setEditing(true)} stats={[
-          { label: "Pay Tier", value: profile.pay_tier || "unassigned" },
+          { label: "Skill level", value: <QualityBadge quality={profile.quality} /> },
           { label: "Status", value: <span className={profile.verification_status === "verified" ? "text-green" : "text-muted"}>{verificationMeta[profile.verification_status]?.label ?? profile.verification_status}</span> },
           { label: "Certification", value: profile.csr_eligible ? "CSR eligible" : "Not CSR" },
         ]} />
@@ -42,7 +43,7 @@ function ProfileShell({ profile, onSaved }: { profile: Profile; onSaved: (p: Pro
         <div className="min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-muted">Quality</p>
           <p className="mt-0.5 text-sm font-bold text-navy">
-            Tier {profile.quality.tier}
+            <QualityBadge quality={profile.quality} />
             {profile.quality.index !== null && (
               <span className="font-normal text-muted"> · index {profile.quality.index}</span>
             )}
@@ -132,8 +133,8 @@ function ProfileForm({
           <dd className="text-navy">{profile.phone || "—"}</dd>
           <dt className="text-muted">Residence</dt>
           <dd className="text-navy">{profile.residence || "—"}</dd>
-          <dt className="text-muted">Pay tier</dt>
-          <dd className="text-navy">{profile.pay_tier || "unassigned"}</dd>
+          <dt className="text-muted">Skill level</dt>
+          <dd><QualityBadge quality={profile.quality} /></dd>
           <dt className="text-muted">Payout currency</dt>
           <dd className="text-navy">{profile.payout_currency || "USD"}</dd>
           <dt className="text-muted">Mobile money</dt>
@@ -180,7 +181,6 @@ function ProfileForm({
               <span className="mb-1 block font-semibold text-navy">Payout currency</span>
               <input value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} maxLength={3} className="w-24 rounded-btn border border-line px-3 py-2" />
             </label>
-            <p className="self-end text-xs text-muted">Pay tier is assigned by an administrator.</p>
           </div>
 
           <fieldset>

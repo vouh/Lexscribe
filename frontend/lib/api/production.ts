@@ -1,4 +1,5 @@
 import { api, API_URL } from "./client";
+import { monthHeaders } from "@/lib/site-month-state";
 
 export type Quote = {
   /** `amount` is null for staff whose role does not show client prices. */
@@ -85,7 +86,7 @@ export const productionApi = {
 
 /** Fetch a protected file and hand it to the browser under the name the server gave it. */
 export async function downloadFile(path: string, fallbackName: string) {
-  const response = await fetch(`${API_URL}/api/v1${path}`, { credentials: "include" });
+  const response = await fetch(`${API_URL}/api/v1${path}`, { credentials: "include", headers: monthHeaders(path) });
   if (!response.ok) throw new Error("The download failed. Refresh the page and try again.");
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
@@ -102,14 +103,14 @@ export const downloadAttachment = (orderId: string, deliveryId: string, file: At
 export const uploadDocument = (orderId: string, mediaId: string, name: string) => openDocument(`/client/orders/${orderId}/uploads/${mediaId}/view`, name);
 
 export async function openDocument(path: string, name: string): Promise<File> {
-  const response = await fetch(`${API_URL}/api/v1${path}`, { credentials: "include" });
+  const response = await fetch(`${API_URL}/api/v1${path}`, { credentials: "include", headers: monthHeaders(path) });
   if (!response.ok) throw new Error((await response.json().catch(() => null))?.detail ?? "The document couldn't be opened. Refresh the page and try again.");
   return new File([await response.blob()], name);
 }
 
 /** The file itself, for showing on screen. Recorded as viewed, not downloaded. */
 export async function deliveryFile(orderId: string, deliveryId: string, format: "pdf" | "docx"): Promise<ArrayBuffer> {
-  const response = await fetch(`${API_URL}/api/v1/client/orders/${orderId}/deliveries/${deliveryId}/${format}?view=true`, { credentials: "include" });
+  const response = await fetch(`${API_URL}/api/v1/client/orders/${orderId}/deliveries/${deliveryId}/${format}?view=true`, { credentials: "include", headers: monthHeaders(`/client/orders/${orderId}`) });
   if (!response.ok) throw new Error("The document couldn't be opened. Refresh the page and try again.");
   return response.arrayBuffer();
 }

@@ -221,7 +221,7 @@ def update_user(db: Session, actor: User, user_id: uuid.UUID, body: ManagedUserP
                     profile.skills = _default_skills(role)
     if body.skills is not None:
         if user.role not in WORKER_ROLES:
-            raise DomainError("Task roles can only be set for worker accounts", code="NOT_A_WORKER")
+            raise DomainError("Task roles can only be set for expert accounts", code="NOT_A_WORKER")
         profile = user.worker_profile or WorkerProfile(user_id=user.id, skills=[], certifications=[])
         user.worker_profile = profile
         profile.skills = _normalise_skills(body.skills)
@@ -237,7 +237,7 @@ def update_user(db: Session, actor: User, user_id: uuid.UUID, body: ManagedUserP
 
     if body.ai_enabled is not None:
         if user.role not in WORKER_ROLES:
-            raise DomainError("AI access can only be set for worker accounts", code="NOT_A_WORKER")
+            raise DomainError("AI access can only be set for expert accounts", code="NOT_A_WORKER")
         profile = user.worker_profile or WorkerProfile(user_id=user.id, skills=_default_skills(user.role), certifications=[])
         user.worker_profile = profile
         profile.ai_enabled = body.ai_enabled

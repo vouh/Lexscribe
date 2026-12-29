@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSiteMonth } from "@/lib/site-month";
 
 export type Resource<T> = {
   data: T | null;
@@ -10,7 +11,7 @@ export type Resource<T> = {
   setData: (update: T | ((prev: T | null) => T | null)) => void;
 };
 
-type State<T> = { key: string | null; data: T | null; error: unknown };
+type State<T> = { key: string | null; month: string; data: T | null; error: unknown };
 
 /**
  * Load data on mount, and again when `deps` change or reload() is called, with loading / error states
@@ -18,8 +19,9 @@ type State<T> = { key: string | null; data: T | null; error: unknown };
  */
 export function useResource<T>(load: () => Promise<T>, deps: (string | number | null)[] = [], refreshInterval = 0): Resource<T> {
   const [nonce, setNonce] = useState(0);
-  const key = JSON.stringify([...deps, nonce]);
-  const [state, setState] = useState<State<T>>({ key: null, data: null, error: null });
+  const { month } = useSiteMonth();
+  const key = JSON.stringify([month, ...deps, nonce]);
+  const [state, setState] = useState<State<T>>({ key: null, month, data: null, error: null });
   const loadRef = useRef(load);
 
   useEffect(() => {
@@ -44,17 +46,17 @@ export function useResource<T>(load: () => Promise<T>, deps: (string | number | 
   useEffect(() => {
     let cancelled = false;
     loadRef.current().then(
-      (data) => !cancelled && setState({ key, data, error: null }),
-      (error) => !cancelled && setState((s) => ({ key, data: s.data, error })),
+      (data) => !cancelled && setState({ key, month, data, error: null }),
+      (error) => !cancelled && setState((s) => ({ key, month, data: s.month === month ? s.data : null, error })),
     );
     return () => {
       cancelled = true;
     };
-  }, [key]);
+  }, [key, month]);
 
   const loading = state.key !== key;
   return {
-    data: state.data,
+    data: state.month === month ? state.data : null,
     error: loading ? null : state.error,
     loading,
     reload: () => setNonce((n) => n + 1),

@@ -87,6 +87,14 @@ This uses isolated in-memory accounts/results and a synthetic silent WAV in the 
 
 Only the most specific matching sidebar link is highlighted. Assessment Scores must never highlight both itself and its parent Assessments link.
 
+**Workers are called experts.** Everything people read says "expert": screens, messages, emails and exports. Code, database names and web addresses (`/worker/...`) keep "worker", so links and records stay valid.
+
+**Working months and analytics.** Admins with `finance.edit` set working months (first and last day) in Finance → Calendar. They never overlap, and days follow the viewer's time zone. Each one is also a choice in the period filter of Finance and Analytics. Deleting one removes only its dates. A working month in progress is compared with the same number of days of the one before; other periods with the equally long period before them.
+
+Finance → Analytics (`finance.view`) covers money only. Analytics in the sidebar (`dashboard.view`) covers orders, tasks, quality and workers as well, and leaves out money or worker names when the person's role does not include them. `services/analytics.py` does all the maths: changes, least-squares trend, month-end forecast with an 80% range, client concentration, profit per order, and a Wilson range for on-time rates on few tasks. Amounts are USD; other currencies are named but not added.
+
+With a Google key (`GOOGLE_API_KEY`, `GEMINI_API_KEY` or `GOOGLE_AI_API_KEY`), `services/wording.py` asks Gemini (`GOOGLE_AI_MODEL`, default `gemini-3.5-flash-lite`) to smooth the sentences. Amounts and names are replaced by markers before sending, and a sentence is used only if every marker comes back in the same order with no new number. Without a key, or when Google is slow, the page keeps its own sentences.
+
 **Admin → QA Analysis** is a task-based review list at `/admin/qa`, replacing the worker charts and format-report history. Submitted, returned and completed transcription/proofreading tasks show their recorded quality score, format-check result and review status. Each row opens `/admin/qa/{task_id}` with the audio, transcript, rubric results and review notes. Scores/checks for an older transcript hash are labelled **Previous version**; missing scores are never treated as zero. Proofread submissions retain the existing final approve/return workflow. The older `/admin/tasks/{task_id}` review link redirects here.
 
 **Worker reviews.** Admins rate a worker from 1 to 5 stars with an optional comment, from Admin → Workers (Review on a row) or `/admin/workers/reviews`. Only admins see them, and they do not change assessment, QA or leaderboard scores. Needs migration `0026`.
@@ -1187,3 +1195,23 @@ Proofreader QA review (G3 · Reviewed, ops plan v1.1 §06-07).
   the backend computes the score, and any critical error blocks release.
 
 Shown inside the transcript editor for proofreader assignments. QA results for the worker are on `/worker/qa-feedback`.
+
+
+### Analytics and expert skill levels
+
+Analytics uses saved order, payment, delivery, task and review records. Its date selection applies to summary figures, graphs, findings and worker rows. Completed work uses completion dates; reviews use review dates; open/late task counts use tasks created in the chosen period. Collection alerts show orders created in the chosen period. Global wallet alerts stay in Finance rather than appearing in a historical Analytics report. Changing the period clears the old results while the selected report loads. Collections growth is cumulative within the selected period, with a previous-period comparison when available.
+
+Expert-facing dashboards use Expert terminology; admin management screens retain Workers. The profile displays Skill level instead of Pay tier. Five badges are available: Provisional (under three scored reviews), Developing (under 80), Competent (80 to under 90), Advanced (90 to under 95), Expert (95 or above). Automatic skill uses the last ten scored reviews. Admins with workers.edit can assign a badge or restore Automatic from Workers. The assignment is stored independently and audited with the worker name; it never changes review scores, leaderboard rankings or pay. Payment tier settings remain separate in the admin transcription settings.
+
+
+### Calendar working months and applied site month
+
+Working months are now automatic calendar months: the first day through the last day, including leap years. Legacy custom working-month rows are retained in the database for audit compatibility but no longer control the calendar or reports. The create/edit/delete endpoints and calendar controls have been removed. Automatic month lists are derived from stored timestamps; existing orders, payments or tasks are not rewritten or assigned fabricated dates.
+
+The Finance calendar previews a month independently. It marks its boundaries with green dots, keeps day cells fixed in size, shows two colour-coded activity rows plus an overflow count, and opens a day-activity modal. Actual order receipt, confirmed client payments, worker payouts, task creation/start/submission/completion, delivery and permitted audit activity use their event timestamps. Each calendar event includes its derived working_month (YYYY-MM); currencies are displayed individually. Calendar browsing does not apply a site selection.
+
+Apply to site stores a month in this browser, not in global server settings. The current month is automatic and advances at a month boundary; a selected historical month persists until Current month is chosen. It is cleared on sign-out. Shared API reads and protected file fetches carry X-Working-Month and X-Working-Timezone. The shared resource loader invalidates old results, rejects late responses and clears the old month while loading. The applied-month bar appears across admin, client and expert dashboards. A past month is read-only: the backend refuses mutations with HISTORICAL_MONTH_READ_ONLY, including direct API calls.
+
+Date reports use the applied month as their outer range. Task/order lists use creation or recorded activity timestamps within that month; associated older parents remain available. Other dated records have an end-of-month cutoff; notification, chat, enquiry, invoice, audit and assessment-result lists use their corresponding monthly timestamps. Current authentication, MFA, permissions and operational configuration remain live for access safety. A month selection never changes permissions, grants access to another person's records or changes the server clock. Calendar preview deliberately bypasses the applied scope, so it can show a different month without applying it.
+
+Historical limitation: this feature is a view of dated records, not a reconstructed month-end database snapshot. Existing mutable rows such as an edited order status/name, pay agreement or account profile retain their currently stored values. Timestamps and audit events cannot recover overwritten content or hard-deleted rows. The historical banner explicitly says this. Exact past-state replay requires retained versioned snapshots/backups and a separate temporal-storage implementation; it must not be advertised as already available.

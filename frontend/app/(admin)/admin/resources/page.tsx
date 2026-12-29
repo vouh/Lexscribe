@@ -16,7 +16,7 @@ import { errorMessage } from "@/lib/api/worker";
 import { useCan } from "@/lib/auth/access";
 
 type Audience = ResourceNote["audience"];
-const AUDIENCE: Record<Audience, string> = { client: "Clients", worker: "Workers" };
+const AUDIENCE: Record<Audience, string> = { client: "Clients", worker: "Experts" };
 const filterClass = "rounded-btn border border-line bg-surface px-3 py-2.5 text-sm text-navy";
 const iconButton = "inline-flex rounded-btn border border-line p-2 text-navy hover:bg-cream disabled:opacity-50";
 
@@ -73,7 +73,7 @@ export default function AdminResourcesPage() {
     <div className="flex flex-wrap items-center gap-3">
       <FloatingSearch value={search} onChange={setSearch} label="Search resources" placeholder="Search resources" />
       <select aria-label="Audience" value={audience} onChange={(e) => setAudience(e.target.value)} className={filterClass}>
-        <option value="">Clients and workers</option><option value="client">Clients</option><option value="worker">Workers</option>
+        <option value="">Clients and experts</option><option value="client">Clients</option><option value="worker">Experts</option>
       </select>
       <select aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} className={filterClass}>
         <option value="">All categories</option>{[...new Set(all.map((note) => note.category))].sort().map((name) => <option key={name}>{name}</option>)}
@@ -159,7 +159,7 @@ function ResourceForm({ note, audience: startAudience, onClose, onSaved, onChang
   return <DashboardModal title={note ? "Edit resource" : "Add resource"} onClose={() => { if (!busy) onClose(); }}>
     <form onSubmit={save} className="space-y-4 text-sm">
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block">For<select value={audience} onChange={(e) => setAudience(e.target.value as Audience)} className={inputClass}><option value="client">Clients</option><option value="worker">Workers</option></select></label>
+        <label className="block">For<select value={audience} onChange={(e) => setAudience(e.target.value as Audience)} className={inputClass}><option value="client">Clients</option><option value="worker">Experts</option></select></label>
         <label className="block">Category<select value={category} onChange={(e) => setCategory(e.target.value)} className={inputClass}>{categories.map((name) => <option key={name}>{name}</option>)}</select></label>
       </div>
       <label className="block">Title<input value={title} onChange={(e) => setTitle(e.target.value)} required minLength={2} maxLength={200} className={inputClass} /></label>
@@ -169,7 +169,7 @@ function ResourceForm({ note, audience: startAudience, onClose, onSaved, onChang
         try { if (next) validateResourceFile(next); setFile(next); setFailure(null); } catch (cause) { setFailure(errorMessage(cause)); setFile(null); e.target.value = ""; }
       }} /><span className="mt-1 block text-xs text-muted">{saved?.attachment_name ? `Current file: ${saved.attachment_name}. Choosing another replaces it. ` : ""}Word, PDF or image up to 10 MB, audio up to 50 MB</span></label>
       <label className="block">Related link (optional)<input value={link} onChange={(e) => setLink(e.target.value)} maxLength={500} className={inputClass} placeholder="https://… or an internal page" /></label>
-      <label className="flex items-center gap-2"><input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} />Show this to {audience === "client" ? "clients" : "workers"}</label>
+      <label className="flex items-center gap-2"><input type="checkbox" checked={publish} onChange={(e) => setPublish(e.target.checked)} />Show this to {audience === "client" ? "clients" : "experts"}</label>
       <InlineError message={failure} />
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>

@@ -20,6 +20,9 @@ def _aware(dt: datetime) -> datetime:
 
 def overview(db: Session, worker: User) -> OverviewOut:
     now = datetime.now(UTC)
+    scope = db.info.get("site_month")
+    if scope and scope.historical:
+        now = scope.upper - timedelta(microseconds=1)
     rows = assignments.list_for_worker(db, worker)  # the worker's own jobs, for the figures
     board = [a for a in assignments.task_board(db, worker) if a.status in OPEN]  # same list as the Tasks page
     board_out = assignments.to_out(db, board, worker)

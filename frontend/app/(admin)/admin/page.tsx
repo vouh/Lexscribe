@@ -136,7 +136,7 @@ export default function AdminOverviewPage() {
       {data.deadlines.length > 0 && (
         <Card className="min-w-0">
           <h2 className={title}>Due in the next 48 hours</h2>
-          <DataTable headers={["Order", "Task", "Worker", "Due", "State"]}>
+          <DataTable headers={["Order", "Task", "Expert", "Due", "State"]}>
             {data.deadlines.map((d) => (
               <tr key={`${d.order_id}-${d.role}-${d.due_at}`}>
                 <td>{can("orders.view") ? <Link href={`/admin/orders/${d.order_id}`} className="font-semibold text-violet">View order</Link> : "—"}</td>

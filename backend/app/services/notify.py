@@ -29,13 +29,13 @@ _PENDING = "pending_notification_emails"
 # kind: (audience, title, body, email by default). Placeholders: {reference}, {detail}.
 DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
     "support_message": ("Admin", "New support message", "Open Support to read and reply.", False),
-    "support_reply": ("Client and worker", "Support replied", "You have a new reply in Support.", False),
+    "support_reply": ("Client and expert", "Support replied", "You have a new reply in Support.", False),
     "order_new": ("Admin", "New order {reference}", "A client submitted a new order for intake review.", True),
     "payment_received_admin": ("Admin", "Payment confirmed for {reference}", "The order can move to intake approval.", False),
     "payment_failed": ("Admin", "Payment refused for {reference}", "No money was taken. Reason: {detail}", True),
     "payment_refunded": ("Admin", "Refund recorded for {reference}", "Stripe returned {detail} to the client.", False),
     "payment_problem": ("Admin", "Check a payment for {reference}", "Stripe took a payment that does not match the current invoice. Check it in Stripe. {detail}", True),
-    "claim_requested": ("Admin", "Task claim on {reference}", "A worker asked to take an open task.", False),
+    "claim_requested": ("Admin", "Task claim on {reference}", "An expert asked to take an open task.", False),
     "task_declined": ("Admin", "Task declined on {reference}", "Reassign the task. Reason: {detail}", True),
     "transcript_submitted": ("Admin", "Transcript submitted for {reference}", "Assign or confirm a proofreader.", False),
     "ready_for_release": ("Admin", "{reference} is ready for release", "The review passed and needs final approval.", True),
@@ -54,22 +54,22 @@ DEFAULTS: dict[str, tuple[str, str, str, bool]] = {
     "order_stage": ("Client", "{reference}: {detail}", "Your order moved to a new stage. Open it to see the progress.", False),
     "revision_decided": ("Client", "Update on your revision for {reference}", "Your revision request was {detail}.", True),
     "upload_rejected": ("Client", "A file on {reference} was rejected", "It did not pass our security scan. Upload a clean copy.", True),
-    "account_approved": ("Client and worker", "Your account is approved", "You can now sign in to LexScribe Solutions.", True),
-    "task_offered": ("Worker", "New task: {reference}", "A task was assigned to you. Open it to start.", True),
-    "task_withdrawn": ("Worker", "No longer assigned to you: {reference}", "An admin moved this task. Check Tasks for other open work.", True),
-    "task_updated": ("Worker", "Task updated: {reference}", "An admin changed this task. {detail}", False),
-    "task_paused": ("Worker", "Task on hold: {reference}", "An admin took this task off your list for now. Your saved work is kept.", False),
-    "task_resumed": ("Worker", "Task back on your list: {reference}", "You can carry on with this task.", False),
-    "claim_approved": ("Worker", "Claim approved: {reference}", "You can start the task now.", True),
-    "claim_rejected": ("Worker", "Claim not approved: {reference}", "This task went to someone else or is still under review. Check Tasks for other open work.", False),
-    "review_passed": ("Worker", "Review passed: {reference}", "Your transcript passed quality review.", False),
+    "account_approved": ("Client and expert", "Your account is approved", "You can now sign in to LexScribe Solutions.", True),
+    "task_offered": ("Expert", "New task: {reference}", "A task was assigned to you. Open it to start.", True),
+    "task_withdrawn": ("Expert", "No longer assigned to you: {reference}", "An admin moved this task. Check Tasks for other open work.", True),
+    "task_updated": ("Expert", "Task updated: {reference}", "An admin changed this task. {detail}", False),
+    "task_paused": ("Expert", "Task on hold: {reference}", "An admin took this task off your list for now. Your saved work is kept.", False),
+    "task_resumed": ("Expert", "Task back on your list: {reference}", "You can carry on with this task.", False),
+    "claim_approved": ("Expert", "Claim approved: {reference}", "You can start the task now.", True),
+    "claim_rejected": ("Expert", "Claim not approved: {reference}", "This task went to someone else or is still under review. Check Tasks for other open work.", False),
+    "review_passed": ("Expert", "Review passed: {reference}", "Your transcript passed quality review.", False),
     "document_submitted": ("Admin", "Finished document for {reference}", "Check it, then approve and send it to the client.", True),
-    "task_reopened": ("Worker", "Correction requested: {reference}", "The client asked for a change. Open the task to see it.", True),
-    "rework_required": ("Worker", "Changes needed: {reference}", "Open the task to see the review notes.", True),
-    "task_due_soon": ("Worker", "Due soon: {reference}", "Your {detail} task is due within 24 hours.", True),
-    "task_overdue": ("Worker", "Overdue: {reference}", "Your {detail} task passed its deadline.", True),
-    "wallet_credited": ("Worker", "Earnings credited", "{detail} was added to your wallet.", True),
-    "qualification_reviewed": ("Worker", "Your qualifications were reviewed", "Status: {detail}", True),
+    "task_reopened": ("Expert", "Correction requested: {reference}", "The client asked for a change. Open the task to see it.", True),
+    "rework_required": ("Expert", "Changes needed: {reference}", "Open the task to see the review notes.", True),
+    "task_due_soon": ("Expert", "Due soon: {reference}", "Your {detail} task is due within 24 hours.", True),
+    "task_overdue": ("Expert", "Overdue: {reference}", "Your {detail} task passed its deadline.", True),
+    "wallet_credited": ("Expert", "Earnings credited", "{detail} was added to your wallet.", True),
+    "qualification_reviewed": ("Expert", "Your qualifications were reviewed", "Status: {detail}", True),
 }  # fmt: skip
 
 
@@ -79,7 +79,8 @@ def for_dashboard(audience: str):
     The page a notification opens says whose it is. Without one, its kind does.
     """
     in_dashboard = {name: Notification.href.like(f"/{name}/%") for name in ("admin", "client", "worker")}
-    kinds = [kind for kind, (who, *_) in DEFAULTS.items() if audience in who.lower()]
+    called = "expert" if audience == "worker" else audience  # The name used in DEFAULTS.
+    kinds = [kind for kind, (who, *_) in DEFAULTS.items() if called in who.lower()]
     no_page = or_(Notification.href.is_(None), not_(or_(*in_dashboard.values())))
     return or_(in_dashboard[audience], and_(no_page, or_(Notification.kind.in_(kinds), Notification.kind.not_in(DEFAULTS))))
 

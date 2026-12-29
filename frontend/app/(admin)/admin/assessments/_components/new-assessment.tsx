@@ -12,9 +12,9 @@ import { SettingsFields, settingsProblem, type AssessmentSettings } from "./sett
 
 type Kind = AssessmentSet["assessment_type"];
 const KINDS: { kind: Kind; icon: typeof ListChecks; note: string }[] = [
-  { kind: "mcq", icon: ListChecks, note: "Workers pick the right answer. Marked automatically." },
-  { kind: "audio", icon: Headphones, note: "Workers transcribe or proofread a recording. You mark it." },
-  { kind: "written", icon: PenLine, note: "Workers type their answers. You mark them." },
+  { kind: "mcq", icon: ListChecks, note: "Experts pick the right answer. Marked automatically." },
+  { kind: "audio", icon: Headphones, note: "Experts transcribe or proofread a recording. You mark it." },
+  { kind: "written", icon: PenLine, note: "Experts type their answers. You mark them." },
 ];
 const START: AssessmentSettings = {
   title: "", category: "training", instructions: "", passing_score_pct: 70, is_compulsory: false,

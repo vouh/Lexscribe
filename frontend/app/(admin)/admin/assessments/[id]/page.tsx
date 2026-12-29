@@ -126,7 +126,7 @@ function Builder({ set, questions, onReload }: { set: AssessmentSet; questions: 
         <Badge tone={live ? "success" : "neutral"}>{live ? "Active" : "Draft"}</Badge>
         {set.is_compulsory && <Badge tone="warning">Compulsory</Badge>}
       </div>
-      {live && <div className="flex flex-wrap items-center justify-between gap-3 rounded-btn border border-amber bg-cream px-4 py-3"><p>Workers can take this now. Deactivate it to change the questions.</p><Button type="button" variant="secondary" onClick={() => setSettingsOpen(true)}>Change settings</Button></div>}
+      {live && <div className="flex flex-wrap items-center justify-between gap-3 rounded-btn border border-amber bg-cream px-4 py-3"><p>Experts can take this now. Deactivate it to change the questions.</p><Button type="button" variant="secondary" onClick={() => setSettingsOpen(true)}>Change settings</Button></div>}
 
       {settingsOpen && <SettingsDialog set={set} onClose={() => setSettingsOpen(false)} onSaved={onReload} />}
 

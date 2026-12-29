@@ -112,8 +112,8 @@ export function FinanceCharts({ data }: { data: FinanceSummary }) {
             ]} format={value => money(value)} axis={shortMoney} height={245} />
         </Card>
         <Card className="min-w-0">
-          <h2 className={`${title} mb-4`}>Worker payments</h2>
-          <TrendChart label="Worker payments within the selected period" {...time}
+          <h2 className={`${title} mb-4`}>Expert payments</h2>
+          <TrendChart label="Expert payments within the selected period" {...time}
             series={[
               { label: "Total paid", tone: "text-violet", values: growth.map(row => row.paid) },
               { label: `Paid that ${unit}`, tone: "text-green", values: timeline.map(row => Number(row.paid_out)) },
@@ -132,11 +132,11 @@ export function FinanceCharts({ data }: { data: FinanceSummary }) {
           </div> : <p className="py-10 text-center text-sm text-muted">No priced orders in this period.</p>}
         </Card>
         <Card className="min-w-0">
-          <h2 className={`${title} mb-4`}>Worker pay</h2>
+          <h2 className={`${title} mb-4`}>Expert pay</h2>
           <Graph className="h-40" build={workerPay(bars)} label={bars.map((b) => `${b.label}: ${money(b.amount)}`).join(", ")} />
         </Card>
       </div>
-      {other && <p className="text-xs text-muted">Graphs show US dollars only. Worker pay in other currencies is in the totals and lists.</p>}
+      {other && <p className="text-xs text-muted">Graphs show US dollars only. Expert pay in other currencies is in the totals and lists.</p>}
     </div>
   );
 }

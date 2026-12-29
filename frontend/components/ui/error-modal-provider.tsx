@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { AlertTriangle, CircleAlert, LockKeyhole, ServerCrash } from "lucide-react";
 import { errorMessage, errorStatus } from "@/lib/api/worker";
 import { FeedbackDialog } from "@/components/ui/feedback-dialog";
@@ -71,9 +71,10 @@ export function ErrorModalProvider({ children }: { children: ReactNode }) {
     setActive((current) => (current?.error === error ? current : { error, onRetry }));
   }, []);
   const close = useCallback(() => setActive(null), []);
+  const context = useMemo(() => ({ showError }), [showError]);
 
   return (
-    <ErrorModalContext.Provider value={{ showError }}>
+    <ErrorModalContext.Provider value={context}>
       {children}
       {active && <ErrorModal active={active} onClose={close} />}
     </ErrorModalContext.Provider>

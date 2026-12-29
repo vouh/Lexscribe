@@ -25,7 +25,7 @@ export function SettingsDialog({ set, onClose, onSaved }: { set: AssessmentSet; 
     <DashboardModal title="Assessment settings" onClose={onClose}>
       <form onSubmit={save} noValidate className="space-y-5">
         <SettingsFields form={form} onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />
-        {set.is_active && <p className="text-sm text-muted">This assessment is active, so changes apply to workers straight away.</p>}
+        {set.is_active && <p className="text-sm text-muted">This assessment is active, so changes apply to experts straight away.</p>}
         <InlineError message={failure} />
         <div className="flex justify-end gap-3 border-t border-line-neutral pt-5">
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
