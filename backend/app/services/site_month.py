@@ -103,11 +103,11 @@ def scope_reads(state):
             continue
         # Related parents may precede this month; don't drop an old order simply
         # because it has a new invoice or payment in the selected month.
-        clause = table.c.created_at < scope.upper
+        clause = model.created_at < scope.upper
         if table.name in monthly and not state.is_relationship_load:
-            dates = [table.c.created_at]
+            dates = [model.created_at]
             if table.name in {"orders", "assignments"}:
-                dates += [table.c[name] for name in ("updated_at", "accepted_at", "submitted_at", "completed_at") if name in table.c]
+                dates += [getattr(model, name) for name in ("updated_at", "accepted_at", "submitted_at", "completed_at") if name in table.c]
             clause &= or_(*(and_(column >= scope.lower, column < scope.upper) for column in dates))
         statement = statement.options(with_loader_criteria(model, clause, include_aliases=True))
     state.statement = statement

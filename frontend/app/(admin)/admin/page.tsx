@@ -1,5 +1,6 @@
 "use client";
 
+import {DashboardFeed} from "@/components/operations/dashboard-feed";
 import { useState } from "react";
 import Link from "next/link";
 import { Badge, Card } from "@/components/ui/primitives";
@@ -123,6 +124,7 @@ export default function AdminOverviewPage() {
         </Card>
       </div>
 
+      <DashboardFeed area="admin"/>
       {can("orders.view") && <LatestOrders />}
 
       {waiting.length > 0 && (

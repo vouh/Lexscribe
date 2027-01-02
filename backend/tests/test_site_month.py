@@ -99,3 +99,18 @@ def test_invalid_or_future_site_month_is_rejected(key):
 
     with pytest.raises(DomainError):
         month_scope(key)
+
+
+def test_month_scope_adapts_joined_order_alias(db):
+    from sqlalchemy.orm import joinedload
+
+    from app.models import Assignment
+    worker=make_worker(db)
+    order=make_order(db)
+    task=make_assignment(db,worker,order)
+    task.created_at=order.created_at=datetime(2024,2,15,tzinfo=UTC)
+    db.commit()
+    configure(db,request("/api/v1/worker/tasks","2024-02"))
+    statement=select(Assignment).options(joinedload(Assignment.order))
+    result=db.scalars(statement).all()
+    assert len(result)==1 and result[0].order.id==order.id

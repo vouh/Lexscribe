@@ -1251,3 +1251,10 @@ Not active until someone supplies it: certificate wording for each type, process
 After deploying, run the migrations and restart the API, the worker and the scheduler together: 0049 removes a column that older code still reads.
 
 `.github/workflows/ci.yml` runs the backend tests and lint, and the frontend lint and build, on each push.
+
+
+### Windows backend auto-start
+
+The Windows scheduled task `LexScribe Backend` runs `backend/scripts/backend_watchdog.py` at this user's sign-in. It runs hidden with ordinary user permissions and continues on battery power. The supervisor starts the API on 127.0.0.1:8001, retries after process exits, and restarts its own API after three failed health checks. A file lock prevents duplicate supervisors. It never kills another application's process on that port. Windows retries a failed supervisor after one minute.
+
+To reinstall on this machine, run `backend/scripts/install-backend-autostart.ps1`. To disable automatic startup, disable the named task in Windows Task Scheduler. Logs are in `tmp/backend-watchdog.log` and `tmp/backend-service.log`. This local task starts after Windows sign-in; it is not a production service or an assurance that the API runs while the laptop is shut down or asleep. PostgreSQL, Redis/Docker and the frontend have their own lifecycles.

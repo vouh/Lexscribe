@@ -1,5 +1,6 @@
 "use client";
 
+import {DashboardFeed} from "@/components/operations/dashboard-feed";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { ArrowRight, Clock3, FileAudio, ShieldCheck, Wallet } from "lucide-react";
@@ -56,6 +57,7 @@ export function OverviewView() {
     </div>
 
 
+    <DashboardFeed area="worker"/>
     <MyShifts />
     <OverviewCharts daily={data.daily_output} counts={data.status_counts} />
 

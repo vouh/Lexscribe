@@ -36,10 +36,10 @@ export default function OrdersPage() {
   const orders = open.filter((o) => inStage(o.stage) && `${o.reference} ${o.quote?.billing_code ?? ""} ${o.billing_codes?.join(" ") ?? ""} ${o.matter_name}`.toLowerCase().includes(needle));
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end gap-3 text-sm text-navy">
+      <div className="flex w-full items-center gap-3 text-sm text-navy">
         <FloatingSearch value={query} onChange={setQuery} label="Search orders" placeholder="Search orders" />
-        <label><span className="sr-only">Stage</span><select value={stage} onChange={(e) => setStage(e.target.value)} className={`${inputClass} mt-0!`}><option value="">All stages</option><option value="active">All being worked on</option>{STAGES.filter((s) => !["awaiting_payment", "finalised"].includes(s.key)).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
-        <Button onClick={() => {
+        <label className="min-w-0"><span className="sr-only">Stage</span><select value={stage} onChange={(e) => setStage(e.target.value)} className={`${inputClass} mt-0! max-w-56`}><option value="">All stages</option><option value="active">All being worked on</option>{STAGES.filter((s) => !["awaiting_payment", "finalised"].includes(s.key)).map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}</select></label>
+        <Button className="ml-auto shrink-0" onClick={() => {
           const next = new URLSearchParams(params.toString());
           next.set("new", "1");
           router.replace(`/client/orders?${next}`, { scroll: false });

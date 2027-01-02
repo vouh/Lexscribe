@@ -66,3 +66,7 @@ router.include_router(issues.router)
 from . import launch
 
 router.include_router(launch.router)
+
+from . import dashboard_feed
+
+router.include_router(dashboard_feed.router)
