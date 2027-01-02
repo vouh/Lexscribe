@@ -12,7 +12,8 @@ export const metadata: Metadata = { title: "Contact Us" };
 export default function ContactPage() {
   return (
     <PublicPage
-      eyebrow="Contact Us"
+      title="Contact Us"
+      lead="Ask us about transcription, proofreading, or a large order."
       image="/landing/team-recreated.webp"
     >
       <div className="ls-contactGrid">

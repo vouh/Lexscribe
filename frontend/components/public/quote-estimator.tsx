@@ -17,6 +17,9 @@ const tiers = [
   { id: "same-day", name: "Same-day", delivery: "Up to 8 hours" },
 ];
 
+const DURATION_ERROR = "Enter an audio length greater than 0 and up to 10,000 minutes.";
+const SPEAKERS_ERROR = "Enter a whole number of speakers between 1 and 100.";
+
 type Pricing = {
   rate_per_audio_minute: string | null;
   configured: boolean;
@@ -145,7 +148,9 @@ export function QuoteEstimator({ initialFormat = "texas-ufm", signedIn = false }
               value={minutes}
               onChange={(e) => setMinutes(e.target.value)}
               aria-invalid={!validDuration}
+              aria-describedby={validDuration ? undefined : `${id}-minutes-error`}
             />
+            {!validDuration && <span id={`${id}-minutes-error`} className="ls-fieldError">{DURATION_ERROR}</span>}
           </label>
           <label className="ls-field" htmlFor={`${id}-speakers`}>
             Number of speakers
@@ -159,7 +164,9 @@ export function QuoteEstimator({ initialFormat = "texas-ufm", signedIn = false }
               value={speakers}
               onChange={(e) => setSpeakers(e.target.value)}
               aria-invalid={!validSpeakers}
+              aria-describedby={validSpeakers ? undefined : `${id}-speakers-error`}
             />
+            {!validSpeakers && <span id={`${id}-speakers-error`} className="ls-fieldError">{SPEAKERS_ERROR}</span>}
           </label>
           <label className="ls-field" htmlFor={`${id}-quality`}>
             Audio quality
@@ -182,14 +189,21 @@ export function QuoteEstimator({ initialFormat = "texas-ufm", signedIn = false }
           <label><input type="checkbox" checked={strict} disabled={format !== "plain-verbatim"} onChange={(e) => setStrict(e.target.checked)} /> Strict verbatim</label>
           <label><input type="checkbox" checked={timestamps} onChange={(e) => setTimestamps(e.target.checked)} /> Timestamping</label>
         </fieldset>
-        <p className="ls-note">
+        <p className="ls-hint">
           {format === "plain-verbatim"
             ? "Plain Verbatim can be delivered as clean or strict verbatim."
             : `${selectedFormat.name} court records are prepared in strict verbatim.`}
         </p>
       </form>
 
-      <aside className="ls-estimateResult" aria-live="polite" aria-label="Estimated cost">
+      {ready && standardRate > 0 && (
+        <div className="ls-estimateBar">
+          <span>Estimated cost <strong>{money(total)}</strong></span>
+          <a href={`#${id}-result`} className="ls-primary">View estimate</a>
+        </div>
+      )}
+
+      <aside id={`${id}-result`} tabIndex={-1} className="ls-estimateResult" aria-live="polite" aria-label="Estimated cost">
         <span className="ls-estimateLabel">Estimated transcription cost</span>
         {pricing.loading ? (
           <p className="ls-estimateMessage">Loading current rates…</p>
@@ -202,9 +216,7 @@ export function QuoteEstimator({ initialFormat = "texas-ufm", signedIn = false }
           <p className="ls-estimateMessage">Current pricing needs confirmation. Contact our team for a quote.</p>
         ) : !valid ? (
           <p className="ls-estimateMessage" role="alert">
-            {!validDuration
-              ? "Enter an audio length greater than 0 and up to 10,000 minutes."
-              : "Enter a whole number of speakers between 1 and 100."}
+            {!validDuration ? DURATION_ERROR : SPEAKERS_ERROR}
           </p>
         ) : (
           <>
@@ -234,10 +246,10 @@ export function QuoteEstimator({ initialFormat = "texas-ufm", signedIn = false }
         <div className="ls-estimateActions">
           {signedIn ? <>
             <Link href="/client/orders?new=1" className="ls-primary"><PublicIcon name="order" className="size-4" /> New order</Link>
-            <Link href="/client/support">Ask support about this estimate</Link>
+            <Link href="/client/support" className="ls-more">Ask support about this estimate</Link>
           </> : <>
             <LoginButton><PublicIcon name="order" className="size-4" /> Order a Transcript</LoginButton>
-            <Link href={`/contact?${contactParams.toString()}`}>Contact us about this estimate</Link>
+            <Link href={`/contact?${contactParams.toString()}`} className="ls-more">Contact us about this estimate</Link>
           </>}
         </div>
       </aside>

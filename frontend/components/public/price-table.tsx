@@ -19,16 +19,20 @@ export function PriceTable() {
   const base = Number(data.rate_per_audio_minute);
   return (
     <div className="ls-grid2">
-      <section>
-        <h2>Transcription</h2>
-        <div className="ls-tableWrap"><table className="ls-table" style={{ minWidth: 0 }}><thead><tr><th scope="col">Turnaround</th><th scope="col">Per audio minute</th></tr></thead>
-          <tbody>{TIERS.map(([key, name, time]) => <tr key={key}><th scope="row">{name}<br /><small>{time}</small></th><td>{usd(Math.round(base * Number(data.quote_rules.tier_multipliers[key]) * 100) / 100)}</td></tr>)}</tbody></table></div>
-      </section>
-      <section>
-        <h2>Added when they apply</h2>
-        <div className="ls-tableWrap"><table className="ls-table" style={{ minWidth: 0 }}><thead><tr><th scope="col">Extra</th><th scope="col">Per audio minute</th></tr></thead>
-          <tbody>{EXTRAS.map(([key, name]) => <tr key={key}><th scope="row">{name}</th><td>+{usd(Number(data.quote_rules.surcharges[key]))}</td></tr>)}</tbody></table></div>
-      </section>
+      <div className="ls-tableWrap">
+        <table className="ls-table ls-priceTable">
+          <caption>Transcription</caption>
+          <thead><tr><th scope="col">Turnaround</th><th scope="col">Per audio minute</th></tr></thead>
+          <tbody>{TIERS.map(([key, name, time]) => <tr key={key}><th scope="row">{name}<small>{time}</small></th><td>{usd(Math.round(base * Number(data.quote_rules.tier_multipliers[key]) * 100) / 100)}</td></tr>)}</tbody>
+        </table>
+      </div>
+      <div className="ls-tableWrap">
+        <table className="ls-table ls-priceTable">
+          <caption>Added when they apply</caption>
+          <thead><tr><th scope="col">Extra</th><th scope="col">Per audio minute</th></tr></thead>
+          <tbody>{EXTRAS.map(([key, name]) => <tr key={key}><th scope="row">{name}</th><td>+{usd(Number(data.quote_rules.surcharges[key]))}</td></tr>)}</tbody>
+        </table>
+      </div>
     </div>
   );
 }

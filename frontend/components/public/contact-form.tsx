@@ -81,7 +81,7 @@ export function ContactForm() {
   }
 
   return (
-    <form className="ls-panel ls-form" onSubmit={submit}>
+    <form className="ls-panel ls-form" onSubmit={submit} aria-describedby={error ? "contact-error" : undefined}>
       <h2>Send us a message</h2>
       <div className="ls-formGrid">
         <label className="ls-field">
@@ -106,7 +106,7 @@ export function ContactForm() {
           Message
           <textarea
             name="message"
-            rows={7}
+            rows={5}
             required
             minLength={10}
             maxLength={5000}
@@ -119,7 +119,7 @@ export function ContactForm() {
         <label>Website<input name="website" tabIndex={-1} autoComplete="off" /></label>
       </div>
       <p className="ls-note">Please upload confidential recordings and case documents through the secure client portal.</p>
-      {error && <p className="ls-error" role="alert">{error}</p>}
+      {error && <p id="contact-error" className="ls-error" role="alert">{error}</p>}
       <button type="submit" className="ls-primary ls-submit" disabled={busy}>
         <PublicIcon name="send" className="size-4" /> {busy ? "Sending…" : "Send Message"}
       </button>

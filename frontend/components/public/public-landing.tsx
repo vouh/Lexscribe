@@ -5,27 +5,8 @@ import { PublicIcon } from "./icons";
 
 import Image from "next/image";
 import { LoginButton, PublicHeader, PublicShell } from "./public-shell";
-import { formats } from "./content";
-import { WorkflowCards } from "./info-pages";
+import { FormatCards, WorkflowCards } from "./info-pages";
 import { QuoteEstimator } from "./quote-estimator";
-
-const formatSummaries = [
-  {
-    icon: "scales" as const,
-    description: "Unsigned reference transcripts in the Texas UFM format.",
-    features: ["25 lines per page", "Independent quality review"],
-  },
-  {
-    icon: "gavel" as const,
-    description: "Transcripts for federal depositions, hearings, and appellate filings.",
-    features: ["Numbered lines", "Federal margins and headers"],
-  },
-  {
-    icon: "headphones" as const,
-    description: "Searchable transcripts for interviews, meetings, and investigations.",
-    features: ["Speaker timestamps", "Flexible verbatim options"],
-  },
-];
 
 export function PublicLanding() {
   return (
@@ -66,88 +47,49 @@ export function PublicLanding() {
 
       <main>
         <section id="formats" className="ls-container ls-section">
-          <div className="ls-centerHeading ls-formatHeading">
-            <span className="ls-eyebrow"><PublicIcon name="scroll" className="size-4" /> Transcript Standards</span>
-            <h2>Choose your transcript format</h2>
-            <p>Select the format that fits your case. Every transcript is checked against its formatting requirements before delivery.</p>
-          </div>
-
-          <div className="ls-formatGrid">
-            {formats.map((format, index) => {
-              const { icon, description, features } = formatSummaries[index];
-              return (
-                <article key={format.slug} className="ls-formatCard">
-                  <div className="ls-formatTop">
-                    <span className="ls-formatIcon"><PublicIcon name={icon} className="size-6" /></span>
-                    <span className="ls-formatBadge">{format.badge}</span>
-                  </div>
-                  <h3>{format.name}</h3>
-                  <p className="ls-formatDescription">{description}</p>
-                  <ul className="ls-formatFeatures">
-                    {features.map((feature) => (
-                      <li key={feature}><PublicIcon name="seal" className="size-4" />{feature}</li>
-                    ))}
-                  </ul>
-                  <Link href={`/formats/${format.slug}`} className="ls-formatLink">
-                    View {format.name} <PublicIcon name="book" className="size-4" />
-                  </Link>
-                </article>
-              );
-            })}
-          </div>
-
-          <div className="ls-formatActions">
-            <p>Ready to get started?</p>
+          <div className="ls-heading">
             <div>
-              <Link href="/formats" className="ls-formatCompare">Compare all formats <PublicIcon name="compare" className="size-4" /></Link>
-              <LoginButton><PublicIcon name="order" className="size-4" /> Order a Transcript</LoginButton>
+              <h2>Choose your transcript format</h2>
+              <p>Select the format that fits your case. Every transcript is checked against its formatting requirements before delivery.</p>
             </div>
+            <Link href="/formats" className="ls-more">Compare all formats <PublicIcon name="compare" /></Link>
           </div>
+          <FormatCards short />
         </section>
 
-        <section id="workflow" className={`${"ls-container"} ${"ls-section"} ${"ls-workflow"}`}>
-          <div className={"ls-centerHeading"}>
-            <span className="ls-headingIcon"><PublicIcon name="headphones" className="size-6" /></span>
+        <section id="workflow" className="ls-container ls-section">
+          <div className="ls-heading">
             <h2>From confidential audio to reviewed transcript</h2>
+            <Link href="/how-it-works" className="ls-more">How it works <PublicIcon name="book" /></Link>
           </div>
-          <WorkflowCards />
+          <WorkflowCards heading="h3" />
         </section>
 
         <section id="estimator" className="ls-container ls-section">
-          <div className="ls-splitHeading">
+          <div className="ls-heading">
             <div>
-              <span className="ls-eyebrow">Pricing & Turnaround</span>
               <h2>Estimate your transcript cost</h2>
+              <p>Enter the details of your recording to estimate the price and delivery time.</p>
             </div>
-            <p>Enter the details of your recording to estimate the price and delivery time. <Link href="/estimator" className="ls-inline">Open the full estimator</Link></p>
+            <Link href="/estimator" className="ls-more">Open the full estimator <PublicIcon name="calculator" /></Link>
           </div>
           <QuoteEstimator />
         </section>
 
-        <section className="ls-container ls-contactBand">
-          <div>
-            <h2>Have a question about your transcript?</h2>
-            <p>Contact LexScribe Solutions about transcription, proofreading, or a large order.</p>
-          </div>
-          <Link href="/contact" className="ls-primary"><PublicIcon name="contact" className="size-4" /> Contact Us</Link>
-        </section>
-
-        <section id="security" className={`${"ls-container"} ${"ls-securityWrap"}`}>
-          <div className={"ls-security"}>
-            <Image src="/landing/library-recreated.webp" alt="" fill sizes="(max-width: 1280px) 100vw, 1180px" className={"ls-cover"} />
+        <section id="security" className="ls-container ls-section">
+          <div className="ls-security">
+            <Image src="/landing/library-recreated.webp" alt="" fill sizes="(max-width: 1280px) 100vw, 1180px" className="ls-cover" />
             <div>
-              <p className={"ls-eyebrow"}>Security & Confidentiality</p>
+              <p className="ls-eyebrow">Security & Confidentiality</p>
               <h2>Built for privileged legal evidence.</h2>
               <p>
                 Encrypted uploads, virus scanning, access limited to the people assigned to your order,
                 and approved redacted copies that preserve your original transcript unchanged.
               </p>
-              <Link href="/confidentiality" className="ls-more">Read about confidentiality <PublicIcon name="confidential" className="size-4" /></Link>
             </div>
-            <div className={"ls-securityActions"}>
-              <LoginButton>
-                <PublicIcon name="signIn" className="size-4" /> Sign In to Client Portal
-              </LoginButton>
+            <div className="ls-securityActions">
+              <Link href="/confidentiality" className="ls-secondary"><PublicIcon name="confidential" /> Read about confidentiality</Link>
+              <LoginButton className="ls-secondary"><PublicIcon name="signIn" /> Sign In to Client Portal</LoginButton>
             </div>
           </div>
         </section>

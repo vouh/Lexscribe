@@ -7,7 +7,8 @@ export const metadata: Metadata = { title: "Redaction & QA" };
 export default function RedactionPage() {
   return (
     <PublicPage
-      eyebrow="Redaction & QA"
+      title="Redaction & QA"
+      lead="Sensitive details are tagged and indexed, redactions are approved, and every transcript gets an independent review."
     >
       <div className="ls-grid3">
         <section className="ls-panel">
@@ -32,7 +33,7 @@ export default function RedactionPage() {
           <div className="ls-panel"><h3>Federal cases</h3><p>Federal transcripts follow the federal redaction standard for sensitive personal information.</p></div>
         </div>
       </section>
-      <div className="ls-actions">
+      <div className="ls-actions ls-block">
         <Link href="/confidentiality" className="ls-primary">Confidentiality</Link>
         <Link href="/contact?topic=Confidentiality" className="ls-outline">Discuss your redaction needs</Link>
       </div>

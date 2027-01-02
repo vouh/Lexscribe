@@ -57,6 +57,7 @@ Outside the website:
 | `cream-2` | `#f6e4c4` | `#30355d` | Stronger soft panels |
 | `line` | `#eadfd0` | `#343a63` | Borders |
 | `line-neutral` | `#e6e3dc` | `#2b3054` | Lines between rows |
+| `field` | `#7f82a3` | `#7a80ae` | Outlines of public form fields and outline buttons |
 | `skeleton` | `#f1ede6` | `#222646` | Loading blocks, behind documents |
 
 ### Status
@@ -96,6 +97,7 @@ Outside the website:
 ### Rules
 
 - `navy` becomes cream in the dark theme, so never put `text-on-navy` on `bg-navy`: it can't be read. Use `bg-amber text-on-accent` for a selected option, or `bg-navy-2 text-on-navy` for a dark patch.
+- On the public site, gold is for buttons, underlines and icons. Gold text only goes on navy.
 - Status is never shown by colour alone. Always add a word.
 - The gold overview cards keep dark text in both themes: `#1d224c`, with `#433c2c` for labels.
 
@@ -119,6 +121,8 @@ A set of scales (the Lucide `Scale` icon) in amber, beside **LexScribe** in the 
 | Buttons and inputs | 10px corners (`rounded-btn`) |
 | Tiles | 14px (`rounded-tile`) |
 | Cards and dialogs | 16px (`rounded-card`) |
+| Public site buttons | 5px corners, 46px tall (`ls-primary`, `ls-outline`, `ls-secondary`) |
+| Public site fields and cards | 6px and 12px (`ls-field`, `ls-panel`) |
 | Status labels | Fully round (`rounded-pill`) |
 | Shadows | `shadow-sm`, `shadow-card`, `shadow-pop` |
 | Behind a dialog | Black at 60% with a 12px blur |

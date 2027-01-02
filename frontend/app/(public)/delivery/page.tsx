@@ -7,7 +7,8 @@ export const metadata: Metadata = { title: "Transcript Delivery" };
 export default function DeliveryPage() {
   return (
     <PublicPage
-      eyebrow="Delivery"
+      title="Transcript Delivery"
+      lead="Download your original transcript and approved redacted copies in DOCX and PDF."
       image="/landing/law-recreated.webp"
     >
       <div className="ls-grid2">

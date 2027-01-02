@@ -2,7 +2,10 @@ export const formats = [
   {
     slug: "texas-ufm",
     name: "Texas UFM",
-    badge: "Texas UFM",
+    badge: "Texas Courts",
+    icon: "scales" as const,
+    summary: "Unsigned reference transcripts in the Texas UFM format.",
+    highlights: ["25 lines per page", "Independent quality review"],
     description:
       "Texas Uniform Format Manual layout with 25 numbered lines, Q/A formatting, speaker attribution, and independent review.",
     points: ["25-line automated layout linter", "Unsigned reference delivery", "DOCX & PDF"],
@@ -20,6 +23,9 @@ export const formats = [
     slug: "federal",
     name: "Federal Format",
     badge: "Federal Courts",
+    icon: "gavel" as const,
+    summary: "Transcripts for federal depositions, hearings, and appellate filings.",
+    highlights: ["Numbered lines", "Federal margins and headers"],
     description:
       "Formatted to Judicial Conference of the United States standards for federal depositions, hearings, and appellate filings.",
     points: ["Standardized federal margins & headers", "Line-numbered transcript output", "Verbatim accuracy audit"],
@@ -37,6 +43,9 @@ export const formats = [
     slug: "plain-verbatim",
     name: "Plain Verbatim",
     badge: "Discovery & Review",
+    icon: "headphones" as const,
+    summary: "Searchable transcripts for interviews, meetings, and investigations.",
+    highlights: ["Speaker timestamps", "Flexible verbatim options"],
     description:
       "Clean, searchable, word-for-word legal transcripts ideal for witness interviews, internal investigations, and rapid case prep.",
     points: ["Speaker-turn timestamps", "Matter glossary alignment", "Fast turnaround options"],

@@ -48,7 +48,7 @@ export default function ResetPasswordPage() {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-bg px-4">
-      <div className="w-full max-w-md rounded-card border border-line bg-surface p-8 shadow-card">
+      <div className="ls-auth w-full max-w-md rounded-card border border-line bg-surface p-6 sm:p-8 shadow-card">
         <p className="eyebrow">LexScribe Solutions</p>
         <h1 className="font-display text-2xl font-bold text-navy">
           {invite ? "Finish setting up your account" : "Choose a new password"}
@@ -62,31 +62,29 @@ export default function ResetPasswordPage() {
           </div>
         ) : (
           <form onSubmit={onSubmit} className="mt-6 space-y-4">
-            <label className="block text-sm">
-              <span className="mb-1 block font-semibold text-navy">New password</span>
+            <label className="ls-field">
+              New password
               <input
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded-btn border border-line px-3 py-2"
                 autoComplete="new-password"
               />
             </label>
-            <label className="block text-sm">
-              <span className="mb-1 block font-semibold text-navy">Confirm password</span>
+            <label className="ls-field">
+              Confirm password
               <input
                 type="password"
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
-                className="w-full rounded-btn border border-line px-3 py-2"
                 autoComplete="new-password"
               />
             </label>
-            {error && <p className="rounded-btn bg-error-tint px-3 py-2 text-sm text-error">{error}</p>}
+            {error && <p role="alert" className="ls-error">{error}</p>}
             <button
               type="submit"
               disabled={busy}
-              className="w-full rounded-btn bg-amber py-3 text-sm font-semibold text-on-accent hover:bg-amber-hover disabled:opacity-50"
+              className="ls-primary"
             >
               {busy ? "Saving…" : "Update password"}
             </button>

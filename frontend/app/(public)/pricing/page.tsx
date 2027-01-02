@@ -7,7 +7,11 @@ export const metadata: Metadata = { title: "Pricing" };
 
 export default function PricingPage() {
   return (
-    <PublicPage eyebrow="Pricing" image="/landing/law-recreated.webp">
+    <PublicPage
+      title="Pricing"
+      lead="Transcription is priced per audio minute, based on your turnaround and recording."
+      image="/landing/law-recreated.webp"
+    >
       <PriceTable />
       <section className="ls-block ls-grid2">
         <div className="ls-panel"><h2>Standard orders</h2><p>Pay 50% before work starts and 50% when your transcript is ready. If your recording turns out to be a different length, we send a new quote before you pay.</p></div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { PublicIcon } from "./icons";
@@ -71,6 +71,32 @@ export function LoginButton({ children, className = "ls-primary" }: { children: 
   return <button type="button" onClick={openLogin} className={className}>{children}</button>;
 }
 
+/** Native dialog: the browser keeps keyboard focus inside and closes it with Escape. */
+function LoginDialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    const opener = document.activeElement;
+    dialog?.showModal();
+    dialog?.querySelector("input")?.focus();
+    return () => {
+      dialog?.close();
+      // The mobile menu closes when its Sign In is pressed, so fall back to the menu button.
+      const back = opener instanceof HTMLElement && opener.isConnected && opener !== document.body
+        ? opener
+        : document.querySelector<HTMLElement>("[aria-controls='public-mobile-nav']");
+      back?.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <dialog ref={ref} className="ls-dialog" aria-labelledby="auth-title"
+      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      {children}
+    </dialog>
+  );
+}
+
 export function PublicShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const landingHome = useRef("/client");
@@ -78,29 +104,15 @@ export function PublicShell({ children }: { children: ReactNode }) {
 
   const openLogin = () => setLoginOpen(true);
 
-  useEffect(() => {
-    if (!loginOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLoginOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [loginOpen]);
-
   return (
     <LoginContext.Provider value={openLogin}>
       <div className="ls-page">
         {children}
-        <PillBand />
+        <PillBand>
+          <LoginButton><PublicIcon name="order" className="size-4" /> Order a Transcript</LoginButton>
+        </PillBand>
         <footer className="ls-footer">
           <div className="ls-container">
-            <div className="ls-footerTop">
-              <h2>Accurate legal transcripts, <span>ready for your next case.</span></h2>
-              <button type="button" onClick={openLogin} className="ls-primary">
-                <PublicIcon name="order" className="size-4" /> Order a Transcript
-              </button>
-            </div>
-
             <div className="ls-footerGrid">
               <div className="ls-footerBrand">
                 <Link href="/" className="ls-logo">
@@ -110,6 +122,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
                     <span className="ls-logoSub">SOLUTIONS</span>
                   </div>
                 </Link>
+                <strong>Accurate legal transcripts, <span>ready for your next case.</span></strong>
                 <p>Legal transcription and proofreading in Texas UFM, Federal, and Plain Verbatim formats.</p>
               </div>
               {footerColumns.map((column) => (
@@ -134,16 +147,8 @@ export function PublicShell({ children }: { children: ReactNode }) {
             <SpectreCredit />
           </div>
         </footer>
-              {loginOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Sign in to LexScribe Solutions"
-          className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setLoginOpen(false);
-          }}
-        >
+        {loginOpen && (
+        <LoginDialog onClose={() => setLoginOpen(false)}>
           <SplitLoginCard
             variant="stacked"
             panelLabel="CLIENT PORTAL"
@@ -169,7 +174,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
               router.push(landingHome.current);
             }}
           />
-        </div>
+        </LoginDialog>
       )}
 
       </div>
@@ -181,6 +186,17 @@ export function PublicHeader() {
   const pathname = usePathname();
   const openLogin = usePublicLogin();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setMenuOpen(false);
+      menuButton.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen]);
   const active = (href: string) => href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(href + "/");
   return (
         <header className={"ls-header"}>
@@ -205,6 +221,7 @@ export function PublicHeader() {
               <PublicIcon name="order" className="size-4" /> Start an Order
             </button>
             <button
+              ref={menuButton}
               type="button"
               className={"ls-menuButton"}
               aria-label={menuOpen ? "Close navigation" : "Open navigation"}
@@ -221,15 +238,16 @@ export function PublicHeader() {
               {nav.map((item) => (
                 <Link key={item.href} href={item.href} onClick={() => setMenuOpen(false)} aria-current={active(item.href) ? "page" : undefined}>{item.label}</Link>
               ))}
-              <button type="button" onClick={openLogin}>Sign In</button>
+              <button type="button" onClick={() => { setMenuOpen(false); openLogin(); }}>Sign In</button>
             </nav>
           )}
         </header>
   );
 }
 
-export function PublicPage({ eyebrow, image = "/landing/library-recreated.webp", children }: {
-  eyebrow: string; image?: string; children: ReactNode;
+/** A public page below the homepage: header strip with the page title and one line of context, then the content. */
+export function PublicPage({ title, lead, image = "/landing/library-recreated.webp", children }: {
+  title: string; lead?: string; image?: string; children: ReactNode;
 }) {
   return (
     <PublicShell>
@@ -237,7 +255,10 @@ export function PublicPage({ eyebrow, image = "/landing/library-recreated.webp",
         <Image src={image} alt="" fill preload sizes="100vw" className="ls-cover" />
         <div className="ls-subheroShade" />
         <PublicHeader />
-        <h1 className="sr-only">{eyebrow}</h1>
+        <div className="ls-subheroContent">
+          <h1>{title}</h1>
+          {lead && <p>{lead}</p>}
+        </div>
       </section>
       <main className="ls-container ls-submain">{children}</main>
     </PublicShell>

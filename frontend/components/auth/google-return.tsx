@@ -62,10 +62,10 @@ export function GoogleReturn() {
     {result?.status === "code_required" ? <form onSubmit={(e: FormEvent) => { e.preventDefault(); void send(code.trim()); }}>
       <h1 className="font-display text-2xl text-navy">Check your email</h1>
       <p className="mt-2 text-sm break-words text-muted">We sent a 6-digit code to {result.email}. It expires in 10 minutes.</p>
-      <label htmlFor="google-code" className="mt-6 block text-xs font-semibold text-muted">Sign-in code</label>
+      <div className="ls-field mt-5"><label htmlFor="google-code">Sign-in code</label>
       <input id="google-code" value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" title="The 6-digit code from the email"
-        maxLength={6} required autoFocus className="mt-2 w-full border-b border-line bg-transparent pb-2.5 text-sm tracking-[0.3em] text-navy focus:border-navy focus:outline-none" />
-      {error && <p role="alert" className="mt-3 text-sm text-error">{error}</p>}
+        maxLength={6} required autoFocus /></div>
+      {error && <p role="alert" className="ls-error mt-3">{error}</p>}
       {notice && <p role="status" className="mt-3 text-sm text-success-ink">{notice}</p>}
       <div className="mt-6 flex flex-wrap items-center gap-4"><Button type="submit" disabled={busy}>{busy ? "One moment…" : "Sign in"}</Button>
         <button type="button" disabled={busy} onClick={() => void send()} className="text-sm font-semibold text-violet hover:underline">Send a new code</button></div>
@@ -87,5 +87,5 @@ function Frame({ children }: { children: React.ReactNode }) {
 }
 
 function Back() {
-  return <p className="mt-6 flex flex-wrap gap-5 text-sm font-semibold text-violet"><Link href="/login" className="hover:underline">Back to sign in</Link><Link href="/" className="hover:underline">Home page</Link></p>;
+  return <p className="mt-6 flex flex-wrap gap-5 text-sm font-semibold text-violet"><Link href="/login" className="ls-textButton">Back to sign in</Link><Link href="/" className="ls-textButton">Home page</Link></p>;
 }

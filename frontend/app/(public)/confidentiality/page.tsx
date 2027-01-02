@@ -17,7 +17,8 @@ const items = [
 export default function ConfidentialityPage() {
   return (
     <PublicPage
-      eyebrow="Confidentiality"
+      title="Confidentiality"
+      lead="Access to your recording is limited to the people assigned to your order, and your original transcript is preserved unchanged."
     >
       <div className="ls-grid3">
         {items.map(([title, body]) => (

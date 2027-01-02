@@ -58,55 +58,48 @@ export default function ChangePasswordPage() {
   const first = !!session.must_change_password;
   return (
     <main className="flex min-h-screen items-center justify-center bg-bg px-4">
-      <div className="w-full max-w-md rounded-card border border-line bg-surface p-8 shadow-card">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">LexScribe Solutions</p>
+      <div className="ls-auth w-full max-w-md rounded-card border border-line bg-surface p-6 sm:p-8 shadow-card">
+        <p className="eyebrow">LexScribe Solutions</p>
         <h1 className="mt-2 font-display text-2xl font-bold text-navy">{first ? "Choose your password" : "Change your password"}</h1>
         <p className="mt-2 text-sm text-muted">
           {first ? "You signed in with a temporary password. Set one only you know before continuing." : "Enter your current password, then the new one."}
         </p>
         <form onSubmit={onSubmit} className="mt-6 space-y-4">
-          <label className="block text-sm">
-            <span className="mb-1 block font-semibold text-navy">{first ? "Temporary password" : "Current password"}</span>
+          <label className="ls-field">
+            {first ? "Temporary password" : "Current password"}
             <input
               type="password"
               value={current}
               onChange={(e) => setCurrent(e.target.value)}
-              className="w-full rounded-btn border border-line px-3 py-2"
               autoComplete="current-password"
               required
             />
           </label>
-          <label className="block text-sm">
-            <span className="mb-1 block font-semibold text-navy">New password</span>
+          <label className="ls-field">
+            New password
             <input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-btn border border-line px-3 py-2"
               autoComplete="new-password"
               required
             />
           </label>
-          <label className="block text-sm">
-            <span className="mb-1 block font-semibold text-navy">Confirm password</span>
+          <label className="ls-field">
+            Confirm password
             <input
               type="password"
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
-              className="w-full rounded-btn border border-line px-3 py-2"
               autoComplete="new-password"
               required
             />
           </label>
-          {error && (
-            <p role="alert" className="text-sm text-error">
-              {error}
-            </p>
-          )}
+          {error && <p role="alert" className="ls-error">{error}</p>}
           <button
             type="submit"
             disabled={busy}
-            className="inline-flex w-full items-center justify-center rounded-pill bg-terracotta px-8 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-white disabled:opacity-60"
+            className="ls-primary"
           >
             {busy ? "Saving…" : "Save password"}
           </button>
